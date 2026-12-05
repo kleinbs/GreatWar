@@ -53,3 +53,7 @@ Tuning numbers are in the `C` block at the top of `src/sim.js`.
 | `F` | Fit the map |
 
 Win by destroying the enemy army. Supply roads run from off-map bases on each side. An enemy army sitting across a road cuts it, and reinforcements on the march are destroyed if they run into an enemy.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
