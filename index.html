@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Great War Columns and Lines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+/* Layout: one-screen app. Slim staff-map header, the field fills the rest, orders live in a one-line command bar under the map so nothing covers the field. */
+:root {
+  color-scheme: dark;
+  --ink: #161b17;        /* chrome background */
+  --panel: #222a24;      /* raised surfaces */
+  --rule: #3a453c;       /* hairlines */
+  --paper: #e9e4d0;      /* text */
+  --muted: #a3a892;      /* secondary text */
+  --brass: #f2c230;      /* accent: selection and primary actions */
+  --blue: #5b8fd6;       /* your side */
+  --red: #d8594d;        /* enemy side */
+  --display: "Special Elite", "Courier New", monospace;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--ink); color: var(--paper); font: 14px/1.45 var(--body); display: flex; flex-direction: column; overflow: hidden; }
+button { font: inherit; color: var(--paper); background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--brass); color: #1a1a10; border-color: var(--brass); font-weight: 600; }
+button.primary { background: var(--brass); color: #1a1a10; border-color: var(--brass); font-weight: 600; padding: 8px 18px; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 8px 16px; border-bottom: 1px solid var(--rule); }
+h1 { font: 400 17px/1 var(--display); letter-spacing: 0.02em; margin: 0; padding-top: 3px; white-space: nowrap; }
+.tally { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 220px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tally .b { color: var(--blue); } .tally .r { color: var(--red); }
+#balance { --blue: 50%; flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--blue) 0 var(--blue), var(--red) 0); background: linear-gradient(90deg, #3f77c4 var(--blue), #c2463b var(--blue)); }
+.controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.controls .grp { display: flex; gap: 2px; }
+#supply { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+#supply.warn { color: var(--red); }
+#clock { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 3.2em; text-align: right; }
+
+main { position: relative; flex: 1; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+
+#panel { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; padding: 6px 16px; min-height: 44px; border-top: 1px solid var(--rule); background: var(--panel); border-left: 3px solid var(--blue); }
+#panel button { padding: 3px 9px; font-size: 13px; }
+#pTitle { font: 400 15px/1.1 var(--display); padding-top: 3px; white-space: nowrap; }
+#pBody { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+#pBody b { color: var(--paper); font-weight: 600; }
+.warn { color: var(--red); font-weight: 600; }
+#pActions { display: flex; gap: 4px; flex-wrap: wrap; }
+#pActions[hidden] { display: none; }
+#pTip { display: none; }
+
+#toasts { position: absolute; left: 16px; top: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: min(360px, calc(100% - 32px)); }
+.toast { background: rgba(22,27,23,0.9); border-left: 3px solid var(--brass); padding: 4px 10px; border-radius: 3px; font-size: 13px; }
+.toast.blue { border-color: var(--blue); } .toast.red { border-color: var(--red); }
+
+#hint { margin-left: auto; color: var(--muted); font-size: 12px; }
+#hint[hidden] { display: none; }
+@media (max-width: 720px) { #hint { display: none; } }
+
+.overlay { position: absolute; inset: 0; background: rgba(15,19,16,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.overlay[hidden] { display: none; }
+.card { background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 20px 22px; max-width: 620px; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.card h2 { font: 400 22px/1.15 var(--display); margin: 0; text-wrap: balance; }
+.card h3 { font: 600 12px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 4px 0 0; }
+.card p, .card ul { margin: 0; max-width: 65ch; }
+.card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+kbd { font: 600 12px var(--body); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
+label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Great War: Columns and Lines</h1>
+  <div class="tally" aria-label="Men remaining on each side">
+    <span class="b" id="blueMen">0</span>
+    <div id="balance" role="img" aria-label="Balance of strength"></div>
+    <span class="r" id="redMen">0</span>
+  </div>
+  <div class="controls">
+    <span id="supply" title="Your supply roads">Reinforcements in 30 s</span>
+    <span id="clock">0:00</span>
+    <button id="pause" type="button" aria-pressed="true">Resume</button>
+    <div class="grp" role="group" aria-label="Game speed">
+      <button type="button" data-speed="0" id="speed0">½×</button>
+      <button type="button" data-speed="1" id="speed1">1×</button>
+      <button type="button" data-speed="2" id="speed2">2×</button>
+      <button type="button" data-speed="3" id="speed3">4×</button>
+    </div>
+    <button id="fit" type="button">Fit map</button>
+    <label class="check" for="enemyNumbers"><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
+    <button id="restart" type="button">New battle</button>
+    <button id="help" type="button">How to play</button>
+  </div>
+</header>
+<main>
+  <canvas id="map" tabindex="0" aria-label="Battlefield"></canvas>
+  <div id="toasts" aria-live="polite"></div>
+
+  <div class="overlay" id="intro">
+    <div class="card">
+      <h2>You command the blue armies. Destroy the red ones.</h2>
+      <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
+      <h3>Orders</h3>
+      <ul>
+        <li><b>Select</b> with a left click, or drag a box. <kbd>Shift</kbd> adds, <kbd>Tab</kbd> cycles.</li>
+        <li><b>March</b> with a right click. On touch, tap an army, then tap the ground.</li>
+        <li><b>Entrench</b> with <kbd>E</kbd>. The army digs in, cannot move, and is very hard to shift from the front. Press <kbd>E</kbd> again to climb out.</li>
+        <li><b>March and dig in</b> with <kbd>G</kbd>, then click the map (or <kbd>Alt</kbd> + right click). The army marches there and entrenches on arrival. If it meets the enemy on the way, it drops the order and fights.</li>
+        <li>Entrench near a friendly trench and the army extends that trench from its open end. Dug-in armies spread thinner and longer, so together they can hold a line across the whole map.</li>
+        <li>A trench curves forward to meet the enemy in front of it. To change its shape, select it, press <kbd>R</kbd> and draw the line you want across the map. You can also drag the gold handles, or press <kbd>C</kbd> to curve it to the enemy again. Press <kbd>L</kbd> and click another of your trenches to join the two end to end. Reshaping costs some cover while the men dig.</li>
+        <li><b>Over the top</b> with <kbd>T</kbd>. The army leaves its line and charges the nearest enemy. It takes heavy losses crossing open ground and only slightly raised losses once it reaches the enemy line, where the defenders lose the protection of their trench against the chargers only, and still keep a small edge. If the chargers win the fight at an enemy trench, they occupy that trench and hold it. The bar under the army is its charge morale. At 30% casualties morale hits zero and the army falls back to its own trench. Press <kbd>T</kbd> again to call the charge off.</li>
+        <li><kbd>Space</kbd> pauses, <kbd>1</kbd> to <kbd>4</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
+      </ul>
+      <h3>Supply</h3>
+      <ul>
+        <li>Every army can hold at most 4,200 troops. Casualties wear it down. Every 30 seconds your supply base, off the map to the west, sends each army up to 200 reinforcements along the roads.</li>
+        <li>A road is cut when an enemy army sits on it behind all of your armies. Each cut road reduces every convoy by its share: one of three roads cut means a third fewer reinforcements. The same applies to the enemy, whose base is off the map to the east.</li>
+        <li>Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
+      </ul>
+      <h3>How armies fight</h3>
+      <ul>
+        <li>Armies march in column. When a column meets the enemy it spreads into a battle line, and the enemy does the same. The longer the column, the longer it takes.</li>
+        <li>The smaller army stretches to match the larger one's front, so its dots stand thinner.</li>
+        <li>Deployed armies close up beside a friendly line nearby, so your armies form one front instead of leaving gaps or standing on top of each other.</li>
+        <li>A moving dashed arrow runs from each army to the enemy it is firing on, blue for yours and red for theirs.</li>
+        <li>An army caught still in column, or hit on the end of its line, suffers badly.</li>
+        <li>Order a line toward the enemy and it advances slowly in line. Order it away and it falls back in column.</li>
+      </ul>
+      <div class="row"><button class="primary" id="start" type="button">Begin</button><span style="color:var(--muted)">or press Space</span></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="end" hidden>
+    <div class="card">
+      <h2 id="endTitle">Victory</h2>
+      <p id="endBody"></p>
+      <div class="row"><button class="primary" id="again" type="button">Fight again</button></div>
+    </div>
+  </div>
+</main>
+<footer id="panel" aria-label="Selected army and its orders">
+    <div id="pTitle">No army selected</div>
+    <div id="pBody"></div>
+    <div id="pTip" hidden>Reshape: press R and draw the line you want, or drag a gold handle.</div>
+    <div id="pActions" hidden>
+      <button id="entrench" type="button">Entrench (E)</button>
+      <button id="marchDig" type="button" aria-pressed="false">March &amp; dig (G)</button>
+      <button id="halt" type="button">Halt (H)</button>
+      <button id="charge" type="button" hidden>Over the top (T)</button>
+      <button id="bend" type="button" hidden>Curve (C)</button>
+      <button id="drawShape" type="button" aria-pressed="false" hidden>Draw (R)</button>
+      <button id="connect" type="button" aria-pressed="false" hidden>Connect (L)</button>
+    </div>
+  <div id="hint">Left click selects · right click marches · wheel zooms · right drag pans · Space pauses</div>
+</footer>
+<script>
+/* ============================================================
+   SIMULATION — game rules only. No DOM, no canvas, no drawing.
+   The renderer and the computer opponent read this state and
+   send commands through Sim.orderMove / Sim.entrench / Sim.halt.
+   ============================================================ */
+const Sim = (() => {
+  // Every number here is a tuning knob.
+  const C = {
+    W: 3200, H: 2000,          // map size in world units
+    MEN_PER_DOT: 10,
+    MAX_ARMY: 420,             // every army shares this maximum strength, in dots
+    REINF_EVERY: 30,           // seconds between reinforcement convoys
+    REINF_DOTS: 20,            // each army gets up to this many dots (200 troops) per convoy
+    ROADS: 3,                  // supply roads running east to west
+    INTERCEPT: 45,             // reinforcements on the march that come this close to an enemy formation are destroyed
+    ROAD_BLOCK: 70,            // an enemy formation this close to a road is sitting on it
+    COL_ABREAST: 5,            // dots side by side in a marching column
+    COL_LAT: 6, COL_RANK: 7,   // spacing inside a column
+    DOT_SP: 7,                 // natural spacing between dots in a battle line
+    LINE_DEPTH: 35,            // how deep a battle line is
+    MAX_STRETCH: 2.5,          // how far a small army can stretch its line to match a bigger one
+    CONTACT: 260,              // an enemy this close makes a column deploy
+    FIRE: 300,                 // firing range
+    RELEASE: 300,              // beyond this an army counts as out of contact
+    MIN_GAP: 90,               // lines advancing on the enemy stop this far away
+    FIRE_K: 0.010,             // casualties per second inflicted by each firing dot
+    COLUMN_FIRE: 0.12,         // a column fights at this fraction of its strength
+    COLUMN_VULN: 1.5,          // extra losses when caught in column
+    ENTRENCH_DEF: 0.25,        // entrenched armies take this fraction of losses from the front
+    FLANK_TAKEN: 1.6,          // extra losses when fired on from the flank or rear
+    FLANK_DEALT: 0.5,          // an army firing out to its flank fires at half strength
+    FLANK_COS: Math.cos(70 * Math.PI / 180),
+    DIG_TIME: 14, UNDIG_TIME: 5,
+    TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
+    LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
+    STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    CLEAR: 100,                // trenches and lines keep at least this far from any enemy formation
+    CHARGE_EXPOSED: 2.5,       // losses multiplier while crossing open ground in a charge
+    CHARGE_MELEE: 1.2,         // losses multiplier once the chargers are at the enemy trench
+    CHARGE_DEFENDER: 0.85,     // defenders hit by chargers at their line lose their cover but keep a small edge
+    CHARGE_RETREAT: 1.6,       // losses multiplier while falling back
+    CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
+    CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
+    CHARGE_REACH: 40,          // chargers stop this close to the enemy line
+    MAX_BEND: 500,             // furthest a trench can bow forward or back from its straight line
+    JOIN_RANGE: 450,           // entrenching this close to a friendly trench extends that trench
+
+    BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
+    LINE_TURN: 0.2,            // radians per second a deployed line can wheel
+    LINE_ADV: 0.4,             // a deployed line advances at this share of march speed
+    WIDTH_RATE: 30,
+    MAX_CORPSES: 1400
+  };
+
+  const NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s + 0x6D2B79F5) >>> 0;
+      let t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Bigger armies march slower (logistics), smaller ones faster.
+  const speedOf = n => 14 + 11000 / (n + 100);
+  const naturalWidth = n => n * C.DOT_SP * C.DOT_SP / C.LINE_DEPTH;
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+
+  function makeArmy(sim, side, n, x, y, heading) {
+    const a = {
+      id: sim.nextId++, side, n0: n, name: NAMES[sim.armies.filter(o => o.side === side).length] + ' Army',
+      x, y, heading, facing: heading, mode: 'column', width: naturalWidth(n), depth: C.LINE_DEPTH, bend: null, pin: null,
+      order: null, withdraw: false, trail: [],
+      dig: 0, digging: false, entrenched: false, leaving: 0,
+      near: null, nearDist: Infinity, nearPt: null,
+      charge: null, lost: 0,
+      formed: 1, firing: false, flanked: false, pending: 0, dmgAcc: 0,
+      alive: true, body: [], ranks: [], dots: [], ai: {}
+    };
+    // Straight trail behind the head so the column starts fully formed.
+    const len = Math.ceil(n / C.COL_ABREAST) * C.COL_RANK + 20;
+    for (let d = len; d > 0; d -= 5) a.trail.push({ x: x - Math.cos(heading) * d, y: y - Math.sin(heading) * d });
+    for (let i = 0; i < n; i++) a.dots.push({ x: 0, y: 0, jx: sim.rand() - 0.5, jy: sim.rand() - 0.5 });
+    computeRanks(a);
+    for (let i = 0; i < n; i++) { const s = columnSlot(a, i); a.dots[i].x = s.x; a.dots[i].y = s.y; }
+    sim.armies.push(a);
+    return a;
+  }
+
+  function create(seed) {
+    const sim = {
+      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null,
+      roads: [], nextReinf: C.REINF_EVERY, roadsOpen: [C.ROADS, C.ROADS],
+      rand: rng(seed || 1)
+    };
+    for (let i = 0; i < C.ROADS; i++) sim.roads.push({ y0: C.H * (i + 1) / (C.ROADS + 1), amp: 0 /* straight for now; roads will bend only around obstacles once there are any */, freq: 1.5 + sim.rand() * 2, ph: sim.rand() * 6.28, cut: [false, false] });
+    const sizes = [420, 300, 220, 140];
+    const ys = [0.2, 0.42, 0.62, 0.82];
+    const order = [0, 1, 2, 3];
+    const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(sim.rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+    const py = shuffle(order.slice()), ey = shuffle(order.slice());
+    sizes.forEach((n, i) => makeArmy(sim, 0, n, 620 + sim.rand() * 120, C.H * ys[py[i]], 0));
+    sizes.forEach((n, i) => makeArmy(sim, 1, n, C.W - 620 - sim.rand() * 120, C.H * ys[ey[i]], Math.PI));
+    return sim;
+  }
+
+  /* ---------- supply ---------- */
+
+  const roadY = (r, x) => r.y0 + r.amp * Math.sin(x / C.W * 6.283 * r.freq + r.ph);
+
+  // A side's road is cut when an enemy formation sits on it between that side's map edge
+  // (where its off-map supply base is) and every one of its armies.
+  function updateRoads(sim) {
+    for (const side of [0, 1]) {
+      let front = side === 0 ? Infinity : -Infinity;      // the friendly body point nearest the base edge
+      for (const a of sim.armies) if (a.alive && a.side === side) for (const p of a.body) front = side === 0 ? Math.min(front, p.x) : Math.max(front, p.x);
+      let open = 0;
+      for (const r of sim.roads) {
+        let cut = false;
+        for (const e of sim.armies) if (e.alive && e.side !== side && !cut) for (const p of e.body) {
+          if (Math.abs(p.y - roadY(r, p.x)) < C.ROAD_BLOCK && (side === 0 ? p.x < front : p.x > front)) { cut = true; break; }
+        }
+        r.cut[side] = cut; if (!cut) open++;
+      }
+      sim.roadsOpen[side] = open;
+    }
+  }
+
+  // Each convoy brings every army up to REINF_DOTS, scaled down by the share of roads cut.
+  function reinforce(sim, side) {
+    const open = sim.roads.filter(r => !r.cut[side]);
+    const per = Math.round(C.REINF_DOTS * open.length / sim.roads.length);
+    let total = 0;
+    if (per > 0) for (const a of sim.armies) if (a.alive && a.side === side) {
+      const add = Math.min(per, C.MAX_ARMY - a.dots.length);
+      if (add <= 0) continue;
+      let road = open[0];
+      for (const r of open) if (Math.abs(r.y0 - a.y) < Math.abs(road.y0 - a.y)) road = r;
+      for (let k = 0; k < add; k++) {
+        const x = side === 0 ? 4 - k * 5 : C.W - 4 + k * 5;   // they come up the road in a file
+        a.dots.push({ x, y: roadY(road, x), jx: sim.rand() - 0.5, jy: sim.rand() - 0.5, via: road, reinf: true });
+      }
+      total += add;
+    }
+    const cutN = sim.roads.length - open.length;
+    if (total || cutN) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (cutN ? ' (' + cutN + ' of ' + sim.roads.length + ' roads cut)' : '') });
+  }
+
+  // Reinforcements still on their way are helpless: any that run into an enemy formation are destroyed.
+  function interceptReinforcements(sim) {
+    for (const a of sim.armies) if (a.alive) {
+      let lost = 0;
+      for (let i = a.dots.length - 1; i >= 0; i--) {
+        const d = a.dots[i];
+        if (d.reinf && enemyClear(sim, a.side, d.x, d.y) < C.INTERCEPT) {
+          a.dots.splice(i, 1); lost++;
+          sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+        }
+      }
+      if (lost) {
+        a.cutOff = (a.cutOff || 0) + lost;
+        if (!a.cutOffAt || sim.time - a.cutOffAt > 8) { a.cutOffAt = sim.time; sim.events.push({ t: sim.time, side: a.side, text: 'reinforcements for ' + a.name + ' ran into the enemy and were destroyed' }); }
+      }
+    }
+  }
+
+  /* ---------- formations ---------- */
+
+  // Position of every rank of a column, walking back along the trail the head has travelled.
+  function computeRanks(a) {
+    const nRanks = Math.ceil(a.dots.length / C.COL_ABREAST);
+    const ranks = a.ranks; ranks.length = 0;
+    let px = a.x, py = a.y, acc = 0, next = 0;
+    let dx = Math.cos(a.heading), dy = Math.sin(a.heading);
+    ranks.push({ x: px, y: py, dx, dy });
+    next = C.COL_RANK;
+    for (let i = a.trail.length - 1; i >= 0 && ranks.length < nRanks; i--) {
+      const q = a.trail[i];
+      const seg = Math.hypot(px - q.x, py - q.y);
+      if (seg < 1e-6) continue;
+      const ux = (px - q.x) / seg, uy = (py - q.y) / seg;
+      while (acc + seg >= next && ranks.length < nRanks) {
+        const t = next - acc;
+        ranks.push({ x: px - ux * t, y: py - uy * t, dx: ux, dy: uy });
+        next += C.COL_RANK;
+      }
+      acc += seg; px = q.x; py = q.y;
+    }
+  }
+
+  function columnSlot(a, i) {
+    const r = a.ranks[Math.floor(i / C.COL_ABREAST)];
+    if (!r) return null;                       // column has not marched far enough yet: wait
+    const d = a.dots[i];
+    const lat = ((i % C.COL_ABREAST) - (C.COL_ABREAST - 1) / 2) * C.COL_LAT + d.jx * 2;
+    return { x: r.x - r.dy * lat + r.dx * d.jy * 2, y: r.y + r.dx * lat + r.dy * d.jy * 2 };
+  }
+
+  // A battle line is a box `width` wide and LINE_DEPTH deep. The same box with fewer
+  // dots gives wider gaps, so a stretched army looks visibly thinner.
+  function lineGeom(a) {
+    const n = Math.max(1, a.dots.length);
+    const s = Math.sqrt(a.width * a.depth / n);
+    const R = Math.max(1, Math.round(a.depth / s));
+    const F = Math.ceil(n / R);
+    return { R, F, lat: a.width / F, dep: a.depth / R, fx: Math.cos(a.facing), fy: Math.sin(a.facing) };
+  }
+  function lineSlot(a, i, g) {
+    const d = a.dots[i];
+    const file = Math.floor(i / g.R), rank = i % g.R;
+    const lat = (file + 0.5) * g.lat - a.width / 2 + d.jx * g.lat * 0.5;
+    const dep = (rank + 0.5) * g.dep - a.depth / 2 + d.jy * g.dep * 0.5;
+    const fwd = bendAt(a, lat) - dep;
+    return { x: a.x - g.fy * lat + g.fx * fwd, y: a.y + g.fx * lat + g.fy * fwd };
+  }
+
+  function unTrench(a) { a.depth = C.LINE_DEPTH; a.bend = null; a.pin = null; }
+
+  // A trench is not straight: `bend` holds how far forward each control point along the
+  // line sits, and the line curves smoothly through them.
+  function bendAt(a, lat) {
+    const b = a.bend; if (!b) return 0;
+    const t = clamp(lat / a.width + 0.5, 0, 1) * (b.length - 1);
+    const i = Math.min(b.length - 2, Math.floor(t)), u = t - i;
+    const p0 = b[Math.max(0, i - 1)], p1 = b[i], p2 = b[i + 1], p3 = b[Math.min(b.length - 1, i + 2)];
+    return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+  }
+
+  function computeBody(a) {
+    const b = a.body; b.length = 0;
+    if (a.mode === 'line') {
+      const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
+      const N = a.bend ? Math.max(7, a.bend.length) : 7, fx = Math.cos(a.facing), fy = Math.sin(a.facing);
+      for (let k = 0; k < N; k++) {
+        const lat = (k / (N - 1) - 0.5) * a.width, o = bendAt(a, lat);
+        b.push({ x: a.x + rx * lat + fx * o, y: a.y + ry * lat + fy * o });
+      }
+    } else {
+      computeRanks(a);
+      for (let k = 0; k < a.ranks.length; k += 6) b.push(a.ranks[k]);
+      if (a.ranks.length) b.push(a.ranks[a.ranks.length - 1]);
+    }
+  }
+
+  function bodyDist(a, b) {
+    let best = Infinity, pt = null;
+    for (const p of a.body) for (const q of b.body) {
+      const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
+      if (d < best) { best = d; pt = q; }
+    }
+    return { d: Math.sqrt(best), pt };
+  }
+
+  const aimPoint = (a, e) => e.mode === 'line' ? e : (a.nearPt || e);
+
+  function desiredWidth(a, e) {
+    const nat = naturalWidth(a.dots.length);
+    return clamp(Math.max(nat, e ? naturalWidth(e.dots.length) : 0), nat, nat * C.MAX_STRETCH);
+  }
+
+  /* ---------- changing formation ---------- */
+
+  function deploy(sim, a, e) {
+    // Head of the column becomes the centre of the line; the tail fans out to both flanks.
+    const left = [], right = [];
+    const nR = Math.ceil(a.dots.length / C.COL_ABREAST);
+    for (let r = 0; r < nR; r++) {
+      const chunk = a.dots.slice(r * C.COL_ABREAST, (r + 1) * C.COL_ABREAST);
+      (r % 2 ? right : left).push(chunk);
+    }
+    a.dots = [].concat(...left.reverse(), ...right);
+    if (a.order && a.order.entrench) sim.events.push({ t: sim.time, side: a.side, text: a.name + ' met the enemy and dropped its order to entrench' });
+    a.mode = 'line';
+    if (e) { const p = aimPoint(a, e); a.facing = Math.atan2(p.y - a.y, p.x - a.x); }
+    else a.facing = a.heading;
+    a.width = desiredWidth(a, e && a.nearDist < C.RELEASE ? e : null);
+    a.order = null; a.withdraw = false; a.trail.length = 0;
+  }
+
+  function toColumn(a) {
+    const cx = a.x, cy = a.y;
+    a.dots.sort((p, q) => ((p.x - cx) ** 2 + (p.y - cy) ** 2) - ((q.x - cx) ** 2 + (q.y - cy) ** 2));
+    a.mode = 'column'; a.trail.length = 0;
+    a.digging = false; a.dig = 0; unTrench(a);
+    if (a.order) a.heading = Math.atan2(a.order.y - a.y, a.order.x - a.x);
+  }
+
+  /* ---------- commands (used by both the player and the computer) ---------- */
+
+  // digIn: entrench on arrival. Meeting the enemy on the way cancels it.
+  function orderMove(sim, a, x, y, digIn) {
+    if (a.alive && a.charge) { fallBack(sim, a); return true; }   // any move order calls the charge off
+    if (!a.alive || a.entrenched || a.leaving > 0) return false;
+    x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
+    a.order = { x, y, entrench: !!digIn };
+    if (a.digging) { a.digging = false; a.dig = 0; unTrench(a); }
+    const e = a.near;
+    if (e && a.nearDist < C.RELEASE) {
+      // Marching away from an enemy in contact = withdrawing in column. Towards = advancing.
+      const p = aimPoint(a, e);
+      a.withdraw = dist(x, y, p.x, p.y) > dist(a.x, a.y, p.x, p.y);
+    } else a.withdraw = false;
+    return true;
+  }
+
+  function halt(sim, a) { a.order = null; a.withdraw = false; }
+
+  // Toggles: dig in, or climb out of the trenches.
+  function entrench(sim, a) {
+    if (!a.alive || a.leaving > 0 || a.charge) return false;
+    if (a.entrenched) { a.leaving = C.UNDIG_TIME; return true; }
+    if (a.digging) { a.digging = false; a.dig = 0; unTrench(a); return true; }
+    a.order = null;
+    let e = a.near;
+    if (!e) e = nearestEnemyAnywhere(sim, a);
+    if (a.mode === 'column') deploy(sim, a, e);
+    // A trench always fronts the enemy the army is in touch with.
+    const facesEnemy = !!(a.near && a.nearDist < 700);
+    if (facesEnemy) { const p = aimPoint(a, a.near); a.facing = Math.atan2(p.y - a.y, p.x - a.x); }
+    a.order = null; a.withdraw = false; a.digging = true; a.dig = 0;
+    a.depth = C.TRENCH_DEPTH; a.bend = null; a.pin = null;
+    const w = a.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
+    // In contact the army digs where it stands; only out of contact does it go and extend a friendly trench.
+    const inTouch = a.near && a.nearDist < 450;
+    if (inTouch || !joinTrench(sim, a, w, facesEnemy)) layInPlace(sim, a, w);
+    autoBend(sim, a);
+    return true;
+  }
+
+  /* ---------- keeping clear of the enemy ---------- */
+
+  function pointSeg(x, y, p, q) {
+    const dx = q.x - p.x, dy = q.y - p.y, l2 = dx * dx + dy * dy;
+    const t = l2 ? clamp(((x - p.x) * dx + (y - p.y) * dy) / l2, 0, 1) : 0;
+    return Math.hypot(x - p.x - dx * t, y - p.y - dy * t);
+  }
+  // Distance from a point to the nearest enemy formation (its centre line, not just its dots).
+  function enemyClear(sim, side, x, y) {
+    let best = Infinity;
+    for (const e of sim.armies) if (e.alive && e.side !== side) {
+      const b = e.body;
+      for (let i = 0; i < b.length; i++) { const d = pointSeg(x, y, b[i], b[Math.min(i + 1, b.length - 1)]); if (d < best) best = d; }
+    }
+    return best;
+  }
+  // How far a line can run from (ox, oy) along (ux, uy) before it nears the enemy or leaves the map.
+  function extent(sim, side, ox, oy, ux, uy, maxLen) {
+    for (let s = 0; s <= maxLen; s += 15) {
+      const x = ox + ux * s, y = oy + uy * s;
+      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, side, x, y) < C.CLEAR) return Math.max(0, s - 15);
+    }
+    return maxLen;
+  }
+  // Dig where the army stands, shortening or shifting the trench so it never runs through the enemy.
+  function layInPlace(sim, a, w) {
+    const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
+    const lo = extent(sim, a.side, a.x, a.y, -rx, -ry, w), hi = extent(sim, a.side, a.x, a.y, rx, ry, w);
+    let from, to;
+    if (lo + hi <= w) { from = -lo; to = hi; }
+    else if (lo < w / 2) { from = -lo; to = from + w; }
+    else if (hi < w / 2) { to = hi; from = to - w; }
+    else { from = -w / 2; to = w / 2; }
+    if (to - from < 80) { const m = (from + to) / 2; from = m - 40; to = m + 40; }
+    a.x += rx * (from + to) / 2; a.y += ry * (from + to) / 2; a.width = to - from;
+  }
+  // Pull any stretch of trench back until it stands clear of the enemy.
+  function limitBend(sim, a, b) {
+    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), K = b.length;
+    for (let k = 0; k < K; k++) {
+      const lat = (k / (K - 1) - 0.5) * a.width, bx = a.x - fy * lat, by = a.y + fx * lat;
+      let guard = 60;
+      while (Math.abs(b[k]) > 1 && guard-- > 0 && enemyClear(sim, a.side, bx + fx * b[k], by + fy * b[k]) < C.CLEAR)
+        b[k] -= Math.sign(b[k]) * Math.min(15, Math.abs(b[k]));
+    }
+    return b;
+  }
+
+  // Closest point to (x, y) on the centre line of a deployed army.
+  function segClosest(t, x, y) {
+    const rx = -Math.sin(t.facing), ry = Math.cos(t.facing);
+    const s = clamp((x - t.x) * rx + (y - t.y) * ry, -t.width / 2, t.width / 2);
+    const o = bendAt(t, s);
+    return { x: t.x + rx * s + Math.cos(t.facing) * o, y: t.y + ry * s + Math.sin(t.facing) * o };
+  }
+
+  // Shape a trench to the enemy in front of it: each stretch of the line pushes forward
+  // (or pulls back) until it stands STANDOFF away, with a little natural waviness.
+  function autoBend(sim, a) {
+    const K = Math.max(3, Math.round(a.width / 80) + 1);
+    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), rx = -fy, ry = fx;
+    const b = new Array(K).fill(null);
+    const foes = sim.armies.filter(o => o.alive && o.side !== a.side);
+    const reach = a.width / (K - 1) * 0.75 + 60;
+    for (let k = 0; k < K; k++) {
+      const lat = (k / (K - 1) - 0.5) * a.width, bx = a.x + rx * lat, by = a.y + ry * lat;
+      let best = Infinity;
+      for (const e of foes) for (const q of e.body) {
+        const f = (q.x - bx) * fx + (q.y - by) * fy, l = (q.x - bx) * rx + (q.y - by) * ry;
+        if (f > 0 && f < 750 && Math.abs(l) < reach && f < best) best = f;
+      }
+      if (best < Infinity) b[k] = clamp(best - C.STANDOFF, -120, C.MAX_BEND);
+    }
+    // Stretches with no enemy in front ease back towards the straight line.
+    for (let k = 1; k < K; k++) if (b[k] === null && b[k - 1] !== null) b[k] = { v: b[k - 1].v !== undefined ? b[k - 1].v * 0.6 : b[k - 1] * 0.6 };
+    for (let k = K - 2; k >= 0; k--) {
+      const nx = b[k + 1] === null ? null : (b[k + 1].v !== undefined ? b[k + 1].v : b[k + 1]);
+      if (b[k] === null && nx !== null) b[k] = { v: nx * 0.6 };
+      else if (b[k] !== null && b[k].v !== undefined && nx !== null && Math.abs(nx * 0.6) > Math.abs(b[k].v)) b[k] = { v: nx * 0.6 };
+    }
+    for (let k = 0; k < K; k++) b[k] = (b[k] === null ? 0 : b[k].v !== undefined ? b[k].v : b[k]) + (sim.rand() - 0.5) * 26;
+    const pin = () => { if (a.pin) b[a.pin.end ? K - 1 : 0] = a.pin.v; };
+    const maxStep = a.width / (K - 1) * 0.9;
+    pin();
+    for (let pass = 0; pass < 2; pass++) {
+      const from = a.pin && a.pin.end ? 1 : 0;       // sweep away from the pinned end first
+      for (let j = 0; j < 2; j++) {
+        if ((j === 0) === (from === 0)) { for (let k = 1; k < K; k++) b[k] = clamp(b[k], b[k - 1] - maxStep, b[k - 1] + maxStep); }
+        else { for (let k = K - 2; k >= 0; k--) b[k] = clamp(b[k], b[k + 1] - maxStep, b[k + 1] + maxStep); }
+      }
+      pin();
+    }
+    a.bend = limitBend(sim, a, b);
+  }
+
+  // Changing the shape of a trench means digging new stretches: cover drops while that is done.
+  function redig(a) {
+    if (a.entrenched) { a.entrenched = false; a.digging = true; a.dig = 0.4; }
+    else a.dig = Math.min(a.dig, 0.4);
+  }
+  function reshape(sim, a, bend) {
+    if (!a.alive || a.leaving > 0 || a.charge || !(a.entrenched || a.digging) || !a.bend) return false;
+    a.bend = limitBend(sim, a, bend.map(v => clamp(v, -C.MAX_BEND, C.MAX_BEND))); a.pin = null;
+    redig(a); return true;
+  }
+  function bendToEnemy(sim, a) {
+    if (!a.alive || a.leaving > 0 || a.charge || !(a.entrenched || a.digging)) return false;
+    autoBend(sim, a); redig(a); return true;
+  }
+
+  // If a friendly trench is nearby, take post on the open end of it, same facing, so the
+  // trench grows longer instead of two armies digging in on top of each other.
+  // The point at one end (sg = -1 or +1) of a trench.
+  function endPoint(a, sg) {
+    const o = a.bend ? a.bend[sg > 0 ? a.bend.length - 1 : 0] : 0;
+    return { x: a.x - Math.sin(a.facing) * sg * a.width / 2 + Math.cos(a.facing) * o, y: a.y + Math.cos(a.facing) * sg * a.width / 2 + Math.sin(a.facing) * o };
+  }
+
+  // Stretch and bend the nearest end of trench `a` until it meets the nearest end of trench `b`.
+  function connect(sim, a, b) {
+    const ok = t => t && t.alive && t.mode === 'line' && (t.entrenched || t.digging) && t.leaving <= 0 && !t.charge;
+    if (!ok(a) || !ok(b) || a === b || a.side !== b.side) return false;
+    let best = Infinity, sgA = 1, T = null;
+    for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
+      const p = endPoint(a, sa), q = endPoint(b, sb), d = dist(p.x, p.y, q.x, q.y);
+      if (d < best) { best = d; sgA = sa; T = q; }
+    }
+    if (best > 700) return false;
+    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), rx = -fy, ry = fx;
+    const lat = (T.x - a.x) * rx + (T.y - a.y) * ry, fwd = (T.x - a.x) * fx + (T.y - a.y) * fy;
+    const other = -sgA * a.width / 2, newW = (lat - other) * sgA;
+    if (newW < a.width * 0.3 || newW > a.width * 2.5) return false;
+    const K = Math.max(3, Math.round(newW / 80) + 1), nb = new Array(K);
+    const lo = Math.min(other, lat);
+    for (let k = 0; k < K; k++) nb[k] = bendAt(a, lo + k / (K - 1) * newW);
+    const end = sgA > 0 ? K - 1 : 0, step = newW / (K - 1) * 1.2;
+    nb[end] = clamp(fwd, -C.MAX_BEND, C.MAX_BEND);
+    if (sgA > 0) for (let k = K - 2; k >= 0; k--) nb[k] = clamp(nb[k], nb[k + 1] - step, nb[k + 1] + step);
+    else for (let k = 1; k < K; k++) nb[k] = clamp(nb[k], nb[k - 1] - step, nb[k - 1] + step);
+    a.x += rx * (lat + other) / 2; a.y += ry * (lat + other) / 2; a.width = newW; a.pin = null;
+    a.bend = limitBend(sim, a, nb);
+    redig(a); return true;
+  }
+
+  /* ---------- over the top ---------- */
+
+  // Leave the line and charge the nearest enemy. The army remembers its own position to fall back to.
+  function charge(sim, a) {
+    if (!a.alive || a.mode !== 'line' || a.leaving > 0 || a.charge) return false;
+    const e = a.near;
+    if (!e || a.nearDist > C.CHARGE_RANGE) return false;
+    a.charge = {
+      target: e.id, phase: 'advance', n0: a.dots.length, lost0: a.lost, morale: 1,
+      home: { x: a.x, y: a.y, facing: a.facing, width: a.width, depth: a.depth, bend: a.bend, entrenched: a.entrenched, dig: a.dig, digging: a.digging }
+    };
+    a.entrenched = false; a.digging = false; a.dig = 0; a.bend = null; a.pin = null; a.order = null; a.withdraw = false;
+    sim.events.push({ t: sim.time, side: a.side, text: a.name + ' goes over the top' });
+    return true;
+  }
+  function fallBack(sim, a) {
+    if (!a.charge || a.charge.phase === 'retreat') return false;
+    a.charge.phase = 'retreat'; return true;
+  }
+  function updateCharge(sim, a, dt, v) {
+    const c = a.charge, h = c.home;
+    c.morale = clamp(1 - (a.lost - c.lost0) / (C.CHARGE_BREAK * c.n0), 0, 1);
+    if (c.phase !== 'retreat' && c.morale <= 0) {
+      c.phase = 'retreat';
+      sim.events.push({ t: sim.time, side: a.side, text: a.name + "'s charge has broken. It is falling back" });
+    }
+    if (c.phase === 'retreat') {
+      const dx = h.x - a.x, dy = h.y - a.y, L = Math.hypot(dx, dy), step = v * dt;
+      if (L <= step + 1) {
+        // Back in its own trench, which is still dug.
+        a.x = h.x; a.y = h.y; a.facing = h.facing; a.width = h.width; a.depth = h.depth; a.bend = h.bend;
+        a.entrenched = h.entrenched; a.digging = h.digging; a.dig = h.dig; a.charge = null;
+      } else { a.x += dx / L * step; a.y += dy / L * step; }
+      return;
+    }
+    const t = sim.armies.find(o => o.id === c.target);
+    if (!t || !t.alive) {
+      if (t && c.phase === 'melee' && t.entrenched) {
+        // The chargers won the fight at the trench: they occupy it, turned to face the enemy's side.
+        a.x = t.x; a.y = t.y; a.width = t.width; a.depth = t.depth; a.facing = t.facing + Math.PI;
+        a.bend = t.bend ? t.bend.map(v => -v).reverse() : null; a.pin = null;
+        a.entrenched = true; a.digging = false; a.dig = 1; a.charge = null;
+        sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has taken the enemy trench and now holds it' });
+        return;
+      }
+      // The enemy broke before the chargers got in, or had no trench to take: back to their own line, under fire from anyone still in range.
+      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has broken the enemy and is returning to its line' });
+      c.phase = 'retreat'; return;
+    }
+    const p = t.mode === 'line' ? segClosest(t, a.x, a.y) : (a.nearPt || t);
+    const dx = p.x - a.x, dy = p.y - a.y, L = Math.hypot(dx, dy);
+    if (L > 1) a.facing = turnToward(a.facing, Math.atan2(dy, dx), 1.5 * dt);
+    const touching = a.near === t && a.nearDist <= C.CHARGE_REACH + 5;   // any part of the line has reached them
+    if (L > C.CHARGE_REACH && !touching) {
+      c.phase = 'advance';
+      const step = Math.min(v * dt, L - C.CHARGE_REACH);
+      a.x += dx / L * step; a.y += dy / L * step;
+    } else if (c.phase !== 'melee') {
+      c.phase = 'melee';
+      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has reached the enemy line' });
+    }
+  }
+
+  function joinTrench(sim, a, w, facesEnemy) {
+    const trenches = sim.armies.filter(o => o.alive && o !== a && o.side === a.side && o.mode === 'line' && (o.entrenched || o.digging) && o.leaving <= 0);
+    let t = null, bd = C.JOIN_RANGE;
+    for (const o of trenches) { const p = segClosest(o, a.x, a.y); const d = dist(p.x, p.y, a.x, a.y); if (d < bd) { bd = d; t = o; } }
+    if (!t) return false;
+    const rx0 = -Math.sin(t.facing), ry0 = Math.cos(t.facing);
+    const first = ((a.x - t.x) * rx0 + (a.y - t.y) * ry0) >= 0 ? 1 : -1;
+    for (const dir of [first, -first]) {
+      let cur = t, wx = rx0 * dir, wy = ry0 * dir;
+      for (let k = 0; k < 8; k++) {
+        const ex = cur.x + wx * (cur.width / 2 + 4), ey = cur.y + wy * (cur.width / 2 + 4);
+        const px = ex + wx * w / 2, py = ey + wy * w / 2;
+        const next = trenches.find(o => { if (o === cur) return false; const q = segClosest(o, px, py); return dist(q.x, q.y, px, py) < w / 2 - 10; });
+        if (next) {
+          const ux = -Math.sin(next.facing), uy = Math.cos(next.facing);
+          const sgn = ux * wx + uy * wy >= 0 ? 1 : -1;
+          cur = next; wx = ux * sgn; wy = uy * sgn; continue;
+        }
+        // The open end of the neighbour's trench, where the two will meet.
+        const crx = -Math.sin(cur.facing), cry = Math.cos(cur.facing), outward = wx * crx + wy * cry >= 0;
+        const eb = cur.bend ? cur.bend[outward ? cur.bend.length - 1 : 0] : 0;
+        const jx = ex + Math.cos(cur.facing) * eb, jy = ey + Math.sin(cur.facing) * eb;
+        // With no enemy near, carry straight on. In contact, hinge at the joint and front the enemy.
+        const facing = facesEnemy ? a.facing : cur.facing;
+        let ux = -Math.sin(facing), uy = Math.cos(facing), sg = 1;
+        if (ux * wx + uy * wy < 0) { ux = -ux; uy = -uy; sg = -1; }
+        const len = extent(sim, a.side, jx, jy, ux, uy, w);
+        if (len < w * 0.3) break;
+        a.facing = facing; a.width = len;
+        a.x = jx + ux * len / 2; a.y = jy + uy * len / 2;
+        a.pin = { end: sg < 0, v: facesEnemy ? 0 : eb };
+        if (!facesEnemy) { a.x -= Math.cos(facing) * eb; a.y -= Math.sin(facing) * eb; }
+        return true;
+      }
+    }
+    // Both ends are taken or blocked: dig a support trench just behind the line.
+    if (!facesEnemy) {
+      const q = segClosest(t, a.x, a.y);
+      a.facing = t.facing;
+      a.x = clamp(q.x - Math.cos(t.facing) * 75, 20, C.W - 20); a.y = clamp(q.y - Math.sin(t.facing) * 75, 20, C.H - 20);
+    }
+    return false;
+  }
+
+  function nearestEnemyAnywhere(sim, a) {
+    let best = null, bd = Infinity;
+    for (const o of sim.armies) if (o.alive && o.side !== a.side) {
+      const d = dist(a.x, a.y, o.x, o.y); if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+
+  /* ---------- one tick ---------- */
+
+  function turnToward(cur, want, max) {
+    let d = want - cur;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return cur + clamp(d, -max, max);
+  }
+
+  // A deployed line with no orders shuffles sideways until its end meets the end of the
+  // nearest friendly line: gaps close, and lines standing on top of each other move apart.
+  function linkUp(sim, a, dt, v) {
+    const rxa = -Math.sin(a.facing), rya = Math.cos(a.facing);
+    let best = null, bestGap = C.LINK_RANGE, bestDelta = 0, bx = 0, by = 0;
+    for (const b of sim.armies) {
+      if (!b.alive || b === a || b.side !== a.side || b.mode !== 'line' || b.charge) continue;
+      if (Math.cos(a.facing - b.facing) < 0.3) continue;      // facing different ways: not one front
+      const fx = Math.cos(b.facing), fy = Math.sin(b.facing), rx = -fy, ry = fx;
+      const s = (a.x - b.x) * rx + (a.y - b.y) * ry, f = (a.x - b.x) * fx + (a.y - b.y) * fy;
+      if (Math.abs(f) > 320) continue;
+      const side = s > 0 ? 1 : s < 0 ? -1 : (a.id > b.id ? 1 : -1);
+      const want = b.width / 2 + a.width / 2 * Math.abs(rxa * rx + rya * ry) + 6;
+      const gap = Math.abs(s) - want;                          // negative means overlapping
+      if (gap < bestGap) { bestGap = gap; best = b; bestDelta = side * want - s; bx = rx; by = ry; }
+    }
+    if (!best || Math.abs(bestDelta) < 4) return;
+    const step = Math.min(Math.abs(bestDelta), v * C.LINE_ADV * dt) * Math.sign(bestDelta);
+    const nx = clamp(a.x + bx * step, 20, C.W - 20), ny = clamp(a.y + by * step, 20, C.H - 20);
+    // Never shuffle into the enemy.
+    for (const k of [-0.5, 0, 0.5]) {
+      const ox = rxa * a.width * k, oy = rya * a.width * k;
+      const c1 = enemyClear(sim, a.side, nx + ox, ny + oy);
+      if (c1 < C.MIN_GAP && c1 < enemyClear(sim, a.side, a.x + ox, a.y + oy)) return;
+    }
+    a.x = nx; a.y = ny;
+  }
+
+  function updateState(sim, a, dt) {
+    const e = a.near, d = a.nearDist;
+    const v = speedOf(a.dots.length);
+    if (a.mode === 'column') {
+      if (a.withdraw && (!e || d > C.CONTACT + 80)) a.withdraw = false;
+      // Deploy on contact, or as soon as a deployed enemy line has us in range.
+      if (e && !a.withdraw && (d < C.CONTACT || (d < C.FIRE && e.mode === 'line'))) { deploy(sim, a, e); return; }
+      if (a.order) {
+        const dx = a.order.x - a.x, dy = a.order.y - a.y, L = Math.hypot(dx, dy);
+        if (L <= v * dt + 1) { a.x = a.order.x; a.y = a.order.y; const dig = a.order.entrench; a.order = null; if (dig) { entrench(sim, a); return; } }
+        else {
+          a.heading = Math.atan2(dy, dx);
+          const nx = a.x + dx / L * v * dt, ny = a.y + dy / L * v * dt;
+          // An enemy formation is a wall: a column cannot march through it.
+          const c1 = enemyClear(sim, a.side, nx, ny);
+          if (c1 < 60 && c1 < enemyClear(sim, a.side, a.x, a.y)) { a.order = null; a.withdraw = false; return; }
+          a.x = nx; a.y = ny;
+        }
+        const last = a.trail[a.trail.length - 1];
+        if (!last || dist(last.x, last.y, a.x, a.y) >= 5) {
+          a.trail.push({ x: a.x, y: a.y });
+          const maxPts = Math.ceil(a.dots.length / C.COL_ABREAST) * C.COL_RANK / 5 + 12;
+          if (a.trail.length > maxPts) a.trail.splice(0, a.trail.length - maxPts);
+        }
+      }
+      return;
+    }
+    // --- deployed in line ---
+    if (a.charge) { updateCharge(sim, a, dt, v); return; }
+    if (a.leaving > 0) {
+      a.leaving -= dt;
+      if (a.leaving <= 0) { a.leaving = 0; a.entrenched = false; a.dig = 0; unTrench(a); }
+      return;
+    }
+    if (a.entrenched) return;                  // immobile, facing fixed
+    if (a.digging) {
+      if (a.formed > 0.8) a.dig += dt / C.DIG_TIME;   // digging starts once the men are in place
+      if (a.dig >= 1) { a.dig = 1; a.digging = false; a.entrenched = true; sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is entrenched' }); }
+      return;
+    }
+    const inContact = e && d < C.RELEASE;
+    if (inContact) {
+      const p = aimPoint(a, e);
+      a.facing = turnToward(a.facing, Math.atan2(p.y - a.y, p.x - a.x), C.LINE_TURN * dt);
+    }
+    const want = desiredWidth(a, inContact ? e : null);
+    // If an end of the line is running into an enemy formation, pull that end in.
+    let squeezed = false;
+    {
+      const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
+      for (const sg of [-1, 1]) {
+        if (enemyClear(sim, a.side, a.x + rx * sg * a.width / 2, a.y + ry * sg * a.width / 2) < 70 && a.width > 80) {
+          squeezed = true; a.width -= 80 * dt; a.x -= rx * sg * 40 * dt; a.y -= ry * sg * 40 * dt;
+        }
+      }
+    }
+    if (!squeezed) a.width += clamp(want - a.width, -C.WIDTH_RATE * dt, C.WIDTH_RATE * dt);
+    if (!a.order && !squeezed) linkUp(sim, a, dt, v);
+    if (a.order) {
+      if (!inContact || a.withdraw) { toColumn(a); return; }
+      const dx = a.order.x - a.x, dy = a.order.y - a.y, L = Math.hypot(dx, dy);
+      const step = v * C.LINE_ADV * dt;
+      if (L <= step + 1 || d < C.MIN_GAP) { const dig = a.order.entrench && L <= step + 1; a.order = null; if (dig) entrench(sim, a); }
+      else { a.x += dx / L * step; a.y += dy / L * step; }
+    }
+  }
+
+  function updateDots(a, dt) {
+    const n = a.dots.length;
+    const sp = (speedOf(n) * 1.6 + 25) * dt;
+    let formed = 0;
+    const g = a.mode === 'line' ? lineGeom(a) : null;
+    if (!g) computeRanks(a);
+    for (let i = 0; i < n; i++) {
+      const s = g ? lineSlot(a, i, g) : columnSlot(a, i);
+      const d = a.dots[i];
+      if (d.via) {
+        // Reinforcements hurry up the supply road, then turn off it to join their army.
+        const tx = s ? s.x : a.x, gap = tx - d.x, v = sp * 2.6;
+        if (Math.abs(gap) <= 40) d.via = null;
+        else { d.x += Math.sign(gap) * Math.min(v, Math.abs(gap)); d.y = roadY(d.via, d.x); continue; }
+      }
+      if (!s) continue;
+      const dx = s.x - d.x, dy = s.y - d.y, L = Math.hypot(dx, dy);
+      if (L <= sp) { d.x = s.x; d.y = s.y; formed++; if (d.reinf) d.reinf = false; }
+      else { d.x += dx / L * sp; d.y += dy / L * sp; if (L < 14) formed++; }
+    }
+    a.formed = n ? formed / n : 0;
+  }
+
+  function fire(sim, a, dt) {
+    const e = a.near;
+    a.firing = false; a.outOfArc = false;
+    if (!e || a.nearDist > C.FIRE) return;
+    a.firing = true;
+    let eff = a.mode === 'line' ? 0.25 + 0.75 * a.formed : C.COLUMN_FIRE;
+    if (a.leaving > 0) eff *= 0.5;
+    const ac = a.charge, ec = e.charge;
+    if (ac) eff *= ac.phase === 'advance' ? 0.3 : ac.phase === 'retreat' ? 0.1 : 1;
+    if (a.mode === 'line') {
+      const p = aimPoint(a, e);
+      const o = segClosest(a, p.x, p.y);
+      const ang = Math.atan2(p.y - o.y, p.x - o.x);
+      if (Math.cos(ang - a.facing) < C.FLANK_COS) { eff *= C.FLANK_DEALT; a.outOfArc = true; }
+    }
+    let mult = 1;
+    if (ec) mult = ec.phase === 'advance' ? C.CHARGE_EXPOSED : ec.phase === 'retreat' ? C.CHARGE_RETREAT : C.CHARGE_MELEE;
+    else if (ac && ac.phase === 'melee') mult = C.CHARGE_DEFENDER;   // hand to hand: no trench cover, only against the chargers
+    else if (e.mode === 'column') mult = C.COLUMN_VULN;
+    else {
+      const cover = e.entrenched ? 1 : e.digging ? e.dig * 0.5 : 0;
+      let def = 1 - (1 - C.ENTRENCH_DEF) * cover;
+      // Measured from the nearest point of the target's line, so only fire from beyond the end counts.
+      const o = segClosest(e, a.x, a.y);
+      const ang = Math.atan2(a.y - o.y, a.x - o.x);
+      if (Math.cos(ang - e.facing) < C.FLANK_COS) { def = Math.min(1, def * 2) * C.FLANK_TAKEN; e.flankedNow = true; }
+      mult = def;
+    }
+    e.pending += C.FIRE_K * a.dots.length * eff * mult * dt;
+  }
+
+  function applyLosses(sim, a) {
+    a.dmgAcc += a.pending; a.pending = 0;
+    while (a.dmgAcc >= 1 && a.dots.length) {
+      a.dmgAcc -= 1;
+      const k = Math.floor(sim.rand() * a.dots.length);
+      const d = a.dots[k];
+      a.dots.splice(k, 1); a.lost++;
+      sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+    }
+    if (a.dots.length <= Math.max(5, C.BREAK_FRAC * a.n0)) {
+      for (const d of a.dots) sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+      a.dots.length = 0; a.alive = false;
+      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has broken', big: true });
+    }
+    if (sim.corpses.length > C.MAX_CORPSES) sim.corpses.splice(0, sim.corpses.length - C.MAX_CORPSES);
+  }
+
+  function step(sim, dt) {
+    if (sim.winner !== null) return;
+    const live = sim.armies.filter(a => a.alive);
+    for (const a of live) computeBody(a);
+    for (const a of live) {
+      a.near = null; a.nearDist = Infinity; a.nearPt = null;
+      for (const b of live) if (b.side !== a.side) {
+        const r = bodyDist(a, b);
+        if (r.d < a.nearDist) { a.nearDist = r.d; a.near = b; a.nearPt = r.pt; }
+      }
+    }
+    for (const a of live) updateState(sim, a, dt);
+    for (const a of live) updateDots(a, dt);
+    interceptReinforcements(sim);
+    for (const a of live) { a.flanked = !!a.flankedNow; a.flankedNow = false; }
+    for (const a of live) fire(sim, a, dt);
+    for (const a of live) { a.flanked = a.flanked || !!a.flankedNow; applyLosses(sim, a); }
+    sim.time += dt;
+    updateRoads(sim);
+    if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); }
+    const s0 = sim.armies.some(a => a.alive && a.side === 0), s1 = sim.armies.some(a => a.alive && a.side === 1);
+    if (!s0 || !s1) sim.winner = s0 ? 0 : s1 ? 1 : -1;
+  }
+
+  const strength = (sim, side) => sim.armies.reduce((s, a) => s + (a.alive && a.side === side ? a.dots.length : 0), 0);
+
+  return { C, create, step, orderMove, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, bendAt, roadY, speedOf, naturalWidth, lineGeom, strength, dist };
+})();
+
+/* ============================================================
+   COMPUTER OPPONENT — reads the simulation and issues the same
+   commands a player can. Knows nothing about drawing.
+   ============================================================ */
+const AI = (() => {
+  const C = Sim.C;
+
+  function create(sim, side) {
+    return { sim, side, clock: 0, idle: 0 };
+  }
+
+  // Is this the moment to go over the top? A dug-in enemy needs a clear edge in numbers;
+  // an enemy caught in column or still deploying, or one far weaker, is an opening.
+  function goodCharge(a) {
+    const e = a.near, n = a.dots.length;
+    if (!e || a.flanked || a.nearDist > C.FIRE) return false;
+    const en = e.dots.length;
+    if (e.charge) return false;
+    if (e.entrenched) return n >= en * 1.4;
+    if (e.mode === 'column' || e.formed < 0.5) return n >= en * 0.9;
+    return n >= en * 1.8;
+  }
+
+  function update(ai, dt) {
+    ai.clock += dt;
+    if (ai.clock < 1) return;
+    const elapsed = ai.clock; ai.clock = 0;
+    const sim = ai.sim;
+    const mine = sim.armies.filter(a => a.alive && a.side === ai.side);
+    const foes = sim.armies.filter(a => a.alive && a.side !== ai.side);
+    if (!mine.length || !foes.length) return;
+    const byId = id => foes.find(f => f.id === id);
+    const myTotal = Sim.strength(sim, ai.side), foeTotal = Sim.strength(sim, 1 - ai.side);
+    let anyEngaged = false;
+    // The longer nothing happens, the worse the odds the computer will accept.
+    const threshold = Math.max(0.35, 0.9 - ai.idle / 150);
+
+    // Biggest armies choose first so smaller ones can pile on to their targets.
+    mine.sort((p, q) => q.dots.length - p.dots.length);
+    for (const a of mine) {
+      const m = a.ai;
+      const n = a.dots.length;
+      if (a.leaving > 0) continue;
+      if (a.charge) { anyEngaged = true; continue; }
+
+      if (a.entrenched) {
+        if (a.firing) {
+          anyEngaged = true; m.quiet = 0;
+          // Trench against trench is a stalemate: with a clear edge in numbers, go over the top.
+          const e = a.near;
+          if (goodCharge(a) && sim.time - (m.charged || -99) > 45) { Sim.charge(sim, a); m.charged = sim.time; continue; }
+        }
+        // Enemy nearby but out of range: bend the trench forward to reach them.
+        else if (a.near && a.nearDist < 650 && sim.time - (m.rebend || -99) > 30) { Sim.bendToEnemy(sim, a); m.rebend = sim.time; }
+        else m.quiet = (m.quiet || 0) + elapsed;
+        // Climb out once the front has been quiet for a while and we are not outmatched.
+        if (m.quiet > 45 && ((a.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { Sim.entrench(sim, a); m.target = null; }
+        continue;
+      }
+      if (a.digging) { if (a.firing) anyEngaged = true; continue; }
+
+      // In contact: fight it out, and dig in if outnumbered here.
+      if (a.mode === 'line' && a.near && a.nearDist < C.FIRE + 150 && !a.firing) {
+        // Deployed but out of range: walk the line forward.
+        if (!a.order) Sim.orderMove(sim, a, a.near.x, a.near.y);
+        continue;
+      }
+      if (a.mode === 'line' && a.firing) {
+        anyEngaged = true;
+        if (goodCharge(a) && sim.time - (m.charged || -99) > 45) { Sim.charge(sim, a); m.charged = sim.time; continue; }
+        let foeLocal = 0, myLocal = 0;
+        for (const f of foes) if (Sim.dist(f.x, f.y, a.x, a.y) < C.FIRE + 250) foeLocal += f.dots.length;
+        for (const o of mine) if (Sim.dist(o.x, o.y, a.x, a.y) < 450) myLocal += o.dots.length;
+        if (myLocal < foeLocal * 0.85 && !a.flanked) Sim.entrench(sim, a);
+        continue;
+      }
+      if (a.withdraw) continue;
+
+      // Free to manoeuvre: keep a plan for a while, then think again.
+      m.planAge = (m.planAge || 0) + elapsed;
+      const tgt = m.target ? byId(m.target) : null;
+      const stale = !tgt || m.planAge > 12 || (m.at && Sim.dist(tgt.x, tgt.y, m.at.x, m.at.y) > 200);
+      if (!stale) {
+        if (!a.order && m.plan && m.plan.length) { const w = m.plan.shift(); Sim.orderMove(sim, a, w.x, w.y); }
+        else if (!a.order) m.target = null;
+        continue;
+      }
+
+      let best = null, bestScore = Infinity;
+      for (const f of foes) {
+        let support = 0;
+        for (const o of mine) if (o !== a && o.ai.target === f.id) support += o.dots.length;
+        const need = f.dots.length * (f.entrenched ? 2 : f.digging ? 1.4 : 1);
+        const odds = (n + support) / need;
+        if (odds < threshold) continue;
+        const score = Sim.dist(a.x, a.y, f.x, f.y) / 1000 - Math.min(odds, 3) * 0.5;
+        if (score < bestScore) { bestScore = score; best = f; }
+      }
+
+      if (best) {
+        m.target = best.id; m.planAge = 0; m.at = { x: best.x, y: best.y };
+        const busy = best.mode === 'line' && (best.entrenched || best.digging || best.firing);
+        if (busy && Sim.dist(a.x, a.y, best.x, best.y) > C.FIRE + 60) {
+          // Swing wide and come in on the end of the line rather than its front.
+          const fx = Math.cos(best.facing), fy = Math.sin(best.facing);
+          const rx = -fy, ry = fx;
+          const side = ((a.x - best.x) * rx + (a.y - best.y) * ry) >= 0 ? 1 : -1;
+          const out = best.width / 2 + C.FIRE + 90;
+          const w1 = { x: best.x + rx * side * out + fx * 60, y: best.y + ry * side * out + fy * 60 };
+          const w2 = { x: best.x - fx * 110, y: best.y - fy * 110 };
+          const inFront = (a.x - best.x) * fx + (a.y - best.y) * fy > 0;
+          m.plan = inFront ? [w1, w2] : [w2];
+        } else m.plan = [{ x: best.x, y: best.y }];
+        const w = m.plan.shift();
+        Sim.orderMove(sim, a, w.x, w.y);
+      } else {
+        // Nothing worth attacking alone: close up on the strongest friend, or dig in if threatened.
+        m.target = null; m.plan = null;
+        const big = mine[0];
+        if (a.near && a.nearDist < 650 && a.near.dots.length > n * 1.1) Sim.entrench(sim, a);
+        else if (big !== a && Sim.dist(a.x, a.y, big.x, big.y) > 420) {
+          const ang = Math.atan2(a.y - big.y, a.x - big.x);
+          Sim.orderMove(sim, a, big.x + Math.cos(ang) * 330, big.y + Math.sin(ang) * 330);
+          m.planAge = 6;
+        } else Sim.halt(sim, a);
+      }
+    }
+    ai.idle = anyEngaged ? 0 : ai.idle + elapsed;
+  }
+
+  return { create, update };
+})();
+
+/* ============================================================
+   DRAWING AND CONTROLS — reads the simulation, never changes
+   its rules. Swap this section to change how the game looks.
+   ============================================================ */
+(() => {
+  const C = Sim.C;
+  const $ = id => document.getElementById(id);
+  const canvas = $('map'), ctx = canvas.getContext('2d');
+  const COL = { field: '#d3cba6', grid: 'rgba(70,62,30,0.10)', edge: '#8c8459', side: ['#1d4f91', '#a82e25'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
+  const SPEEDS = [0.5, 1, 2, 4];
+  const HINT = document.getElementById('hint').textContent;
+
+  let sim, ai, seed = Math.floor(Math.random() * 1e6) + 1;
+  let speedIdx = 1, paused = true, started = false, showEnemyNumbers = false;
+  let selected = new Set();
+  let armed = null;              // 'dig' | 'connect' | 'draw': what the next click or drag on the map will do
+  const cam = { x: C.W / 2, y: C.H / 2, scale: 1 };
+  let cw = 0, ch = 0, dpr = 1;
+  const toasts = [];
+  let eventCursor = 0;
+
+  function newGame() {
+    sim = Sim.create(seed++);
+    ai = AI.create(sim, 1);
+    selected.clear(); eventCursor = 0; toasts.length = 0;
+    $('end').hidden = true;
+    fit(); refreshPanel(); refreshBar();
+  }
+
+  /* ---------- camera ---------- */
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cw = r.width; ch = r.height;
+    canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+  }
+  function fit() { cam.scale = Math.min(cw / C.W, ch / C.H) * 0.97 || 0.3; cam.x = C.W / 2; cam.y = C.H / 2; }
+  const toWorld = (sx, sy) => ({ x: (sx - cw / 2) / cam.scale + cam.x, y: (sy - ch / 2) / cam.scale + cam.y });
+  const toScreen = (wx, wy) => ({ x: (wx - cam.x) * cam.scale + cw / 2, y: (wy - cam.y) * cam.scale + ch / 2 });
+  function zoomAt(sx, sy, f) {
+    const before = toWorld(sx, sy);
+    const min = Math.min(cw / C.W, ch / C.H) * 0.6;
+    cam.scale = Math.max(min, Math.min(3, cam.scale * f));
+    const after = toWorld(sx, sy);
+    cam.x += before.x - after.x; cam.y += before.y - after.y;
+    clampCam();
+  }
+  function clampCam() { cam.x = Math.max(0, Math.min(C.W, cam.x)); cam.y = Math.max(0, Math.min(C.H, cam.y)); }
+
+  /* ---------- drawing ---------- */
+  function stateText(a) {
+    if (a.mode === 'column') return a.withdraw ? 'Withdrawing' : a.order && a.order.entrench ? 'Marching to entrench' : a.order ? 'Marching in column' : 'Halted in column';
+    if (a.charge) return a.charge.phase === 'advance' ? 'Charging over open ground' : a.charge.phase === 'melee' ? 'Fighting at the enemy line' : 'Falling back to its own line';
+    if (a.leaving > 0) return 'Leaving trenches';
+    if (a.entrenched) return a.firing ? 'Entrenched, under attack' : 'Entrenched';
+    if (a.digging) return 'Digging in ' + Math.round(a.dig * 100) + '%';
+    if (a.formed < 0.9) return 'Deploying ' + Math.round(a.formed * 100) + '%';
+    if (a.firing) return a.order ? 'Advancing in line' : 'Engaged';
+    return 'Deployed in line';
+  }
+  const shortState = a => a.mode === 'column' ? '' : a.charge ? (a.charge.phase === 'retreat' ? 'falling back' : 'charging') : a.entrenched ? 'dug in' : a.digging ? 'digging' : a.formed < 0.9 ? 'deploying' : '';
+  const men = n => (n * C.MEN_PER_DOT).toLocaleString('en-US');
+
+  // Zigzag trench along the front of a line, growing from the centre while digging.
+  function drawTrench(g, p, alpha) {
+    if (p <= 0) return;
+    const fx = Math.cos(g.facing), fy = Math.sin(g.facing), rx = -fy, ry = fx, front = g.depth / 2 + 7;
+    const cx = g.x + fx * front, cy = g.y + fy * front, half = g.width / 2 * p + 4;
+    ctx.strokeStyle = COL.trench; ctx.lineWidth = Math.max(2.4, 1.6 / cam.scale); ctx.lineJoin = 'round'; ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    let k = 0;
+    for (let s = -half; s <= half; s += 9, k++) {
+      const z = (k % 2 ? 3.2 : -3.2), o = Sim.bendAt(g, s);
+      const x = cx + rx * s + fx * (z + o), y = cy + ry * s + fy * (z + o);
+      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // Closest point on an army's line (or its column head) to a world point.
+  function nearOn(a, x, y) {
+    if (a.mode !== 'line') return { x: a.x, y: a.y };
+    const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
+    const s = Math.max(-a.width / 2, Math.min(a.width / 2, (x - a.x) * rx + (y - a.y) * ry)), o = Sim.bendAt(a, s);
+    return { x: a.x + rx * s + Math.cos(a.facing) * o, y: a.y + ry * s + Math.sin(a.facing) * o };
+  }
+
+  function draw(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#161b17'; ctx.fillRect(0, 0, cw, ch);
+    ctx.save();
+    ctx.translate(cw / 2, ch / 2); ctx.scale(cam.scale, cam.scale); ctx.translate(-cam.x, -cam.y);
+
+    ctx.fillStyle = COL.field; ctx.fillRect(0, 0, C.W, C.H);
+    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1 / cam.scale; ctx.beginPath();
+    for (let x = 200; x < C.W; x += 200) { ctx.moveTo(x, 0); ctx.lineTo(x, C.H); }
+    for (let y = 200; y < C.H; y += 200) { ctx.moveTo(0, y); ctx.lineTo(C.W, y); }
+    ctx.stroke();
+    // Supply roads, with a marker at each end showing whether that side's supply still gets through.
+    ctx.lineCap = 'round';
+    for (const r of sim.roads) {
+      ctx.beginPath();
+      for (let x = 0; x <= C.W; x += 40) { const y = Sim.roadY(r, x); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      ctx.strokeStyle = 'rgba(122,100,62,0.55)'; ctx.lineWidth = 9; ctx.stroke();
+      ctx.strokeStyle = 'rgba(226,214,176,0.9)'; ctx.lineWidth = 4.5; ctx.stroke();
+      for (const side of [0, 1]) {
+        const x = side === 0 ? 0 : C.W, y = Sim.roadY(r, x), u = Math.max(13, 8 / cam.scale);
+        ctx.fillStyle = COL.side[side]; ctx.strokeStyle = COL.side[side]; ctx.lineWidth = Math.max(4, 2.5 / cam.scale);
+        if (r.cut[side]) {
+          ctx.fillStyle = COL.field; ctx.beginPath(); ctx.arc(x, y, u, 0, 7); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x - u * 0.55, y - u * 0.55); ctx.lineTo(x + u * 0.55, y + u * 0.55); ctx.moveTo(x + u * 0.55, y - u * 0.55); ctx.lineTo(x - u * 0.55, y + u * 0.55); ctx.stroke();
+        } else { ctx.beginPath(); ctx.arc(x, y, u, 0, 7); ctx.fill(); }
+      }
+    }
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = COL.edge; ctx.lineWidth = 3 / cam.scale; ctx.strokeRect(0, 0, C.W, C.H);
+
+    const dot = Math.max(1.5 / cam.scale, Math.min(3.6, 4.4 / Math.sqrt(cam.scale) * 0.5));
+    // The fallen stay on the field for a while, so you can see where the fighting was.
+    for (const c of sim.corpses) {
+      const age = sim.time - c.t;
+      ctx.globalAlpha = Math.max(0.18, 0.7 - age / 120);
+      ctx.fillStyle = COL.dead[c.side];
+      ctx.fillRect(c.x - dot / 2, c.y - dot / 2, dot, dot);
+    }
+    ctx.globalAlpha = 1;
+
+    const live = sim.armies.filter(a => a.alive);
+    for (const a of live) {
+      const sel = selected.has(a.id);
+      const fx = Math.cos(a.facing), fy = Math.sin(a.facing), rx = -fy, ry = fx;
+      if (sel) {
+        ctx.strokeStyle = COL.sel; ctx.fillStyle = 'rgba(242,194,48,0.13)'; ctx.lineWidth = 2 / cam.scale;
+        if (a.mode === 'line') {
+          ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(242,194,48,0.30)'; ctx.lineWidth = a.depth + 26;
+          ctx.beginPath();
+          for (let k = 0; k <= 32; k++) {
+            const s = (k / 32 - 0.5) * a.width, o = Sim.bendAt(a, s);
+            const x = a.x + rx * s + fx * o, y = a.y + ry * s + fy * o;
+            k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          }
+          ctx.stroke(); ctx.restore();
+        } else if (a.ranks.length) {
+          ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(242,194,48,0.30)'; ctx.lineWidth = 46;
+          ctx.beginPath(); ctx.moveTo(a.ranks[0].x, a.ranks[0].y);
+          for (let k = 1; k < a.ranks.length; k += 2) ctx.lineTo(a.ranks[k].x, a.ranks[k].y);
+          ctx.lineTo(a.ranks[0].x + 0.01, a.ranks[0].y); ctx.stroke(); ctx.restore();
+        }
+        if (a.order) {
+          ctx.save(); ctx.strokeStyle = COL.sel; ctx.lineWidth = 1.5 / cam.scale; ctx.setLineDash([8 / cam.scale, 6 / cam.scale]);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.order.x, a.order.y); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath();
+          if (a.order.entrench) {                 // a little zigzag marks a dig-in destination
+            const u = 5 / cam.scale;
+            for (let k = -3; k <= 3; k++) { const x = a.order.x + (k % 2 ? u : -u), y = a.order.y + k * u * 1.4; k === -3 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+            ctx.lineWidth = 2.5 / cam.scale;
+          } else ctx.arc(a.order.x, a.order.y, 6 / cam.scale, 0, 7);
+          ctx.stroke(); ctx.restore();
+        }
+      }
+      if (a.mode === 'line') {
+        const front = a.depth / 2 + 7;
+        const cx = a.x + fx * front, cy = a.y + fy * front;
+        if (a.charge) {
+          drawTrench(a.charge.home, a.charge.home.entrenched ? 1 : 0, 0.55);        // the trench it left, waiting for it
+        } else if (a.entrenched || a.digging || a.leaving > 0) {
+          drawTrench(a, a.entrenched ? 1 : a.digging ? a.dig : 1, a.leaving > 0 ? 0.45 : 1);
+        } else {
+          ctx.strokeStyle = COL.side[a.side]; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.2 / cam.scale;
+          ctx.beginPath(); ctx.moveTo(cx - rx * a.width / 2, cy - ry * a.width / 2); ctx.lineTo(cx + rx * a.width / 2, cy + ry * a.width / 2); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
+      ctx.fillStyle = COL.side[a.side];
+      const dots = a.dots;
+      for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
+
+      // Rifle fire: a flicker of thin lines towards the enemy.
+      if (a.firing && a.near && a.near.alive && !paused && a.near.dots.length) {
+        const shots = Math.max(1, Math.round(dots.length / 70 * (a.mode === 'line' ? a.formed : 0.2)));
+        ctx.strokeStyle = 'rgba(255,244,200,0.55)'; ctx.lineWidth = 1 / cam.scale; ctx.beginPath();
+        for (let s = 0; s < shots; s++) {
+          const p = dots[(Math.random() * dots.length) | 0], q = a.near.dots[(Math.random() * a.near.dots.length) | 0];
+          const t0 = 0.1 + Math.random() * 0.3, t1 = t0 + 0.35;
+          ctx.moveTo(p.x + (q.x - p.x) * t0, p.y + (q.y - p.y) * t0); ctx.lineTo(p.x + (q.x - p.x) * t1, p.y + (q.y - p.y) * t1);
+        }
+        ctx.stroke();
+      }
+    }
+    // Who is fighting whom: a marching dashed line from each firing army to its target.
+    ctx.lineCap = 'butt';
+    for (const a of live) {
+      if (!a.firing || !a.near || !a.near.alive) continue;
+      const t = a.near;
+      const q = nearOn(t, a.x, a.y), p = nearOn(a, q.x, q.y);
+      let dx = q.x - p.x, dy = q.y - p.y; const L = Math.hypot(dx, dy); if (L < 20) continue;
+      dx /= L; dy /= L;
+      const off = (a.side === 0 ? 5 : -5) / cam.scale, px = -dy * off, py = dx * off;     // each side's arrow sits beside the other's
+      const u = 1 / cam.scale, x0 = p.x + px + dx * 10, y0 = p.y + py + dy * 10, x1 = q.x + px - dx * 14, y1 = q.y + py - dy * 14;
+      ctx.strokeStyle = ctx.fillStyle = a.side === 0 ? 'rgba(20,70,150,0.85)' : 'rgba(165,35,25,0.85)';
+      ctx.lineWidth = 2.5 * u; ctx.setLineDash([9 * u, 6 * u]); ctx.lineDashOffset = paused ? 0 : -(now / 40) % 15 * u;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
+      const h = 9 * u;
+      ctx.beginPath(); ctx.moveTo(x1 + dx * h, y1 + dy * h); ctx.lineTo(x1 - dy * h * 0.6, y1 + dx * h * 0.6); ctx.lineTo(x1 + dy * h * 0.6, y1 - dx * h * 0.6); ctx.closePath(); ctx.fill();
+    }
+    if (drag && drag.stroke) {
+      ctx.strokeStyle = COL.sel; ctx.lineWidth = 3 / cam.scale; ctx.lineJoin = 'round'; ctx.beginPath();
+      drag.stroke.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+    }
+    // Handles for reshaping the selected trench.
+    const ha = handleArmy();
+    if (ha) {
+      const dragging = drag && drag.handle != null && drag.army === ha;
+      const b = dragging ? drag.preview : ha.bend;
+      if (dragging) {
+        const ghost = { width: ha.width, bend: b };
+        const fx = Math.cos(ha.facing), fy = Math.sin(ha.facing), front = ha.depth / 2 + 7;
+        ctx.strokeStyle = COL.sel; ctx.lineWidth = 2 / cam.scale; ctx.setLineDash([7 / cam.scale, 5 / cam.scale]); ctx.beginPath();
+        for (let k = 0; k <= 40; k++) {
+          const s = (k / 40 - 0.5) * ha.width, o = Sim.bendAt(ghost, s) + front;
+          const x = ha.x - fy * s + fx * o, y = ha.y + fx * s + fy * o;
+          k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      for (let k = 0; k < b.length; k++) {
+        const p = handlePos(ha, k, b);
+        ctx.beginPath(); ctx.arc(p.x, p.y, 6 / cam.scale, 0, 7);
+        ctx.fillStyle = dragging && drag.handle === k ? '#fff' : COL.sel; ctx.fill();
+        ctx.strokeStyle = '#3a2c08'; ctx.lineWidth = 1.5 / cam.scale; ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Labels in screen space so they stay readable at any zoom.
+    ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    for (const a of live) {
+      const own = a.side === 0;
+      const st = shortState(a);
+      let text = own || showEnemyNumbers ? (a.dots.length * C.MEN_PER_DOT / 1000).toFixed(1) + 'k' : '';
+      if (st) text += (text ? ' · ' : '') + st;
+      if (a.firing && !st) text += (text ? ' · ' : '') + 'engaged';
+      if (a.flanked && a.firing) text += (text ? ' · ' : '') + 'flanked';
+      if (!text) continue;
+      const mid = a.mode === 'line' ? Sim.bendAt(a, 0) : 0;
+      const p = toScreen(a.x + Math.cos(a.facing) * mid, a.y + Math.sin(a.facing) * mid);
+      const off = (a.mode === 'line' ? a.depth / 2 + 16 : 20) * cam.scale + 12;
+      const bx = a.mode === 'line' ? p.x - Math.cos(a.facing) * off : p.x;
+      const by = a.mode === 'line' ? p.y - Math.sin(a.facing) * off : p.y - off;
+      const w = ctx.measureText(text).width + 10;
+      ctx.fillStyle = 'rgba(22,27,23,0.82)';
+      ctx.beginPath(); ctx.roundRect(bx - w / 2, by - 8, w, 16, 3); ctx.fill();
+      ctx.fillStyle = own ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center';
+      ctx.fillText(text, bx, by + 0.5);
+      if (a.charge) {                                  // charge morale
+        const mw = Math.max(w, 44);
+        ctx.fillStyle = 'rgba(22,27,23,0.82)'; ctx.fillRect(bx - mw / 2, by + 10, mw, 6);
+        ctx.fillStyle = a.charge.morale > 0.35 ? '#f2c230' : '#d8594d'; ctx.fillRect(bx - mw / 2 + 1, by + 11, (mw - 2) * a.charge.morale, 4);
+      }
+    }
+
+    if (drag && drag.box) {
+      ctx.strokeStyle = COL.sel; ctx.fillStyle = 'rgba(242,194,48,0.10)'; ctx.lineWidth = 1;
+      const x = Math.min(drag.sx, drag.cx), y = Math.min(drag.sy, drag.cy), w = Math.abs(drag.cx - drag.sx), h = Math.abs(drag.cy - drag.sy);
+      ctx.fillRect(x, y, w, h); ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+    }
+  }
+
+  // Trench handles: one per control point, drawn on the front of the trench.
+  function handleArmy() {
+    const list = selArmies();
+    return list.length === 1 && list[0].bend && list[0].mode === 'line' && list[0].leaving <= 0 ? list[0] : null;
+  }
+  function handlePos(a, k, b) {
+    const fx = Math.cos(a.facing), fy = Math.sin(a.facing);
+    const lat = (k / (b.length - 1) - 0.5) * a.width, o = b[k] + a.depth / 2 + 7;
+    return { x: a.x - fy * lat + fx * o, y: a.y + fx * lat + fy * o };
+  }
+
+  /* ---------- HUD ---------- */
+  function refreshBar() {
+    const b = Sim.strength(sim, 0), r = Sim.strength(sim, 1);
+    $('blueMen').textContent = men(b); $('redMen').textContent = men(r);
+    $('balance').style.setProperty('--blue', (b + r ? b / (b + r) * 100 : 50) + '%');
+    const t = Math.floor(sim.time);
+    $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+    const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
+    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + open + ' of ' + sim.roads.length + ' roads open';
+    $('supply').classList.toggle('warn', open < sim.roads.length);
+    $('pause').textContent = paused ? 'Resume' : 'Pause';
+    $('pause').setAttribute('aria-pressed', paused);
+    document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIdx));
+  }
+
+  function selArmies() { return sim.armies.filter(a => a.alive && selected.has(a.id)); }
+
+  function refreshPanel() {
+    const list = selArmies();
+    const panel = $('panel');
+    if (!list.length) {
+      $('pTitle').textContent = 'No army selected';
+      $('pBody').textContent = 'Click one of your blue armies, or drag a box around several.';
+      $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed) arm(null); return;
+    }
+    $('pActions').hidden = false;
+    if (list.length === 1) {
+      const a = list[0];
+      $('pTitle').textContent = a.name;
+      $('pBody').innerHTML = '<b>' + men(a.dots.length) + '</b> / ' + men(C.MAX_ARMY) + ' troops' + ' · ' + stateText(a) +
+        (a.flanked && a.firing ? ' · <span class="warn">flanked</span>' : '') +
+        (a.charge ? ' · charge morale <b>' + Math.round(a.charge.morale * 100) + '%</b>' : '') +
+        (a.firing && a.near ? ' · firing on enemy ' + a.near.name : '') +
+        (a.entrenched || a.charge ? '' : ' · speed ' + Math.round(Sim.speedOf(a.dots.length)));
+    } else {
+      const n = list.reduce((s, a) => s + a.dots.length, 0);
+      $('pTitle').textContent = list.length + ' armies selected';
+      $('pBody').innerHTML = '<b>' + men(n) + '</b> troops · ' + list.map(a => a.name.replace(' Army', '')).join(', ');
+    }
+    const allIn = list.every(a => a.entrenched), anyDig = list.some(a => a.digging);
+    $('marchDig').hidden = list.every(a => a.entrenched || a.charge);
+    $('bend').hidden = !list.some(a => a.bend && a.leaving <= 0);
+    $('pTip').hidden = !handleArmy();
+    $('hint').hidden = !armed;
+    $('connect').hidden = $('drawShape').hidden = !handleArmy();
+    const charging = list.some(a => a.charge);
+    $('charge').hidden = !charging && !list.some(a => a.mode === 'line' && a.leaving <= 0 && a.near && a.nearDist < C.CHARGE_RANGE);
+    $('charge').textContent = charging ? 'Fall back (T)' : 'Over the top (T)';
+    $('entrench').hidden = $('halt').hidden = charging;
+    $('entrench').textContent = allIn ? 'Leave trench (E)' : anyDig && list.length === 1 ? 'Stop digging (E)' : 'Entrench (E)';
+  }
+
+  function toast(text, cls) {
+    toasts.push({ text, cls, until: performance.now() + 5000 });
+    renderToasts();
+  }
+  function renderToasts() {
+    const now = performance.now();
+    while (toasts.length && toasts[0].until < now) toasts.shift();
+    const el = $('toasts');
+    const html = toasts.slice(-4).map(t => '<div class="toast ' + (t.cls || '') + '">' + t.text + '</div>').join('');
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+
+  /* ---------- commands from the player ---------- */
+  function cmdMove(wx, wy, digIn) {
+    const list = selArmies(); if (!list.length) return;
+    let cx = 0, cy = 0; list.forEach(a => { cx += a.x; cy += a.y; }); cx /= list.length; cy /= list.length;
+    let blocked = 0;
+    for (const a of list) {
+      const ok = Sim.orderMove(sim, a, wx + (a.x - cx), wy + (a.y - cy), digIn);
+      if (!ok) blocked++;
+    }
+    if (blocked && !list.some(a => a.charge)) toast(blocked === 1 && list.length === 1 ? list[0].name + ' is entrenched and cannot move. Leave the trenches first.' : blocked + ' entrenched ' + (blocked === 1 ? 'army' : 'armies') + ' stayed put. Leave the trenches first.');
+    refreshPanel();
+  }
+  function cmdEntrench() {
+    const list = selArmies(); if (!list.length) return;
+    const allIn = list.every(a => a.entrenched);
+    for (const a of list) {
+      if (allIn) Sim.entrench(sim, a);
+      else if (list.length === 1 || (!a.entrenched && !a.digging)) Sim.entrench(sim, a);
+    }
+    refreshPanel();
+  }
+  function cmdBend() { selArmies().forEach(a => Sim.bendToEnemy(sim, a)); refreshPanel(); }
+  const ARM_HINT = {
+    dig: 'Click the map where the army should march and dig in · Esc cancels',
+    connect: 'Click the friendly trench to connect this one to · Esc cancels',
+    draw: 'Drag along the map to draw the shape of the trench · Esc cancels'
+  };
+  function arm(mode) {
+    if (mode && !selArmies().length) mode = null;
+    if (mode === armed) mode = null;                      // pressing the same button again cancels
+    armed = mode;
+    $('marchDig').setAttribute('aria-pressed', armed === 'dig');
+    $('connect').setAttribute('aria-pressed', armed === 'connect');
+    $('drawShape').setAttribute('aria-pressed', armed === 'draw');
+    canvas.style.cursor = armed ? 'cell' : '';
+    $('hint').textContent = armed ? ARM_HINT[armed] : HINT;
+  }
+  function cmdCharge() {
+    const list = selArmies(); if (!list.length) return;
+    const charging = list.filter(a => a.charge);
+    if (charging.length) charging.forEach(a => Sim.fallBack(sim, a));
+    else {
+      let sent = 0; list.forEach(a => { if (Sim.charge(sim, a)) sent++; });
+      if (!sent) toast('No enemy close enough to charge. The army must be deployed or dug in with the enemy in sight.');
+    }
+    refreshPanel();
+  }
+  // Turn a freehand stroke into the trench's shape: each stretch the stroke passes takes its position.
+  function applyStroke(a, pts) {
+    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), front = a.depth / 2 + 7;
+    const q = pts.map(p => ({ l: -(p.x - a.x) * fy + (p.y - a.y) * fx, f: (p.x - a.x) * fx + (p.y - a.y) * fy - front }));
+    const b = a.bend.slice(), K = b.length; let changed = false;
+    for (let k = 0; k < K; k++) {
+      const lat = (k / (K - 1) - 0.5) * a.width;
+      for (let i = 0; i + 1 < q.length; i++) {
+        const p0 = q[i], p1 = q[i + 1];
+        if ((p0.l - lat) * (p1.l - lat) <= 0 && p0.l !== p1.l) { b[k] = p0.f + (p1.f - p0.f) * (lat - p0.l) / (p1.l - p0.l); changed = true; break; }
+      }
+    }
+    if (changed) Sim.reshape(sim, a, b);
+    else toast('Draw along the length of the trench to reshape it.');
+  }
+  function cmdHalt() { selArmies().forEach(a => Sim.halt(sim, a)); refreshPanel(); }
+
+  function armyAt(wx, wy) {
+    let best = null, bd = (18 / cam.scale) ** 2;
+    for (const a of sim.armies) if (a.alive && a.side === 0) {
+      for (const d of a.dots) { const q = (d.x - wx) ** 2 + (d.y - wy) ** 2; if (q < bd) { bd = q; best = a; } }
+    }
+    return best;
+  }
+
+  /* ---------- pointer input ---------- */
+  let drag = null;
+  const pointers = new Map();
+  let pinch = null;
+  const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    if (!started) return;
+    canvas.setPointerCapture(e.pointerId);
+    const p = local(e);
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return;
+    }
+    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: e.shiftKey, alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
+    const ha = handleArmy();
+    if (ha && armed === 'draw' && e.button === 0) { drag.stroke = [toWorld(p.x, p.y)]; drag.army = ha; return; }
+    if (ha && e.button === 0) {
+      const grab = drag.touch ? 22 : 12;
+      for (let k = 0; k < ha.bend.length; k++) {
+        const h = handlePos(ha, k, ha.bend), q = toScreen(h.x, h.y);
+        if (Math.hypot(q.x - p.x, q.y - p.y) < grab) { drag.handle = k; drag.army = ha; drag.preview = ha.bend.slice(); break; }
+      }
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = local(e);
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch.d > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d);
+      pinch.d = d; return;
+    }
+    if (!drag) return;
+    drag.cx = p.x; drag.cy = p.y;
+    if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) > 6) drag.moved = true;
+    if (drag.stroke) { drag.stroke.push(toWorld(p.x, p.y)); return; }
+    if (drag.handle != null) {
+      const a = drag.army, w = toWorld(p.x, p.y), b = drag.preview;
+      const fx = Math.cos(a.facing), fy = Math.sin(a.facing);
+      const lat = (drag.handle / (b.length - 1) - 0.5) * a.width;
+      const fwd = (w.x - (a.x - fy * lat)) * fx + (w.y - (a.y + fx * lat)) * fy - a.depth / 2 - 7;
+      b[drag.handle] = Math.max(-C.MAX_BEND, Math.min(C.MAX_BEND, fwd));
+      return;
+    }
+    if (drag.moved) {
+      if (drag.touch || drag.button !== 0) {
+        cam.x = drag.camx - (p.x - drag.sx) / cam.scale; cam.y = drag.camy - (p.y - drag.sy) / cam.scale; clampCam();
+      } else drag.box = true;
+    }
+  });
+  const endPointer = e => {
+    pointers.delete(e.pointerId);
+    if (pinch) { if (pointers.size < 2) pinch = null; drag = null; return; }
+    if (!drag) return;
+    const d = drag; drag = null;
+    const w = toWorld(d.cx, d.cy);
+    if (d.handle != null) { if (d.moved && d.army.alive) Sim.reshape(sim, d.army, d.preview); refreshPanel(); return; }
+    if (d.box) {
+      const a = toWorld(Math.min(d.sx, d.cx), Math.min(d.sy, d.cy)), b = toWorld(Math.max(d.sx, d.cx), Math.max(d.sy, d.cy));
+      if (!d.shift) selected.clear();
+      for (const arm of sim.armies) if (arm.alive && arm.side === 0 && arm.dots.some(q => q.x >= a.x && q.x <= b.x && q.y >= a.y && q.y <= b.y)) selected.add(arm.id);
+      refreshPanel(); return;
+    }
+    if (d.moved) return;                                    // it was a pan
+    if (d.stroke) { if (d.stroke.length > 2 && d.army.alive) applyStroke(d.army, d.stroke); arm(null); refreshPanel(); return; }
+    if (armed === 'dig' && (d.button === 0 || d.button === 2)) { cmdMove(w.x, w.y, true); arm(null); return; }
+    if (armed === 'connect' && d.button === 0) {
+      const a = selArmies()[0], b = armyAt(w.x, w.y);
+      if (a && b && b !== a) { if (!Sim.connect(sim, a, b)) toast('Those two trenches cannot be joined. Both must be dug in, with their ends within reach of each other.'); }
+      else toast('Click another of your dug-in armies to connect to it.');
+      arm(null); refreshPanel(); return;
+    }
+    if (d.button === 2) { cmdMove(w.x, w.y, d.alt); return; }
+    if (d.button !== 0) return;
+    const hit = armyAt(w.x, w.y);
+    if (hit) {
+      if (d.shift) { selected.has(hit.id) ? selected.delete(hit.id) : selected.add(hit.id); }
+      else { selected.clear(); selected.add(hit.id); }
+    } else if (d.touch && selected.size) { cmdMove(w.x, w.y); return; }
+    else if (!d.shift) selected.clear();
+    refreshPanel();
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+
+  /* ---------- buttons and keys ---------- */
+  function setPaused(v) { paused = v; refreshBar(); }
+  function start() { started = true; $('intro').hidden = true; setPaused(false); canvas.focus(); }
+  $('start').addEventListener('click', start);
+  $('pause').addEventListener('click', () => { if (started) setPaused(!paused); });
+  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIdx = Number(el.dataset.speed); refreshBar(); }));
+  $('entrench').addEventListener('click', cmdEntrench);
+  $('halt').addEventListener('click', cmdHalt);
+  $('marchDig').addEventListener('click', () => arm('dig'));
+  $('connect').addEventListener('click', () => arm('connect'));
+  $('drawShape').addEventListener('click', () => arm('draw'));
+  $('charge').addEventListener('click', cmdCharge);
+  $('bend').addEventListener('click', cmdBend);
+  $('fit').addEventListener('click', fit);
+  $('help').addEventListener('click', () => { $('intro').hidden = false; $('start').textContent = started ? 'Back to the battle' : 'Begin'; setPaused(true); });
+  $('again').addEventListener('click', () => { newGame(); setPaused(false); });
+  $('restart').addEventListener('click', () => { newGame(); if (started) setPaused(false); });
+  $('enemyNumbers').addEventListener('change', e => { showEnemyNumbers = e.target.checked; });
+
+  const keys = new Set();
+  window.addEventListener('keydown', e => {
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
+    const k = e.key.toLowerCase();
+    if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
+    if (!started) return;
+    if (k >= '1' && k <= '4') { speedIdx = Number(k) - 1; refreshBar(); }
+    else if (k === 'e') cmdEntrench();
+    else if (k === 'h') cmdHalt();
+    else if (k === 'g') arm('dig');
+    else if (k === 'l') { if (handleArmy()) arm('connect'); }
+    else if (k === 'r') { if (handleArmy()) arm('draw'); }
+    else if (k === 't') cmdCharge();
+    else if (k === 'c') cmdBend();
+    else if (k === 'f') fit();
+    else if (k === 'escape') { if (armed) arm(null); else { selected.clear(); refreshPanel(); } }
+    else if (k === 'tab') {
+      e.preventDefault();
+      const own = sim.armies.filter(a => a.alive && a.side === 0); if (!own.length) return;
+      const cur = own.findIndex(a => selected.has(a.id));
+      selected.clear(); selected.add(own[(cur + 1) % own.length].id); refreshPanel();
+    }
+    else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { keys.add(k); e.preventDefault(); }
+  });
+  window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear());
+
+  /* ---------- main loop ---------- */
+  const DT = 1 / 30;
+  let last = performance.now(), acc = 0, hudClock = 0;
+  function frame(now) {
+    const real = Math.min(0.1, (now - last) / 1000); last = now;
+    const pan = 700 * real / cam.scale * 0.5;
+    if (keys.has('arrowleft') || keys.has('a')) cam.x -= pan;
+    if (keys.has('arrowright') || keys.has('d')) cam.x += pan;
+    if (keys.has('arrowup') || keys.has('w')) cam.y -= pan;
+    if (keys.has('arrowdown') || keys.has('s')) cam.y += pan;
+    if (keys.size) clampCam();
+
+    if (!paused && sim.winner === null) {
+      acc += real * SPEEDS[speedIdx];
+      let steps = 0;
+      while (acc >= DT && steps < 16) { AI.update(ai, DT); Sim.step(sim, DT); acc -= DT; steps++; }
+      if (steps === 16) acc = 0;
+      while (eventCursor < sim.events.length) {
+        const ev = sim.events[eventCursor++];
+        toast((ev.side === 0 ? 'Your ' : 'Enemy ') + ev.text, ev.side === 0 ? 'blue' : 'red');
+      }
+      if (sim.winner !== null) endGame();
+    }
+    draw(now);
+    hudClock += real;
+    if (hudClock > 0.2) { hudClock = 0; refreshBar(); refreshPanel(); renderToasts(); }
+    requestAnimationFrame(frame);
+  }
+
+  function endGame() {
+    const won = sim.winner === 0;
+    $('endTitle').textContent = won ? 'Victory' : sim.winner === 1 ? 'Defeat' : 'Mutual ruin';
+    const t = Math.floor(sim.time);
+    $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, 0)) + ' troops left standing'
+      : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, 1)) + ' troops left standing') +
+      ' after ' + Math.floor(t / 60) + ' min ' + (t % 60) + ' s.';
+    $('end').hidden = false; refreshBar();
+  }
+
+  new ResizeObserver(() => { resize(); }).observe(canvas);
+  resize(); newGame();
+  requestAnimationFrame(frame);
+  window.__game = { get sim() { return sim; }, start, Sim, select: id => { selected.add(id); refreshPanel(); } };
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Great War Columns and Lines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+/* Layout: one-screen app. Slim staff-map header, the field fills the rest, orders live in a one-line command bar under the map so nothing covers the field. */
+:root {
+  color-scheme: dark;
+  --ink: #161b17;        /* chrome background */
+  --panel: #222a24;      /* raised surfaces */
+  --rule: #3a453c;       /* hairlines */
+  --paper: #e9e4d0;      /* text */
+  --muted: #a3a892;      /* secondary text */
+  --brass: #f2c230;      /* accent: selection and primary actions */
+  --blue: #5b8fd6;       /* your side */
+  --red: #d8594d;        /* enemy side */
+  --display: "Special Elite", "Courier New", monospace;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--ink); color: var(--paper); font: 14px/1.45 var(--body); display: flex; flex-direction: column; overflow: hidden; }
+button { font: inherit; color: var(--paper); background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--brass); color: #1a1a10; border-color: var(--brass); font-weight: 600; }
+button.primary { background: var(--brass); color: #1a1a10; border-color: var(--brass); font-weight: 600; padding: 8px 18px; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 8px 16px; border-bottom: 1px solid var(--rule); }
+h1 { font: 400 17px/1 var(--display); letter-spacing: 0.02em; margin: 0; padding-top: 3px; white-space: nowrap; }
+.tally { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 220px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tally .b { color: var(--blue); } .tally .r { color: var(--red); }
+#balance { --blue: 50%; flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--blue) 0 var(--blue), var(--red) 0); background: linear-gradient(90deg, #3f77c4 var(--blue), #c2463b var(--blue)); }
+.controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.controls .grp { display: flex; gap: 2px; }
+#supply { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+#supply.warn { color: var(--red); }
+#clock { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 3.2em; text-align: right; }
+
+main { position: relative; flex: 1; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+
+#panel { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; padding: 6px 16px; min-height: 44px; border-top: 1px solid var(--rule); background: var(--panel); border-left: 3px solid var(--blue); }
+#panel button { padding: 3px 9px; font-size: 13px; }
+#pTitle { font: 400 15px/1.1 var(--display); padding-top: 3px; white-space: nowrap; }
+#pBody { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+#pBody b { color: var(--paper); font-weight: 600; }
+.warn { color: var(--red); font-weight: 600; }
+#pActions { display: flex; gap: 4px; flex-wrap: wrap; }
+#pActions[hidden] { display: none; }
+#pTip { display: none; }
+
+#toasts { position: absolute; left: 16px; top: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: min(360px, calc(100% - 32px)); }
+.toast { background: rgba(22,27,23,0.9); border-left: 3px solid var(--brass); padding: 4px 10px; border-radius: 3px; font-size: 13px; }
+.toast.blue { border-color: var(--blue); } .toast.red { border-color: var(--red); }
+
+#hint { margin-left: auto; color: var(--muted); font-size: 12px; }
+#hint[hidden] { display: none; }
+@media (max-width: 720px) { #hint { display: none; } }
+
+.overlay { position: absolute; inset: 0; background: rgba(15,19,16,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.overlay[hidden] { display: none; }
+.card { background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 20px 22px; max-width: 620px; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.card h2 { font: 400 22px/1.15 var(--display); margin: 0; text-wrap: balance; }
+.card h3 { font: 600 12px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 4px 0 0; }
+.card p, .card ul { margin: 0; max-width: 65ch; }
+.card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+kbd { font: 600 12px var(--body); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
+label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Great War: Columns and Lines</h1>
+  <div class="tally" aria-label="Men remaining on each side">
+    <span class="b" id="blueMen">0</span>
+    <div id="balance" role="img" aria-label="Balance of strength"></div>
+    <span class="r" id="redMen">0</span>
+  </div>
+  <div class="controls">
+    <span id="supply" title="Your supply roads">Reinforcements in 30 s</span>
+    <span id="clock">0:00</span>
+    <button id="pause" type="button" aria-pressed="true">Resume</button>
+    <div class="grp" role="group" aria-label="Game speed">
+      <button type="button" data-speed="0" id="speed0">½×</button>
+      <button type="button" data-speed="1" id="speed1">1×</button>
+      <button type="button" data-speed="2" id="speed2">2×</button>
+      <button type="button" data-speed="3" id="speed3">4×</button>
+    </div>
+    <button id="fit" type="button">Fit map</button>
+    <label class="check" for="enemyNumbers"><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
+    <button id="restart" type="button">New battle</button>
+    <button id="help" type="button">How to play</button>
+  </div>
+</header>
+<main>
+  <canvas id="map" tabindex="0" aria-label="Battlefield"></canvas>
+  <div id="toasts" aria-live="polite"></div>
+
+  <div class="overlay" id="intro">
+    <div class="card">
+      <h2>You command the blue armies. Destroy the red ones.</h2>
+      <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
+      <h3>Orders</h3>
+      <ul>
+        <li><b>Select</b> with a left click, or drag a box. <kbd>Shift</kbd> adds, <kbd>Tab</kbd> cycles.</li>
+        <li><b>March</b> with a right click. On touch, tap an army, then tap the ground.</li>
+        <li><b>Entrench</b> with <kbd>E</kbd>. The army digs in, cannot move, and is very hard to shift from the front. Press <kbd>E</kbd> again to climb out.</li>
+        <li><b>March and dig in</b> with <kbd>G</kbd>, then click the map (or <kbd>Alt</kbd> + right click). The army marches there and entrenches on arrival. If it meets the enemy on the way, it drops the order and fights.</li>
+        <li>Entrench near a friendly trench and the army extends that trench from its open end. Dug-in armies spread thinner and longer, so together they can hold a line across the whole map.</li>
+        <li>A trench curves forward to meet the enemy in front of it. To change its shape, select it, press <kbd>R</kbd> and draw the line you want across the map. You can also drag the gold handles, or press <kbd>C</kbd> to curve it to the enemy again. Press <kbd>L</kbd> and click another of your trenches to join the two end to end. Reshaping costs some cover while the men dig.</li>
+        <li><b>Over the top</b> with <kbd>T</kbd>. The army leaves its line and charges the nearest enemy. It takes heavy losses crossing open ground and only slightly raised losses once it reaches the enemy line, where the defenders lose the protection of their trench against the chargers only, and still keep a small edge. If the chargers win the fight at an enemy trench, they occupy that trench and hold it. The bar under the army is its charge morale. At 30% casualties morale hits zero and the army falls back to its own trench. Press <kbd>T</kbd> again to call the charge off.</li>
+        <li><kbd>Space</kbd> pauses, <kbd>1</kbd> to <kbd>4</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
+      </ul>
+      <h3>Supply</h3>
+      <ul>
+        <li>Every army can hold at most 4,200 troops. Casualties wear it down. Every 30 seconds your supply base, off the map to the west, sends each army up to 200 reinforcements along the roads.</li>
+        <li>A road is cut when an enemy army sits on it behind all of your armies. Each cut road reduces every convoy by its share: one of three roads cut means a third fewer reinforcements. The same applies to the enemy, whose base is off the map to the east.</li>
+        <li>Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
+      </ul>
+      <h3>How armies fight</h3>
+      <ul>
+        <li>Armies march in column. When a column meets the enemy it spreads into a battle line, and the enemy does the same. The longer the column, the longer it takes.</li>
+        <li>The smaller army stretches to match the larger one's front, so its dots stand thinner.</li>
+        <li>Deployed armies close up beside a friendly line nearby, so your armies form one front instead of leaving gaps or standing on top of each other.</li>
+        <li>A moving dashed arrow runs from each army to the enemy it is firing on, blue for yours and red for theirs.</li>
+        <li>An army caught still in column, or hit on the end of its line, suffers badly.</li>
+        <li>Order a line toward the enemy and it advances slowly in line. Order it away and it falls back in column.</li>
+      </ul>
+      <div class="row"><button class="primary" id="start" type="button">Begin</button><span style="color:var(--muted)">or press Space</span></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="end" hidden>
+    <div class="card">
+      <h2 id="endTitle">Victory</h2>
+      <p id="endBody"></p>
+      <div class="row"><button class="primary" id="again" type="button">Fight again</button></div>
+    </div>
+  </div>
+</main>
+<footer id="panel" aria-label="Selected army and its orders">
+    <div id="pTitle">No army selected</div>
+    <div id="pBody"></div>
+    <div id="pTip" hidden>Reshape: press R and draw the line you want, or drag a gold handle.</div>
+    <div id="pActions" hidden>
+      <button id="entrench" type="button">Entrench (E)</button>
+      <button id="marchDig" type="button" aria-pressed="false">March &amp; dig (G)</button>
+      <button id="halt" type="button">Halt (H)</button>
+      <button id="charge" type="button" hidden>Over the top (T)</button>
+      <button id="bend" type="button" hidden>Curve (C)</button>
+      <button id="drawShape" type="button" aria-pressed="false" hidden>Draw (R)</button>
+      <button id="connect" type="button" aria-pressed="false" hidden>Connect (L)</button>
+    </div>
+  <div id="hint">Left click selects · right click marches · wheel zooms · right drag pans · Space pauses</div>
+</footer>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>
