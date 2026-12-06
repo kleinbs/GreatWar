@@ -5,6 +5,7 @@ const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
 const { Sim, AI } = ctx;
 const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
 const hit = (a, b, c, d) => ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+const kinds = {}, seen = {};
 let crossTicks = 0, away = 0, digs = 0, ticks = 0;
 for (let seed = 1; seed <= 8; seed++) {
   const sim = Sim.create(seed), ais = [AI.create(sim, 1), AI.create(sim, 0)];
@@ -29,8 +30,9 @@ for (let seed = 1; seed <= 8; seed++) {
     }
     let x = false;
     for (const a of live) if (a.side === 0) for (const b of live) if (b.side === 1 && (a.entrenched || a.digging || b.entrenched || b.digging))
-      for (let i = 0; i + 1 < a.body.length && !x; i++) for (let j = 0; j + 1 < b.body.length; j++) if (hit(a.body[i], a.body[i + 1], b.body[j], b.body[j + 1])) { x = true; break; }
+      for (let i = 0; i + 1 < a.body.length && !x; i++) for (let j = 0; j + 1 < b.body.length; j++) if (hit(a.body[i], a.body[i + 1], b.body[j], b.body[j + 1])) { x = true; const k = [a, b].map(q => (q.entrenched ? 'E' : q.digging ? (q.digAt ? 'Dwalk' : 'D') : 'l') + (q.charge ? 'C' + q.charge.phase : '') + (q.parent ? 'P' : '')).join(' x '); kinds[k] = (kinds[k] || 0) + 1; if (a.entrenched && b.entrenched) { const key = seed + ':' + a.id + '-' + b.id; if (!seen[key]) { seen[key] = 1; if (Object.keys(seen).length <= 8) console.log('ExE', seed, sim.time | 0, a.how, 'bend', a.bend && a.bend.map(v => v | 0).join(','), '|', b.how, 'bend', b.bend && b.bend.map(v => v | 0).join(',')); } } break; }
     if (x) crossTicks++;
   }
 }
+console.log(kinds);
 console.log({ ticks, crossTicks, digsInContact: digs, facingAway: away });

@@ -14,8 +14,9 @@ for (let t = 0; t < 30 * 240 && sim.winner === null; t++) {
   Sim.step(sim, 1 / 30);
   if (st === 0 && b.mode === 'line' && r.mode === 'line' && b.firing) { Sim.entrench(sim, b); Sim.entrench(sim, r); st = 1; }
   if (st === 1 && b.entrenched && r.entrenched) { log.push(['charge', Sim.charge(sim, b), b.dots.length, r.dots.length, b.nearDist | 0]); st = 2; }
-  if (st >= 2 && t % 60 === 0) log.push(b.charge ? [b.charge.phase, +b.charge.morale.toFixed(2), b.dots.length, r.dots.length] : ['home', b.entrenched, b.dots.length, r.dots.length, b.x | 0, r.x | 0, (b.facing % 6.283).toFixed(2), r.alive]);
-  if (st === 2 && !b.charge) st = 3;
+  const D = Sim.detOf(sim, b);
+  if (st >= 2 && t % 60 === 0) log.push(D ? [D.charge.phase, +D.charge.morale.toFixed(2), 'party', D.dots.length, 'home', b.dots.length, 'red', r.dots.length, 'trench', r.trench.toFixed(2)] : ['home', b.entrenched, b.dots.length, r.dots.length, b.x | 0, r.x | 0, (b.facing % 6.283).toFixed(2), r.alive, 'trench', r.trench.toFixed(2)]);
+  if (st === 2 && !D) st = 3;
   if (st === 3 && log.length > 40) break;
 }
 console.log('st', st, b.mode, r.mode, b.firing, b.alive, r.alive, b.nearDist|0, sim.winner, sim.time|0);

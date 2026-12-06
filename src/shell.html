@@ -41,7 +41,77 @@ h1 { font: 400 17px/1 var(--display); letter-spacing: 0.02em; margin: 0; padding
 #supply.warn { color: var(--red); }
 #clock { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 3.2em; text-align: right; }
 
-main { position: relative; flex: 1; min-height: 0; }
+main { position: relative; flex: 1; min-height: 0; display: flex; }
+#field { position: relative; flex: 1; min-width: 0; }
+#side { width: 232px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: #1b211c; min-height: 0; }
+.sideHead { font: 600 11px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 10px 6px; display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.sideHead span { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 11px; opacity: 0.8; }
+#roster { overflow-y: auto; padding: 0 6px 4px; display: flex; flex-direction: column; gap: 3px; flex: 0 1 auto; max-height: 62%; }
+#roster .sub { font-size: 11px; color: var(--muted); padding: 5px 4px 1px; }
+.unit { display: block; width: 100%; text-align: left; padding: 5px 8px 6px; border-left: 3px solid var(--blue); background: var(--panel); position: relative; }
+.unit > span { display: block; }
+.unit .top { display: flex; gap: 6px; align-items: baseline; }
+.unit .nm { font-weight: 600; font-size: 13px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unit .n { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+.unit .gp { font: 600 10px/14px var(--body); min-width: 14px; text-align: center; border-radius: 3px; background: var(--ink); border: 1px solid var(--rule); color: var(--muted); }
+.unit .gp:empty { display: none; }
+.unit .bar { height: 4px; background: var(--ink); border-radius: 2px; margin: 4px 0 3px; overflow: hidden; }
+.unit .bar i { display: block; height: 100%; background: var(--blue); border-radius: 2px; }
+.unit .st { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unit .wn { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.unit .wn:empty { display: none; }
+.unit .wn span { font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 3px; background: #4a2420; color: #ffc9c0; }
+.unit .wn span.mild { background: #3d3820; color: #ecd98f; }
+.unit.sel { background: #3a3620; border-color: var(--brass); box-shadow: inset 0 0 0 1px rgba(242,194,48,0.5); }
+.unit.danger { border-left-color: var(--red); animation: pulse 1.2s ease-in-out infinite; }
+.unit.gone { opacity: 0.4; }
+.unit.danger.sel { border-left-color: var(--red); }
+@keyframes pulse { 50% { box-shadow: inset 0 0 0 1px rgba(216,89,77,0.85); } }
+.unit.danger .bar i { background: var(--red); }
+#log { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; flex: 1; min-height: 60px; display: flex; flex-direction: column; gap: 2px; }
+#log li { font-size: 12px; line-height: 1.35; padding: 3px 6px 3px 8px; border-left: 3px solid var(--rule); border-radius: 2px; cursor: default; color: var(--paper); }
+#log li[data-x] { cursor: pointer; }
+#log li[data-x]:hover { background: var(--panel); }
+#log li.blue { border-color: var(--blue); } #log li.red { border-color: var(--red); }
+#log li.quiet { color: var(--muted); }
+#log li.big { font-weight: 600; background: #2c2320; }
+#log li.alert { background: #3a201c; color: #ffd5cd; }
+#log li.fresh { animation: fresh 1.6s ease-out; }
+@keyframes fresh { from { background: rgba(242,194,48,0.35); } }
+#log time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; font-size: 11px; }
+#banner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(22,27,23,0.92); border: 1px solid var(--brass); color: var(--paper); padding: 5px 14px; border-radius: 4px; font-size: 13px; pointer-events: none; max-width: calc(100% - 40px); text-align: center; }
+#hangar { position: absolute; right: 12px; top: 10px; display: flex; flex-direction: column; gap: 4px; width: 178px; }
+#hangar[hidden] { display: none; }
+#hangar .tile { display: grid; grid-template-columns: 1fr; gap: 2px; text-align: left; padding: 5px 8px 6px; border-radius: 4px; border: 1px solid var(--rule); background: rgba(22,27,23,0.9); color: var(--paper); font: inherit; font-size: 12px; cursor: pointer; }
+#hangar .tile .nm { font-weight: 600; }
+#hangar .tile .st { color: var(--muted); font-size: 11px; }
+#hangar .tile .bar { height: 3px; background: rgba(255,255,255,0.12); border-radius: 2px; overflow: hidden; }
+#hangar .tile .bar i { display: block; height: 100%; background: #7fb069; }
+#hangar .tile.repair .bar i { background: var(--brass); }
+#hangar .tile.ready { border-color: var(--brass); }
+#hangar .tile.ready .st { color: var(--brass); }
+#hangar .tile.danger .bar i { background: #d8594d; }
+#hangar .tile.sel { outline: 2px solid var(--brass); outline-offset: 1px; }
+#hangar .tile:hover { background: rgba(40,48,41,0.95); }
+#banner b { color: var(--brass); letter-spacing: 0.04em; margin-right: 6px; }
+#banner.paused { border-color: var(--rule); color: var(--muted); }
+#banner[hidden] { display: none; }
+.keys { position: absolute; right: 12px; top: 10px; width: min(400px, calc(100% - 24px)); max-height: calc(100% - 20px); overflow: auto; background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
+.keys[hidden] { display: none; }
+.keys .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.keys h2 { font: 400 17px/1 var(--display); margin: 0; }
+.keys table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.keys th { text-align: left; white-space: nowrap; color: var(--brass); font-weight: 600; padding: 3px 10px 3px 0; vertical-align: top; }
+.keys td { color: var(--paper); padding: 3px 0; border-top: 1px solid transparent; }
+.keys tr + tr th, .keys tr + tr td { border-top: 1px solid var(--rule); }
+#tip { position: fixed; z-index: 20; max-width: 300px; background: #0f1310; border: 1px solid var(--rule); color: var(--paper); font-size: 12.5px; line-height: 1.4; padding: 6px 9px; border-radius: 4px; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
+#tip[hidden] { display: none; }
+#tip .why { display: block; color: #ffb3a8; font-weight: 600; margin-top: 3px; }
+button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+details.rules summary { cursor: pointer; color: var(--brass); font-weight: 600; margin: 4px 0; }
+details.rules[open] { display: flex; flex-direction: column; gap: 10px; }
+ul.quick li { margin: 0; }
+canvas:focus-visible { outline: none; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 
 #panel { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; padding: 6px 16px; min-height: 44px; border-top: 1px solid var(--rule); background: var(--panel); border-left: 3px solid var(--blue); }
@@ -52,6 +122,24 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .warn { color: var(--red); font-weight: 600; }
 #pActions { display: flex; gap: 4px; flex-wrap: wrap; }
 #pActions[hidden] { display: none; }
+#gActions { display: flex; gap: 4px; flex-wrap: wrap; }
+#gActions[hidden] { display: none; }
+#gActions button { padding: 3px 9px; font-size: 13px; }
+#aActions { display: flex; gap: 4px; flex-wrap: wrap; }
+#aActions[hidden] { display: none; }
+#aActions button { padding: 3px 9px; font-size: 13px; }
+.points { display: inline-flex; align-items: baseline; gap: 6px; background: #2c2a17; border: 1px solid #6b5a1c; border-radius: 4px; padding: 2px 10px; }
+.points b { font: 400 20px/1.1 var(--display); color: var(--brass); font-variant-numeric: tabular-nums; min-width: 2.5ch; text-align: right; }
+.points span { color: var(--muted); font-size: 12px; }
+#storeBtn.ready { background: var(--brass); color: #1a1a10; border-color: var(--brass); font-weight: 600; }
+.store { position: absolute; right: 12px; top: 10px; width: min(360px, calc(100% - 24px)); background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
+.store[hidden] { display: none; }
+.store .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.store h2 { font: 400 17px/1 var(--display); margin: 0; }
+.store .item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+.store .cost { color: var(--brass); font-weight: 600; font-variant-numeric: tabular-nums; }
+.store .muted { color: var(--muted); }
+.store button:disabled { opacity: 0.45; cursor: default; }
 #pTip { display: none; }
 
 #toasts { position: absolute; left: 16px; top: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: min(360px, calc(100% - 32px)); }
@@ -60,7 +148,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 
 #hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 #hint[hidden] { display: none; }
-@media (max-width: 720px) { #hint { display: none; } }
+#panel.enemy { border-left-color: var(--red); }
+@media (max-width: 600px) {
+  header { padding: 6px 10px; gap: 4px 8px; }
+  h1, #fit, label.check, #clock { display: none; }
+  .tally { flex-basis: 100%; min-width: 0; font-size: 12px; }
+  #supply { font-size: 11px; flex-basis: 100%; }
+  header button { padding: 2px 7px; font-size: 12px; }
+  #panel { padding: 4px 10px; }
+}
+@media (max-width: 720px) { #hint { display: none; } #side { display: none; } }
 
 .overlay { position: absolute; inset: 0; background: rgba(15,19,16,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
 .overlay[hidden] { display: none; }
@@ -83,45 +180,123 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <span class="r" id="redMen">0</span>
   </div>
   <div class="controls">
+    <span class="points" title="Points to spend in the store. You earn a point for every 10 enemy troops killed."><b id="points">0</b><span>points</span></span>
+    <button id="storeBtn" type="button" data-tip="Spend points on guns, aircraft and replacement armies. You earn a point for every 10 enemy troops killed." aria-expanded="false" aria-controls="store">Store (B)</button>
     <span id="supply" title="Your supply roads">Reinforcements in 30 s</span>
     <span id="clock">0:00</span>
-    <button id="pause" type="button" aria-pressed="true">Resume</button>
+    <button id="pause" type="button" data-tip="Pause or resume the battle (Space)." aria-pressed="true">Resume</button>
     <div class="grp" role="group" aria-label="Game speed">
-      <button type="button" data-speed="0" id="speed0">½×</button>
-      <button type="button" data-speed="1" id="speed1">1×</button>
-      <button type="button" data-speed="2" id="speed2">2×</button>
-      <button type="button" data-speed="3" id="speed3">4×</button>
+      <button type="button" data-speed="0" data-tip="Half speed (- slows down)" id="speed0">½×</button>
+      <button type="button" data-speed="1" data-tip="Normal speed" id="speed1">1×</button>
+      <button type="button" data-speed="2" data-tip="Double speed" id="speed2">2×</button>
+      <button type="button" data-speed="3" data-tip="Four times speed (+ speeds up)" id="speed3">4×</button>
     </div>
-    <button id="fit" type="button">Fit map</button>
-    <label class="check" for="enemyNumbers"><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
-    <button id="restart" type="button">New battle</button>
-    <button id="help" type="button">How to play</button>
+    <button id="fit" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
+    <label class="check" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
+    <button id="restart" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
+    <button id="keysBtn" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
+    <button id="help" type="button" data-tip="Quick start and the full rules.">How to play</button>
   </div>
 </header>
 <main>
+  <aside id="side" aria-label="Your forces and battle log">
+    <div class="sideHead">Your forces <span>double click to find</span></div>
+    <div id="roster"></div>
+    <div class="sideHead">Battle log <span>click to find</span></div>
+    <ol id="log" aria-live="polite"></ol>
+  </aside>
+  <div id="field">
   <canvas id="map" tabindex="0" aria-label="Battlefield"></canvas>
+  <div id="banner" hidden></div>
+  <div id="hangar" aria-label="Your aircraft" hidden></div>
   <div id="toasts" aria-live="polite"></div>
+  <div class="keys" id="keys" hidden>
+    <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
+    <table>
+      <tr><th>Left click</th><td>select (Shift adds) · drag a box for several</td></tr>
+      <tr><th>Right click</th><td>march there · on an enemy: attack it</td></tr>
+      <tr><th>Shift + right click</th><td>add a stop to the march</td></tr>
+      <tr><th>Alt + right click</th><td>march there and dig in</td></tr>
+      <tr><th>E</th><td>entrench / leave trench · guns: deploy / limber up</td></tr>
+      <tr><th>G</th><td>march and dig in (guns: march and deploy)</td></tr>
+      <tr><th>H</th><td>halt</td></tr>
+      <tr><th>T</th><td>over the top / fall back</td></tr>
+      <tr><th>R · C · L</th><td>trench: draw a new shape · curve to enemy · connect</td></tr>
+      <tr><th>X</th><td>guns: pick a target</td></tr>
+      <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
+      <tr><th>B</th><td>store</td></tr>
+      <tr><th>Shift + 1–9</th><td>save the selection as a group</td></tr>
+      <tr><th>1–9</th><td>select a group · twice to find it</td></tr>
+      <tr><th>Tab</th><td>next army</td></tr>
+      <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
+      <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
+      <tr><th>Esc</th><td>cancel / deselect</td></tr>
+    </table>
+  </div>
+  <div class="store" id="store" hidden>
+    <div class="head"><h2>Store</h2><button type="button" id="storeClose">Close (Esc)</button></div>
+    <div id="storeItems"></div>
+  </div>
+  </div>
 
   <div class="overlay" id="intro">
     <div class="card">
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
+      <h3>Quick start</h3>
+      <ul class="quick">
+        <li><b>Select</b> an army: left click it, click its card on the left, or drag a box. <kbd>Shift</kbd> adds.</li>
+        <li><b>March</b>: right click the ground. A gold ring marks the spot.</li>
+        <li><b>Attack</b>: right click an enemy. A red target marks it and your army marches in to fight.</li>
+        <li><b>Dig in</b>: <kbd>E</kbd> where you stand, or <kbd>G</kbd> then click to march there and dig in.</li>
+        <li><b>Over the top</b>: <kbd>T</kbd> sends half a dug-in army charging the nearest enemy.</li>
+        <li><b>Plan a route</b>: <kbd>Shift</kbd> + right click adds stops. <kbd>Shift</kbd> + a number saves a group, the number picks it again.</li>
+        <li><b>Watch the left column</b>: your armies' cards turn red when they are flanked, cut off or running low, and the log below them is clickable.</li>
+        <li><kbd>Space</kbd> pauses, <kbd>-</kbd> <kbd>+</kbd> change speed, <kbd>?</kbd> shows every key. Hover over any button to see what it does.</li>
+      </ul>
+      <details class="rules"><summary>Full rules</summary>
       <h3>Orders</h3>
       <ul>
         <li><b>Select</b> with a left click, or drag a box. <kbd>Shift</kbd> adds, <kbd>Tab</kbd> cycles.</li>
         <li><b>March</b> with a right click. On touch, tap an army, then tap the ground.</li>
         <li><b>Entrench</b> with <kbd>E</kbd>. The army digs in, cannot move, and is very hard to shift from the front. Press <kbd>E</kbd> again to climb out.</li>
-        <li><b>March and dig in</b> with <kbd>G</kbd>, then click the map (or <kbd>Alt</kbd> + right click). The army marches there and entrenches on arrival. If it meets the enemy on the way, it drops the order and fights.</li>
+        <li><b>March and dig in</b> with <kbd>G</kbd>, then click the map (or <kbd>Alt</kbd> + right click). A gold line shows where the trench will go. The army marches there and entrenches on arrival. If one of your trenches already holds that stretch, the new one is dug as a second line just behind it. If it meets the enemy on the way, it drops the order and fights.</li>
         <li>Entrench near a friendly trench and the army extends that trench from its open end. Dug-in armies spread thinner and longer, so together they can hold a line across the whole map.</li>
-        <li>A trench curves forward to meet the enemy in front of it. To change its shape, select it, press <kbd>R</kbd> and draw the line you want across the map. You can also drag the gold handles, or press <kbd>C</kbd> to curve it to the enemy again. Press <kbd>L</kbd> and click another of your trenches to join the two end to end. Reshaping costs some cover while the men dig.</li>
-        <li><b>Over the top</b> with <kbd>T</kbd>. The army leaves its line and charges the nearest enemy. It takes heavy losses crossing open ground and only slightly raised losses once it reaches the enemy line, where the defenders lose the protection of their trench against the chargers only, and still keep a small edge. If the chargers win the fight at an enemy trench, they occupy that trench and hold it. The bar under the army is its charge morale. At 30% casualties morale hits zero and the army falls back to its own trench. Press <kbd>T</kbd> again to call the charge off.</li>
-        <li><kbd>Space</kbd> pauses, <kbd>1</kbd> to <kbd>4</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
+        <li>A trench curves forward to meet the enemy in front of it, and you can reshape it freely. Select it and drag any gold handle in any direction. Dragging an end handle swings, stretches, shortens or shifts the whole trench. Or press <kbd>R</kbd> and draw the line you want; a stroke that runs past an end of the trench extends it. The gold line shows the trench as it will be dug. The only thing that stops you is the enemy: no part of a trench can come closer than a short stone's throw to an enemy line, well inside firing range, and the line turns red when it would. Press <kbd>C</kbd> to curve it to the enemy again, or <kbd>L</kbd> and click another of your trenches to join the two end to end. Reshaping costs some cover while the men dig.</li>
+        <li><b>Over the top</b> with <kbd>T</kbd>. Half the army leaves the line and charges the nearest enemy. The other half stays put, so your trench stays held. The chargers take heavy losses crossing open ground, and only so many of them can get at a trench at once, so numbers alone will not carry it. Every charge that reaches a trench knocks a quarter off it, win or lose, down to 40%. A wrecked trench is cheaper to cross to and gives its defenders less of an edge hand to hand, but it still shelters them from ordinary fire. Repairs start 45 seconds after the last charge and take up to three minutes. The bar under the chargers is their morale. At 30% casualties it hits zero and they fall back and rejoin. Defenders who lose about a fifth of their men while chargers are in their trench are driven out of it: they fall back shaken, and your whole army moves up and holds the trench. A lone charge on a whole trench at even numbers will fail. What gives a charge a chance is a trench already wrecked, clearly better numbers, two armies going in together, and above all a barrage: shell bursts pin a trench down (its label says so) and its men fire far less for a few seconds, so shell it with every gun you have and go over the top while the shells are still falling. An army needs a minute to reorganise between charges. Press <kbd>T</kbd> again to call a charge off.</li>
+        <li>Every battle starts paused so you can look over the field. <kbd>Space</kbd> pauses, <kbd>-</kbd> and <kbd>+</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
+      </ul>
+      <h3>Artillery</h3>
+      <ul>
+        <li><b>Buying guns.</b> A battery costs 200 points in the store. It comes up a road from your supply base. You can have up to 4 at once. The enemy earns and buys guns the same way.</li>
+        <li><b>Moving.</b> Select a battery and right click to march it, like an army. It is slow, and it cannot fire while limbered up for the march.</li>
+        <li><b>Deploying.</b> Press <kbd>E</kbd> to unlimber where it stands (15 seconds), or <kbd>G</kbd> then click to march there and deploy on arrival. Once deployed it fires on its own at whatever is worth most in range: troops in the open first, then enemy guns, then trenches. Press <kbd>E</kbd> again to limber up; that takes 25 seconds before it can move.</li>
+        <li><b>Aiming.</b> Right click an enemy army or battery, or press <kbd>X</kbd> and click any spot, to make the selected deployed guns shell it. Free fire hands the choice back to them. The gold rings show the range: 220 to 1,200.</li>
+        <li><b>Ranging in.</b> The longer a battery stays deployed in one place, the more accurate it gets: after a minute and a half its shells land about half as far off. Limber up and it starts again from scratch. A ring on the map round the spot your battery is shelling shows where its shells are landing: it starts wide and orange and draws in, turning yellow and then green when fully ranged in, and the battery's label shows how far it has got.</li>
+        <li><b>Shells.</b> A battery holds 30 shells, and the supply roads bring up a little more than it fires. If an enemy army cuts its roads, fewer or no shells get through, and once it runs out it stops firing.</li>
+        <li><b>Damage.</b> A damaged battery has lost guns and crews: the camp shows fewer guns, it fires slower (down to 40% of its rate) and its shells scatter wider.</li>
+        <li><b>Effect.</b> Shells are inaccurate: they land further off the further they fly. A burst is devastating to men in the open or in column. Men in a trench take light losses, more in a wrecked trench, and every burst on a trench knocks a little off it and holds up repairs, so a long bombardment softens a trench for a charge. Every burst among an army's men also pins it down for a few seconds: it fires up to 80% less while the shells keep coming. Guns left to choose for themselves, and guns you point at an army, can only shell what your side can see.</li>
+        <li><b>Health.</b> A battery has 100 health. Enemy shells wear it down, and any enemy troops within rifle range shoot the crews down fast, so keep guns behind your lines. Guns never push through the enemy's line; a battery stops short of it.</li>
+      </ul>
+      <h3>Store</h3>
+      <ul>
+        <li>Every 10 enemy troops your side kills earns a point. Your points are the gold number at the top left. Press <kbd>B</kbd> or Store to spend them: an artillery battery 200, a scout plane 120, a fighter 180, a replacement army of 3,000 troops 600. You can have up to 6 armies, 8 batteries and 4 aircraft. The computer shops too.</li>
+        <li>New armies, at the start and when bought, come on in column along the roads, and marching armies keep to the roads where they can.</li>
+      </ul>
+      <h3>Fog of war</h3>
+      <ul>
+        <li>You only see the enemy where your units can see. Every army sees a wide circle round it, batteries a smaller one, and aircraft in the air see from above. An army standing on a road also sees along that road, and a strip either side of it, all the way back to your edge of the map. The dark wash is what you cannot see.</li>
+      </ul>
+      <h3>Aircraft</h3>
+      <ul>
+        <li>Aircraft are based off the map behind your edge. Each one has a tile at the top right of the map showing whether it is flying, being repaired or ready. Click a ready tile and it flies on to the map and circles over your front; with it selected, right click to send it somewhere else. Scouts see a very wide circle and take pot shots at enemy aircraft near them. Fighters see half as far but hunt down enemy aircraft they spot and are deadly to them. Aircraft do not attack troops.</li>
+        <li>Smoke shows damage: the more smoke, the worse hit. Badly hit aircraft head home on their own; press <kbd>Q</kbd> to call one home yourself. Landed, it is repaired in up to 20 seconds and can be sent out again for free. Shot down, it is gone and must be bought again.</li>
       </ul>
       <h3>Supply</h3>
       <ul>
-        <li>Every army can hold at most 4,200 troops. Casualties wear it down. Every 30 seconds your supply base, off the map to the west, sends each army up to 200 reinforcements along the roads.</li>
-        <li>A road is cut when an enemy army sits on it behind all of your armies. Each cut road reduces every convoy by its share: one of three roads cut means a third fewer reinforcements. The same applies to the enemy, whose base is off the map to the east.</li>
-        <li>Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
+        <li>Every army starts with 3,000 troops and can hold at most 4,200. Casualties wear it down. Every 30 seconds your supply base, off the map to the west, sends each army up to 200 reinforcements along the roads. Each battle has one, two or three roads, and they come onto the map at different places every time.</li>
+        <li>A road is cut for an army when an enemy army sits on it between that army and your edge of the map. Each cut road reduces that army's convoy by its share: one of three roads cut means a third fewer reinforcements, and with a single road everything hangs on it. The same applies to the enemy, whose base is off the map to the east.</li>
+        <li>An army with roads cut also wastes away: the more of its roads are cut, the faster it loses men. Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
       </ul>
       <h3>How armies fight</h3>
       <ul>
@@ -130,8 +305,16 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li>Deployed armies close up beside a friendly line nearby, so your armies form one front instead of leaving gaps or standing on top of each other.</li>
         <li>A moving dashed arrow runs from each army to the enemy it is firing on, blue for yours and red for theirs.</li>
         <li>An army caught still in column, or hit on the end of its line, suffers badly.</li>
+        <li>A trench line is very hard to beat from the front. Expect stalemates. Losses from raids and failed charges come back with the reinforcements. Flanks, cut roads and several charges in a row on the same trench are the ways in for now.</li>
+        <li><b>Hills.</b> The brown contour lines are hills, as on a staff map: the closer and darker the rings, the higher the ground. An army standing higher than its enemy shoots further (up to 30% more range) and loses fewer men (up to 40% fewer). Dug in on the height, both bonuses grow by a further 60%. Two armies at the same height get nothing from it. A ▲ on a label marks an army on high ground. Roads wind round the foot of the hills.</li>
+        <li><b>Marching.</b> An army marches by the quickest route, not the straightest. A column on a road moves 60% faster. Climbing a hill is slow, the steeper the slower. Open ground and downhill are normal speed. The dashed gold line shows the route it will take.</li>
+        <li><b>Fire from behind is devastating.</b> An army hit from the rear takes three times the losses, its trench gives no cover at all, and it shoots back at a quarter strength. A trench cannot turn round, so never let the enemy get behind one. Fire from the flank is still costly, but less so.</li>
+        <li>The computer goes for the high ground. At the start its armies march to free hills and dig in on top, taking first the ones you could reach yourself. It does not give a hill up lightly.</li>
+        <li>The computer does not sit still in a stalemate. It raids your weakest trench to wreck it, and if you leave a flank open it sends an army round to sit on one of your supply roads.</li>
+        <li>An army left without orders in front of an enemy trench digs in by itself after a few seconds.</li>
         <li>Order a line toward the enemy and it advances slowly in line. Order it away and it falls back in column.</li>
       </ul>
+      </details>
       <div class="row"><button class="primary" id="start" type="button">Begin</button><span style="color:var(--muted)">or press Space</span></div>
     </div>
   </div>
@@ -144,20 +327,31 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     </div>
   </div>
 </main>
+<div id="tip" role="tooltip" hidden></div>
 <footer id="panel" aria-label="Selected army and its orders">
     <div id="pTitle">No army selected</div>
-    <div id="pBody"></div>
-    <div id="pTip" hidden>Reshape: press R and draw the line you want, or drag a gold handle.</div>
+    <div id="pTip" hidden>Reshape: drag a gold handle in any direction, or press R and draw the line you want.</div>
     <div id="pActions" hidden>
-      <button id="entrench" type="button">Entrench (E)</button>
-      <button id="marchDig" type="button" aria-pressed="false">March &amp; dig (G)</button>
-      <button id="halt" type="button">Halt (H)</button>
-      <button id="charge" type="button" hidden>Over the top (T)</button>
-      <button id="bend" type="button" hidden>Curve (C)</button>
-      <button id="drawShape" type="button" aria-pressed="false" hidden>Draw (R)</button>
-      <button id="connect" type="button" aria-pressed="false" hidden>Connect (L)</button>
+      <button id="entrench" type="button" data-tip="Dig in where the army stands. Dug-in armies cannot move but are very hard to dislodge. Press again to climb out.">Entrench (E)</button>
+      <button id="marchDig" type="button" data-tip="Then click the map: the army marches there and digs in. A gold line shows where the trench will go." aria-pressed="false">March &amp; dig (G)</button>
+      <button id="halt" type="button" data-tip="Stop marching and stand where you are.">Halt (H)</button>
+      <button id="charge" type="button" data-tip="Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench." hidden>Over the top (T)</button>
+      <button id="bend" type="button" data-tip="Curve the trench forward again to face the enemy in front of it." hidden>Curve (C)</button>
+      <button id="drawShape" type="button" data-tip="Then drag on the map to draw a new shape for this trench." aria-pressed="false" hidden>Draw (R)</button>
+      <button id="connect" type="button" data-tip="Then click another of your dug-in armies to join the two trenches end to end." aria-pressed="false" hidden>Connect (L)</button>
     </div>
-  <div id="hint">Left click selects · right click marches · wheel zooms · right drag pans · Space pauses</div>
+    <div id="gActions" hidden>
+      <button id="gDeploy" type="button" data-tip="Unlimber the guns where they stand. Guns must be deployed to fire; it takes a while either way.">Deploy here (E)</button>
+      <button id="gMarch" type="button" data-tip="Then click the map: the battery marches there and deploys on arrival." aria-pressed="false">March &amp; deploy (G)</button>
+      <button id="gFire" type="button" data-tip="Then click an enemy army, an enemy battery or a spot on the map to shell it." aria-pressed="false" hidden>Fire on (X)</button>
+      <button id="gFree" type="button" data-tip="Let the guns pick their own targets again." hidden>Free fire</button>
+      <button id="gHalt" type="button" data-tip="Stop the battery where it is.">Halt (H)</button>
+    </div>
+    <div id="aActions" hidden>
+      <button id="aHome" type="button" data-tip="Fly off the map behind your own edge. Repairs there are free, and its tile shows when it is ready again.">Return for repairs (Q)</button>
+    </div>
+    <div id="pBody"></div>
+  <div id="hint">Left click selects · right click marches or attacks · Shift + right click adds a stop · right drag pans · ? shows keys</div>
 </footer>
 <script>
 /*SCRIPT*/
