@@ -2,7 +2,39 @@
 
 A real-time strategy prototype set in the Great War. You command armies on rolling hills against a computer opponent. Armies march in columns, deploy into lines when they meet the enemy, and can dig in to hold a continuous trench line across the map.
 
+![Two trench lines face each other across hills, woods and a railway, under fog of war](docs/screenshots/4-the-trench-line.jpg)
+
 Each army is drawn as many small dots, and each dot is 10 troops. Judge strength by how many dots there are and how thickly they stand. Big armies hit harder but march slower. Small armies are faster but weaker.
+
+## What a battle looks like
+
+**Columns on the march.** Each army starts off-map and marches in along the roads as a column of dots. Every dot is ten men.
+
+![Columns marching along a road past a town](docs/screenshots/1-columns-on-the-march.jpg)
+
+**First contact.** When columns meet the enemy, both sides deploy into firing lines and start to dig. Dashed arrows show who is firing on whom.
+
+![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
+
+**Over the top.** Half of a dug-in army charges across no man's land while the other half holds the trench. Charges are costly and only sometimes break through.
+
+![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
+
+**The trench line.** Within minutes the front settles into a continuous line of trenches across hills, woods and the railway. Fog of war hides everything your troops and aircraft cannot see.
+
+![A wide view of opposing trench lines across the map, edged by fog of war](docs/screenshots/4-the-trench-line.jpg)
+
+**Artillery.** Batteries deploy behind the line and range in over time. Their craters scar the ground for the rest of the battle.
+
+![Batteries behind the line and shell craters around a rail depot](docs/screenshots/5-artillery-and-craters.jpg)
+
+**Aircraft.** Scouts circle over the front to spot for the guns, and fighters hunt enemy planes.
+
+![Scout planes circling over the trenches](docs/screenshots/6-aircraft-over-the-front.jpg)
+
+**The interface.** A roster of your armies and batteries with warnings, a clickable battle log, and the command bar.
+
+![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
 
 ## Play
 
