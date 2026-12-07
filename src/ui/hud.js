@@ -1,0 +1,188 @@
+  // FILE ui/hud.js : the command bar, battery and aircraft panels, and toasts.
+  /* ---------- HUD ---------- */
+  function refreshBar() {
+    // The enemy's side of the bar counts only what you can see through the fog right now, never their true total.
+    const blueCount = Sim.strength(sim, 0), gameOver = sim.winner !== null;
+    const redCount = gameOver ? Sim.strength(sim, 1) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== 0 && spottedIds.has(army.id) ? army.dots.length : 0), 0);
+    const showRed = gameOver || showEnemyNumbers;
+    $('blueMen').textContent = men(blueCount); $('redMen').textContent = !showRed ? '?' : gameOver ? men(redCount) : redCount ? men(redCount) + ' in sight' : 'none in sight';
+    $('redMen').title = gameOver ? '' : showRed ? 'Enemy troops you can see right now. The rest are hidden in the fog.' : 'Tick "Enemy numbers" to count the enemy troops you can see.';
+    $('balance').style.setProperty('--blue', (showRed && redCount ? blueCount / (blueCount + redCount) * 100 : 50) + '%');
+    $('balance').style.opacity = showRed && redCount ? 1 : 0.45;
+    const t = Math.floor(sim.time);
+    $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+    const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
+    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.roads && army.roads.length < sim.roads.length).length;
+    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army has' : ' armies have') + ' roads cut' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
+    const myTowns = sim.towns.filter(t => t.owner === 0).length;
+    $('supply').textContent += (' · rail depots ' + sim.depots.filter(depot => depot.owner === 0).length + ' of ' + sim.depots.length + (sim.rail.held[0] ? ': you run the railway, supplies doubled' : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
+    $('supply').classList.toggle('warn', shortOf > 0);
+    const points = Math.floor(sim.points[0]);
+    $('points').textContent = points.toLocaleString('en-US');
+    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, 0, entry.item));
+    $('storeBtn').classList.toggle('ready', canBuy);
+    refreshStore();
+    $('pause').textContent = paused ? 'Resume' : 'Pause';
+    $('pause').setAttribute('aria-pressed', paused);
+    document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
+  }
+
+  function selectedArmies() {
+    // An assault party that has rejoined its army hands the selection back to that army.
+    for (const id of [...selected]) { const army = sim.armies.find(other => other.id === id); if (army && !army.alive && army.mergedInto) { selected.delete(id); selected.add(army.mergedInto); } }
+    return sim.armies.filter(army => army.alive && selected.has(army.id));
+  }
+
+  // Your batteries in the selection, and the battery (or enemy battery) under a point on the map.
+  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === 0 && selected.has(plane.id)); }
+  function planeAt(wx, wy, side) {
+    let best = null, bestDist = Math.max(22, 18 / cam.scale) ** 2;
+    for (const plane of sim.planes) if (plane.alive && plane.side === (side || 0) && (plane.side === 0 || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
+    return best;
+  }
+  function planePanel(plane, foe) {
+    const maxHp = (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp;
+    $('pTitle').textContent = (foe ? 'Enemy ' : '') + plane.name;
+    $('pBody').innerHTML = (plane.kind === 'scout' ? 'Scout: sees far, takes pot shots at aircraft' : 'Fighter: hunts enemy aircraft') + ' · health <b>' + Math.ceil(plane.hp) + '</b> / ' + maxHp + ' · ' + planeState(plane) +
+      (plane.hit ? ' · <span class="warn">under fire</span>' : '');
+  }
+  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === 0 && selected.has(gun.id)); }
+  function gunAt(wx, wy, side) {
+    let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
+    for (const gun of sim.guns) if (gun.alive && gun.side === (side || 0) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
+    return best;
+  }
+  const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'
+    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
+  function gunTargetText(gun) {
+    const target = gun.aim || (gun.state === 'deployed' && gun.target);
+    if (!target) return '';
+    const who = target.gun != null ? sim.guns.find(other => other.id === target.gun) : target.army != null ? sim.armies.find(other => other.id === target.army) : null;
+    const name = who ? (who.side === gun.side ? 'your ' : 'enemy ') + who.name : 'a spot on the map';
+    return (gun.aim ? ' · ordered to shell ' : ' · shelling ') + name;
+  }
+  function gunPanel(gun, foe) {
+    $('pTitle').textContent = (foe ? 'Enemy ' : '') + gun.name;
+    $('pBody').innerHTML = 'Artillery · health <b>' + Math.ceil(gun.hp) + '</b> / ' + C.GUN_HP + (gun.hp < C.GUN_HP ? ' (fires ' + Math.round(C.GUN_RELOAD / Sim.gunReload(gun) * 100) + '% as fast)' : '') + ' · ' + gunState(gun) + gunTargetText(gun) +
+      (foe ? '' : ' · shells <b>' + Math.floor(gun.ammo) + '</b> / ' + C.GUN_AMMO + (gun.supply < 1 ? ' · <span class="warn">' + (gun.supply === 0 ? 'no shells getting through: supply roads cut' : 'supply roads partly cut') + '</span>' : '') +
+        (gun.ammo < 1 ? ' · <span class="warn">out of shells</span>' : '') + (foe ? '' : (count => count ? ' · ' + count + ' shell ' + (count === 1 ? 'convoy' : 'convoys') + ' on the way' : '')(sim.convoys.filter(convoy => convoy.gun === gun.id).length)) +
+        (gun.state === 'deployed' ? ' · ranging in ' + Math.round(Math.min(1, gun.laid / C.GUN_ZERO_TIME) * 100) + '%' : '')) +
+      (gun.underFire ? ' · <span class="warn">under rifle fire</span>' : sim.time - (gun.shelled || -99) < 5 ? ' · <span class="warn">under shellfire</span>' : '') +
+      (foe ? '' : ' · range ' + C.GUN_MIN + ' to ' + C.GUN_RANGE);
+  }
+
+  function refreshPanel() {
+    const armies = selectedArmies();
+    const panel = $('panel');
+    const guns = selectedGuns(), planes = selectedPlanes();
+    $('aActions').hidden = !planes.length;
+    if (planes.length) disableIf($('aHome'), planes.every(plane => plane.state !== 'air') ? 'Already landed or on the way home.' : '');
+    if (!armies.length && !guns.length && planes.length) {
+      $('panel').classList.remove('enemy'); $('gActions').hidden = true;
+      if (planes.length === 1) planePanel(planes[0]);
+      else { $('pTitle').textContent = planes.length + ' aircraft selected'; $('pBody').innerHTML = planes.map(plane => plane.name + ': ' + planeState(plane)).join(' · '); }
+      $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = !armed; return;
+    }
+    const foePlane = !armies.length && !guns.length && inspected ? sim.planes.find(plane => plane.id === inspected && plane.alive && spottedIds.has(plane.id)) : null;
+    if (foePlane) { $('panel').classList.add('enemy'); planePanel(foePlane, true); $('pActions').hidden = true; $('gActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = true; return; }
+    $('gActions').hidden = !guns.length;
+    if (guns.length) {
+      const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
+      $('gDeploy').textContent = allUp ? 'Limber up (E)' : 'Deploy here (E)';
+      disableIf($('gDeploy'), guns.every(gun => gun.state === 'packing') ? 'Already limbering up.' : '');
+      $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
+    }
+    if (!armies.length && guns.length) {
+      $('panel').classList.remove('enemy');
+      if (guns.length === 1) gunPanel(guns[0]);
+      else { $('pTitle').textContent = guns.length + ' batteries selected'; $('pBody').innerHTML = guns.map(gun => gun.name.replace(' Battery', '') + ': ' + gunState(gun).toLowerCase()).join(' · '); }
+      $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = !armed; return;
+    }
+    const foeGun = !armies.length && inspected ? sim.guns.find(gun => gun.id === inspected && gun.alive && spottedIds.has(gun.id)) : null;
+    if (foeGun) { $('panel').classList.add('enemy'); gunPanel(foeGun, true); $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = true; if (armed && armed !== 'plan') arm(null); return; }
+    const foe = !armies.length && inspected ? sim.armies.find(army => army.id === inspected && army.alive && spottedIds.has(army.id)) : null;
+    $('panel').classList.toggle('enemy', !!foe);
+    if (foe) {
+      $('pTitle').textContent = 'Enemy ' + foe.name;
+      $('pBody').innerHTML = (showEnemyNumbers ? '<b>' + men(foe.dots.length) + '</b> troops · ' : 'Strength unknown: judge it by the dots, or tick Enemy numbers · ') + stateText(foe) +
+        (foe.charge ? ' · charge morale <b>' + Math.round(foe.charge.morale * 100) + '%</b>' : '') + (foe.firing && foe.near ? ' · firing on your ' + foe.near.name : '');
+      $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = true; if (armed && armed !== 'plan') arm(null); return;
+    }
+    if (!armies.length) {
+      $('pTitle').textContent = 'No army selected';
+      $('pBody').textContent = 'Click one of your blue armies, or drag a box around several.';
+      $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed && armed !== 'plan') arm(null); return;
+    }
+    $('pActions').hidden = false;
+    if (armies.length === 1) {
+      const army = armies[0];
+      $('pTitle').textContent = army.name;
+      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(C.MAX_ARMY) + ' troops' + ' · ' + stateText(army) +
+        ' · stamina ' + Math.round(Sim.stamina(sim, army) * 100) + '%' + (Sim.stamina(sim, army) < 0.55 ? ' <span class="warn">(' + (Sim.stamina(sim, army) < 0.25 ? 'exhausted' : 'tired') + ')</span>' : '') +
+        (army.rear ? ' · <span class="warn">hit from the rear</span>' : army.flanked ? ' · <span class="warn">flanked</span>' : '') +
+        (army.charge ? ' · charge morale <b>' + Math.round(army.charge.morale * 100) + '%</b>' : '') +
+        (Sim.detOf(sim, army) ? ' · half the army is out on a charge (morale <b>' + Math.round(Sim.detOf(sim, army).charge.morale * 100) + '%</b>)' : '') +
+        (army.rout ? ' · <span class="warn">running for ' + (army.rout.line ? 'its fall-back line' : 'its road end') + '</span>' : Sim.disordered(sim, army) ? ' · <span class="warn">disordered: fires badly' + (army.entrenched ? '' : ' and is easy to hurt') + '</span>' : '') +
+        (army.entrenched && Sim.trenchHold(army) < 0.995 ? ' · <span class="warn">trench ' + holdWord(Sim.trenchHold(army)) + ': ' + Math.round(Sim.trenchHold(army) * 100) + '% strength</span>' : '') +
+        (army.entrenched && army.wire > 0.03 ? ' · wire ' + Math.round(army.wire * 100) + '%' : '') + (army.entrenched && army.bunker ? ' · bunkers' : '') + (army.fallback ? ' · fall-back line set' : '') +
+        (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
+        (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
+        (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
+        (army.roads && army.roads.length < sim.roads.length ? ' · <span class="warn">supply ' + army.roads.length + ' of ' + sim.roads.length + ' roads</span>' : '') +
+        (army.hillHeight > 0.25 ? ' · on high ground (' + Math.round(army.hillHeight * 120 / 5) * 5 + ' m): more range and cover against anyone lower' + (army.entrenched ? ', more again dug in' : '') : '') +
+        (army.entrenched || army.digging || army.charge ? '' : ' · speed ' + Math.round(Sim.speedOf(army.dots.length) * (army.order ? army.pace || 1 : 1)) + (army.order && army.pace > 1.2 ? ' (on a road)' : army.order && army.pace < 0.85 ? ' (uphill)' : ''));
+    } else {
+      const troops = armies.reduce((sum, army) => sum + army.dots.length, 0);
+      $('pTitle').textContent = armies.length + ' armies selected';
+      $('pBody').innerHTML = '<b>' + men(troops) + '</b> troops · ' + armies.map(army => army.name.replace(' Army', '')).join(', ');
+    }
+    if (guns.length) $('pBody').innerHTML += ' · with ' + guns.length + (guns.length === 1 ? ' battery' : ' batteries');
+    const allIn = armies.every(army => army.entrenched), anyDig = armies.some(army => army.digging);
+    $('marchDig').hidden = armies.every(army => army.entrenched || army.charge);
+    $('bend').hidden = !armies.some(army => army.bend && army.leaving <= 0);
+    $('pTip').hidden = !handleArmy();
+    $('hint').hidden = !armed;
+    $('connect').hidden = $('drawShape').hidden = !handleArmy();
+    const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
+    const canGo = armies.some(army => army.mode === 'line' && army.leaving <= 0 && !army.parent && army.near && army.nearDist < C.CHARGE_RANGE);
+    $('charge').hidden = false;
+    const waits = armies.filter(army => army.mode === 'line' && !army.parent).map(army => Sim.chargeWait(sim, army)), wait = waits.length ? Math.min(...waits) : 0;
+    $('charge').textContent = charging ? 'Fall back (T)' : wait > 0 && canGo ? 'Reorganising ' + Math.ceil(wait) + ' s' : 'Over the top (T)';
+    disableIf($('charge'), charging ? '' : !armies.some(army => army.mode === 'line') ? 'Deploy or dig in first: an army in column cannot charge.'
+      : !canGo ? 'No enemy within reach (' + C.CHARGE_RANGE + '). Get closer first.' : wait > 0 ? 'Still reorganising after the last charge: ready in ' + Math.ceil(wait) + ' s.' : '');
+    $('charge').dataset.tip = charging ? 'Call the chargers back to their own line.' : 'Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench.';
+    $('entrench').hidden = $('halt').hidden = armies.every(army => army.charge);
+    $('wire').hidden = $('bunker').hidden = !armies.some(army => army.entrenched);
+    const dug = armies.filter(army => army.entrenched);
+    disableIf($('wire'), dug.length && dug.every(army => Sim.cantFortify(sim, army, 'wire')) ? Sim.cantFortify(sim, dug[0], 'wire') + '.' : '');
+    disableIf($('bunker'), dug.length && dug.every(army => Sim.cantFortify(sim, army, 'bunker')) ? Sim.cantFortify(sim, dug[0], 'bunker') + '.' : '');
+    $('retreat').hidden = $('fallback').hidden = armies.every(army => army.parent);
+    disableIf($('retreat'), armies.every(army => army.rout) ? 'Already running: it takes orders again when it has rallied.' : armies.every(army => army.charge) ? 'Call the charge off first.' : '');
+    $('entrench').textContent = allIn ? 'Leave trench (E)' : anyDig && armies.length === 1 ? 'Stop digging (E)' : 'Entrench (E)';
+  }
+
+  // Grey a button out but keep it hoverable, so its tip can say why it cannot be used.
+  function disableIf(el, why) {
+    if (why) { el.setAttribute('aria-disabled', 'true'); el.dataset.why = why; }
+    else { el.removeAttribute('aria-disabled'); delete el.dataset.why; }
+  }
+  function toast(text, cls) {
+    // The same notice twice within a few seconds is shown once.
+    const same = toasts.find(existing => existing.text === text);
+    if (same) { same.until = performance.now() + 4500; renderToasts(); return; }
+    toasts.push({ text, cls, until: performance.now() + 4500 });
+    renderToasts();
+  }
+  function renderToasts() {
+    const now = performance.now();
+    while (toasts.length && toasts[0].until < now) toasts.shift();
+    const el = $('toasts');
+    const html = toasts.slice(-3).map(item => '<div class="toast ' + (item.cls || '') + '">' + item.text + '</div>').join('');
+    if (el.innerHTML !== html) el.innerHTML = html;
+    // Notices sit below the offensive bar and the mode banner, never over them.
+    let top = 12;
+    for (const id of ['planBar', 'banner']) { const bar = $(id); if (bar && !bar.hidden && bar.offsetHeight) top = Math.max(top, bar.offsetTop + bar.offsetHeight + 8); }
+    const want = top + 'px'; if (el.style.top !== want) el.style.top = want;
+  }
+

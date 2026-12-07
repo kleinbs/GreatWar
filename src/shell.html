@@ -56,6 +56,7 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 .unit .gp { font: 600 10px/14px var(--body); min-width: 14px; text-align: center; border-radius: 3px; background: var(--ink); border: 1px solid var(--rule); color: var(--muted); }
 .unit .gp:empty { display: none; }
 .unit .bar { height: 4px; background: var(--ink); border-radius: 2px; margin: 4px 0 3px; overflow: hidden; }
+.unit .bar.sta { height: 3px; margin: 0 0 3px; }
 .unit .bar i { display: block; height: 100%; background: var(--blue); border-radius: 2px; }
 .unit .st { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unit .wn { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
@@ -94,6 +95,43 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 #hangar .tile.sel { outline: 2px solid var(--brass); outline-offset: 1px; }
 #hangar .tile:hover { background: rgba(40,48,41,0.95); }
 #banner b { color: var(--brass); letter-spacing: 0.04em; margin-right: 6px; }
+/* Planned offensives: the planning panel (left of the map), the countdown bar (top) and the report card. */
+#planPanel { position: absolute; left: 12px; bottom: 12px; width: 330px; max-height: calc(100% - 24px); overflow: auto; background: rgba(34,42,36,0.97); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); font-size: 13px; }
+#planPanel[hidden], #planBar[hidden], #planReport[hidden] { display: none; }
+#planPanel h2 { font: 400 17px/1 var(--display); margin: 0 0 6px; }
+#planPanel p { margin: 4px 0 6px; }
+#planPanel .small, #planReport .small { color: var(--muted); font-size: 12px; }
+#planPanel .units { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
+#planPanel .units li { display: flex; gap: 6px; align-items: baseline; padding: 3px 6px; border-radius: 3px; background: var(--ink); cursor: pointer; border-left: 3px solid transparent; }
+#planPanel .units li.in { border-left-color: var(--brass); }
+#planPanel .units li.off { opacity: 0.55; }
+#planPanel .units li:hover { background: #2c362e; }
+#planPanel .units .nm { flex: 1; }
+#planPanel .role { font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 3px; background: var(--brass); color: #1a1a10; }
+#planPanel .role.assault { background: #c8392b; color: #fff; }
+#planPanel .role.follow { background: #3c6ec8; color: #fff; }
+#planPanel .why, #planPanel .note { font-size: 11px; color: var(--muted); }
+#planPanel .barr { display: flex; gap: 4px; margin: 6px 0; flex-wrap: wrap; }
+#planPanel .barr button { font-size: 12px; padding: 4px 7px; }
+#planPanel .fc { display: flex; flex-wrap: wrap; gap: 4px 12px; background: var(--ink); border-radius: 3px; padding: 6px 8px; font-size: 12px; color: var(--muted); }
+#planPanel .fc b { color: var(--paper); }
+#planPanel .odds b { text-transform: uppercase; letter-spacing: 0.05em; }
+#planPanel .odds.good b { color: #7fd07a; } #planPanel .odds.even b { color: var(--brass); } #planPanel .odds.poor b, #planPanel .odds.none b { color: #ff8f80; }
+#planPanel .row { display: flex; gap: 8px; margin-top: 8px; }
+#planBar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 4px; max-width: calc(100% - 220px); }
+#planBar .pbrow { display: flex; align-items: center; gap: 6px; background: rgba(22,27,23,0.94); border: 1px solid var(--brass); border-radius: 4px; padding: 4px 6px 4px 12px; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+#planBar .pbrow.held { border-color: var(--muted); filter: grayscale(0.8); }
+#planBar .nm { font-weight: 600; color: var(--brass); margin-right: 4px; }
+#planBar .ph { color: var(--muted); }
+#planBar .ph.on { color: #1a1a10; background: var(--brass); padding: 1px 6px; border-radius: 3px; font-weight: 600; }
+#planBar i { color: var(--rule); font-style: normal; }
+#planBar .left { color: var(--paper); margin: 0 4px 0 6px; font-variant-numeric: tabular-nums; }
+#planBar button { font-size: 12px; padding: 3px 8px; }
+#planReport { position: absolute; left: 12px; bottom: 12px; max-width: 420px; background: rgba(34,42,36,0.97); border: 1px solid var(--rule); border-left: 4px solid var(--brass); border-radius: 4px; padding: 8px 30px 8px 12px; font-size: 13px; cursor: pointer; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
+#planReport .won { color: #7fd07a; } #planReport .lost { color: #ff8f80; } #planReport .ended { color: var(--paper); }
+#planPanel .warn { color: #f2c94c; margin: 4px 0 0; }
+#planReport .x { position: absolute; right: 4px; top: 4px; padding: 0 6px; }
+.unit.inplan { box-shadow: inset 0 0 0 1px rgba(242,194,48,0.55); }
 #banner.paused { border-color: var(--rule); color: var(--muted); }
 #banner[hidden] { display: none; }
 .keys { position: absolute; right: 12px; top: 10px; width: min(400px, calc(100% - 24px)); max-height: calc(100% - 20px); overflow: auto; background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
@@ -182,6 +220,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div class="controls">
     <span class="points" title="Points to spend in the store. You earn a point for every 10 enemy troops killed."><b id="points">0</b><span>points</span></span>
     <button id="storeBtn" type="button" data-tip="Spend points on guns, aircraft and replacement armies. You earn a point for every 10 enemy troops killed." aria-expanded="false" aria-controls="store">Store (B)</button>
+    <button id="planBtn" type="button" data-tip="Plan an offensive: pick a stretch of enemy trench, the armies to go over the top, the guns and the barrage, and a countdown to zero hour. Works while paused." aria-pressed="false">Plan offensive (O)</button>
     <span id="supply" title="Your supply roads">Reinforcements in 30 s</span>
     <span id="clock">0:00</span>
     <button id="pause" type="button" data-tip="Pause or resume the battle (Space)." aria-pressed="true">Resume</button>
@@ -207,7 +246,10 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </aside>
   <div id="field">
   <canvas id="map" tabindex="0" aria-label="Battlefield"></canvas>
+  <div id="planBar" hidden></div>
   <div id="banner" hidden></div>
+  <div id="planPanel" hidden></div>
+  <div id="planReport" hidden></div>
   <div id="hangar" aria-label="Your aircraft" hidden></div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
@@ -221,10 +263,15 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>G</th><td>march and dig in (guns: march and deploy)</td></tr>
       <tr><th>H</th><td>halt</td></tr>
       <tr><th>T</th><td>over the top / fall back</td></tr>
+      <tr><th>V</th><td>general retreat</td></tr>
+      <tr><th>Z</th><td>set a fall-back line</td></tr>
+      <tr><th>W / K</th><td>wire / bunkers for a trench</td></tr>
       <tr><th>R · C · L</th><td>trench: draw a new shape · curve to enemy · connect</td></tr>
       <tr><th>X</th><td>guns: pick a target</td></tr>
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
       <tr><th>B</th><td>store</td></tr>
+      <tr><th>O</th><td>plan an offensive · then 1 2 3 barrage, Enter confirm</td></tr>
+      <tr><th>P · Enter</th><td>offensive under way: hold the countdown · go now</td></tr>
       <tr><th>Shift + 1–9</th><td>save the selection as a group</td></tr>
       <tr><th>1–9</th><td>select a group · twice to find it</td></tr>
       <tr><th>Tab</th><td>next army</td></tr>
@@ -250,6 +297,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Attack</b>: right click an enemy. A red target marks it and your army marches in to fight.</li>
         <li><b>Dig in</b>: <kbd>E</kbd> where you stand, or <kbd>G</kbd> then click to march there and dig in.</li>
         <li><b>Over the top</b>: <kbd>T</kbd> sends half a dug-in army charging the nearest enemy.</li>
+        <li><b>Planned offensive</b>: <kbd>O</kbd>, click an enemy trench, check the force and barrage, <kbd>Enter</kbd>. Guns, chargers and a follow-up army go in on one countdown.</li>
         <li><b>Plan a route</b>: <kbd>Shift</kbd> + right click adds stops. <kbd>Shift</kbd> + a number saves a group, the number picks it again.</li>
         <li><b>Watch the left column</b>: your armies' cards turn red when they are flanked, cut off or running low, and the log below them is clickable.</li>
         <li><kbd>Space</kbd> pauses, <kbd>-</kbd> <kbd>+</kbd> change speed, <kbd>?</kbd> shows every key. Hover over any button to see what it does.</li>
@@ -263,7 +311,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>March and dig in</b> with <kbd>G</kbd>, then click the map (or <kbd>Alt</kbd> + right click). A gold line shows where the trench will go. The army marches there and entrenches on arrival. If one of your trenches already holds that stretch, the new one is dug as a second line just behind it. If it meets the enemy on the way, it drops the order and fights.</li>
         <li>Entrench near a friendly trench and the army extends that trench from its open end. Dug-in armies spread thinner and longer, so together they can hold a line across the whole map.</li>
         <li>A trench curves forward to meet the enemy in front of it, and you can reshape it freely. Select it and drag any gold handle in any direction. Dragging an end handle swings, stretches, shortens or shifts the whole trench. Or press <kbd>R</kbd> and draw the line you want; a stroke that runs past an end of the trench extends it. The gold line shows the trench as it will be dug. The only thing that stops you is the enemy: no part of a trench can come closer than a short stone's throw to an enemy line, well inside firing range, and the line turns red when it would. Press <kbd>C</kbd> to curve it to the enemy again, or <kbd>L</kbd> and click another of your trenches to join the two end to end. Reshaping costs some cover while the men dig.</li>
-        <li><b>Over the top</b> with <kbd>T</kbd>. Half the army leaves the line and charges the nearest enemy. The other half stays put, so your trench stays held. The chargers take heavy losses crossing open ground, and only so many of them can get at a trench at once, so numbers alone will not carry it. Every charge that reaches a trench knocks a quarter off it, win or lose, down to 40%. A wrecked trench is cheaper to cross to and gives its defenders less of an edge hand to hand, but it still shelters them from ordinary fire. Repairs start 45 seconds after the last charge and take up to three minutes. The bar under the chargers is their morale. At 30% casualties it hits zero and they fall back and rejoin. Defenders who lose about a fifth of their men while chargers are in their trench are driven out of it: they fall back shaken, and your whole army moves up and holds the trench. A lone charge on a whole trench at even numbers will fail. What gives a charge a chance is a trench already wrecked, clearly better numbers, two armies going in together, and above all a barrage: shell bursts pin a trench down (its label says so) and its men fire far less for a few seconds, so shell it with every gun you have and go over the top while the shells are still falling. An army needs a minute to reorganise between charges. Press <kbd>T</kbd> again to call a charge off.</li>
+        <li><b>Over the top</b> with <kbd>T</kbd>. Half the army leaves the line and charges the nearest enemy. The other half stays put, so your trench stays held. The chargers take heavy losses crossing open ground, and only so many of them can get at a trench at once, so numbers alone will not carry it. Every charge that reaches a trench knocks a quarter off it, win or lose, down to 40%. A wrecked trench is cheaper to cross to and gives its defenders less of an edge hand to hand, but it still shelters them from ordinary fire. Repairs start 45 seconds after the last charge and take up to three minutes. The bar under the chargers is their morale. At 30% casualties it hits zero and they fall back and rejoin. Defenders who lose about a fifth of their men while chargers are in their trench are driven out of it: they run for the end of their nearest road (or their fall-back line), taking no orders for 30 seconds, and your whole army moves up and holds the trench. A lone charge on a whole trench at even numbers will fail. What gives a charge a chance is a trench already wrecked, clearly better numbers, two armies going in together, and above all a barrage: shell bursts pin a trench down (its label says so) and its men fire far less for a few seconds, so shell it with every gun you have and go over the top while the shells are still falling. An army needs a minute to reorganise between charges. Press <kbd>T</kbd> again to call a charge off.</li>
         <li>Every battle starts paused so you can look over the field. <kbd>Space</kbd> pauses, <kbd>-</kbd> and <kbd>+</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
       </ul>
       <h3>Artillery</h3>
@@ -273,14 +321,15 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Deploying.</b> Press <kbd>E</kbd> to unlimber where it stands (15 seconds), or <kbd>G</kbd> then click to march there and deploy on arrival. Once deployed it fires on its own at whatever is worth most in range: troops in the open first, then enemy guns, then trenches. Press <kbd>E</kbd> again to limber up; that takes 25 seconds before it can move.</li>
         <li><b>Aiming.</b> Right click an enemy army or battery, or press <kbd>X</kbd> and click any spot, to make the selected deployed guns shell it. Free fire hands the choice back to them. The gold rings show the range: 220 to 1,200.</li>
         <li><b>Ranging in.</b> The longer a battery stays deployed in one place, the more accurate it gets: after a minute and a half its shells land about half as far off. Limber up and it starts again from scratch. A ring on the map round the spot your battery is shelling shows where its shells are landing: it starts wide and orange and draws in, turning yellow and then green when fully ranged in, and the battery's label shows how far it has got.</li>
-        <li><b>Shells.</b> A battery holds 30 shells, and the supply roads bring up a little more than it fires. If an enemy army cuts its roads, fewer or no shells get through, and once it runs out it stops firing.</li>
+        <li><b>Shells.</b> A battery holds 30 shells. They come up from your base by wagon: a shell convoy sets out every 30 seconds for each battery that has room, carrying 6 shells, along an open road and then across country to the battery, wherever it stands. With roads cut a convoy carries fewer shells, and with every road cut none set out; holding the railway doubles them. A convoy that runs into enemy troops is destroyed, so a battery out on a flank can be starved. Once a battery runs out it stops firing.</li>
+        <li><b>Dirt tracks.</b> Where convoys keep passing the same way (about 8 times) they wear a dirt track into the ground, drawn as wheel ruts. Anything moving along a worn track, armies, guns or wagons, goes a little faster (up to a fifth), and marches are planned to use them. You see the enemy's tracks once your units have seen that ground.</li>
         <li><b>Damage.</b> A damaged battery has lost guns and crews: the camp shows fewer guns, it fires slower (down to 40% of its rate) and its shells scatter wider.</li>
         <li><b>Effect.</b> Shells are inaccurate: they land further off the further they fly. A burst is devastating to men in the open or in column. Men in a trench take light losses, more in a wrecked trench, and every burst on a trench knocks a little off it and holds up repairs, so a long bombardment softens a trench for a charge. Every burst among an army's men also pins it down for a few seconds: it fires up to 80% less while the shells keep coming. Guns left to choose for themselves, and guns you point at an army, can only shell what your side can see.</li>
         <li><b>Health.</b> A battery has 100 health. Enemy shells wear it down, and any enemy troops within rifle range shoot the crews down fast, so keep guns behind your lines. Guns never push through the enemy's line; a battery stops short of it.</li>
       </ul>
       <h3>Store</h3>
       <ul>
-        <li>Every 10 enemy troops your side kills earns a point. Your points are the gold number at the top left. Press <kbd>B</kbd> or Store to spend them: an artillery battery 200, a scout plane 120, a fighter 180, a replacement army of 3,000 troops 600. You can have up to 6 armies, 8 batteries and 4 aircraft. The computer shops too.</li>
+        <li>Every 10 enemy troops your side kills earns a point. Your points are the gold number at the top left. Press <kbd>B</kbd> or Store to spend them: an artillery battery 200, a scout plane 120, a fighter 180, a replacement army of 3,000 troops 600. You can have up to 8 armies (you start with 4), 8 batteries and 4 aircraft. The computer shops too.</li>
         <li>New armies, at the start and when bought, come on in column along the roads, and marching armies keep to the roads where they can.</li>
       </ul>
       <h3>Fog of war</h3>
@@ -291,12 +340,47 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <ul>
         <li>Aircraft are based off the map behind your edge. Each one has a tile at the top right of the map showing whether it is flying, being repaired or ready. Click a ready tile and it flies on to the map and circles over your front; with it selected, right click to send it somewhere else. Scouts see a very wide circle and take pot shots at enemy aircraft near them. Fighters see half as far but hunt down enemy aircraft they spot and are deadly to them. Aircraft do not attack troops.</li>
         <li>Smoke shows damage: the more smoke, the worse hit. Badly hit aircraft head home on their own; press <kbd>Q</kbd> to call one home yourself. Landed, it is repaired in up to 20 seconds and can be sent out again for free. Shot down, it is gone and must be bought again.</li>
+        <li><b>Spotting for the guns:</b> while one of your scouts is circling over the place a battery is shelling, its shells land 130% more accurately (2.3 times closer to the mark). The battery's label says so.</li>
+      </ul>
+      <h3>Planned offensives</h3>
+      <ul>
+        <li><b>Plan offensive</b> (<kbd>O</kbd>, or the button at the top) and click a stretch of enemy trench you can see; drag along it to choose how much (up to 900). The game proposes a force: every dug-in army within charge range (700) that is at least half rested goes as an <b>assault</b> army (up to 3), every battery joins the <b>barrage</b>, and a scout in the air goes to <b>spot</b>. Click units on the map or in the panel to add or take them out. <kbd>Shift</kbd> + click an army to make it the <b>follow-up</b>, then <kbd>Shift</kbd> + click a spot, town or depot to send it there; otherwise it goes after the beaten defenders.</li>
+        <li><b>Barrage</b> (<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>): Hurricane 30 s, Standard 75 s, Long 150 s. The panel forecasts wire and trench left at zero hour, how pinned the defenders will be, shells fired and the odds, from what your side has seen. The odds count the trench's cover (a whole trench whose men are not pinned is very hard to take) and only the shells guns can fire once they are up, so an attack with no guns on a fresh trench reads poor. Long cuts wire; Hurricane surprises.</li>
+        <li><b>Confirm</b> (<kbd>Enter</kbd>). Guns out of reach move up and deploy, holding their fire and stocking shells; the countdown waits for them, and zero hour is never sooner than 45 s after you confirm. Then the barrage opens, and at zero hour every assault army sends half its men over the top in the same second while the guns lift: a third stay on the trench until the chargers are close, the rest shell behind it and any enemy battery in sight. An army that takes a trench turns it round to face the enemy behind it, with a short re-dig; any army in a trench shot from behind with no enemy in front does the same after a few seconds. If the trench is taken, the follow-up army goes through for 75 s of exploitation. If the barrage alone breaks the defenders or drives them out before zero hour, that is a win too, and the exploitation starts at once.</li>
+        <li><b>Rewards for preparing:</b> plan guns fire twice as fast during the barrage (drumfire); defenders not shelled for a minute are pinned half as hard again in the first 20 s (surprise); and assault armies that waited out the whole countdown hold on to 38% losses before breaking off, not 30% (rehearsed). <b>Go now</b> (<kbd>Enter</kbd> on a running plan) loses the rehearsal.</li>
+        <li>The bar at the top shows the phase. <kbd>P</kbd> holds the countdown (the guns keep up a slow fire). <b>Call off</b> before zero hour costs only the shells; after it, the chargers fall back. Giving a unit in the plan another order takes it out of the plan. One offensive at a time, or two at once (on different trenches, with different units) while you have 6 or more armies. 2 minutes between one ending and the next, 1 minute after a success. Planning works while paused.</li>
+        <li><b>Warning:</b> when two enemy batteries land five shells on one of your armies within 10 s, or three keep landing shells on it for 10 s, you are told an attack may be coming. That is the time to buy bunkers, set a fall-back line, bring up a reserve or shell their guns. The computer plans its attacks the same way, under the same fog, countdown and limits, and gets the same warning about yours.</li>
       </ul>
       <h3>Supply</h3>
       <ul>
         <li>Every army starts with 3,000 troops and can hold at most 4,200. Casualties wear it down. Every 30 seconds your supply base, off the map to the west, sends each army up to 200 reinforcements along the roads. Each battle has one, two or three roads, and they come onto the map at different places every time.</li>
         <li>A road is cut for an army when an enemy army sits on it between that army and your edge of the map. Each cut road reduces that army's convoy by its share: one of three roads cut means a third fewer reinforcements, and with a single road everything hangs on it. The same applies to the enemy, whose base is off the map to the east.</li>
         <li>An army with roads cut also wastes away: the more of its roads are cut, the faster it loses men. Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
+      </ul>
+      <h3>Old trenches, wire and bunkers</h3>
+      <ul>
+        <li><b>A trench is as strong as it is well manned.</b> Every army has a proper trench length for its numbers. Stretch the trench much beyond that, by drawing, dragging or connecting it, and it gets weaker in step: at twice the length its men take about twice the losses from rifle fire and bring half the fire against men storming it. Losses thin a trench too. The preview while you shape, and your own trench when selected, are <b>green</b> at 85% strength or better, <b>yellow</b> down to 60%, and <b>red</b> below that.</li>
+        <li><b>Trenches stay.</b> A trench an army leaves, or is driven out of, stays on the map as a dark dashed line. Tell any army, yours or the enemy's, to dig in on it (<kbd>E</kbd> standing on it, or <kbd>G</kbd> and click it) and it moves in with three quarters of the digging done. It keeps its wear and its bunkers. It can be reshaped like any trench. Dig a second line behind your front and leave it, and you have somewhere to fall back to.</li>
+        <li><b>Wire</b> (<kbd>W</kbd>, 100 points) goes along the front of the selected army's trench. Men charging it are slowed to less than half speed over the last stretch, under fire the whole way. Every shell burst and every charge cuts some of it, and it only guards the side it was strung on.</li>
+        <li><b>Bunkers</b> (<kbd>K</kbd>, 200 points) shelter the men from shells: well under half the losses, and half the pinning. They stay with the trench, whoever holds it.</li>
+      </ul>
+      <h3>Retreat and breakthrough</h3>
+      <ul>
+        <li>An army driven out of its trench is not destroyed. It runs in column for the end of the nearest road on its own edge, hard to hit while it runs, and takes no orders for 30 seconds or until it gets close. For over a minute from the moment it ran it is <b>disordered</b>: it fires at well under half strength and, caught in the open, takes half as much again. That is the moment to send a fresh army through the gap.</li>
+        <li><b>Retreat</b> (<kbd>V</kbd>) orders the same thing yourself.</li>
+        <li><b>Fall-back line</b> (<kbd>Z</kbd>, then click an old trench or any spot): an army with one runs there instead and digs in, quickly if it is an old trench. Click the army itself to clear it.</li>
+      </ul>
+      <h3>Tiredness</h3>
+      <ul>
+        <li>Every army has stamina: the thin second bar on its card, green when fresh, amber when tired, red when exhausted. The map label says tired or exhausted too.</li>
+        <li><b>What tires an army:</b> charging (the half left in the trench tires with the half that goes), having chargers at its trench, and fighting in the open outside a trench. A minute or so of charging, or two and a half minutes of fighting in the open, takes a fresh army to exhausted.</li>
+        <li><b>What rests it:</b> sitting in a trench that is not being charged, even while trading pot shots with the trench opposite. About two and a half minutes brings an exhausted army back to fresh. A trench pinned down by shellfire gets no rest until the shelling stops. Out of the fighting altogether an army rests more slowly.</li>
+        <li><b>What it costs:</b> a tired army shoots worse, up to 40% worse when exhausted, in a charge as much as in a trench. So wear a trench down with one charge after another and its defenders tire, but so do your chargers: rest them, or send a fresh army in.</li>
+      </ul>
+      <h3>Railway and towns</h3>
+      <ul>
+        <li><b>The railway</b> runs from the north edge of the map to the south edge, with three <b>rail depots</b> along it (a goods shed beside the track). The side that holds more depots than the other runs the railway: its reinforcements and its batteries' shells are doubled, a supply train runs in to each of its depots before every convoy, and the line is drawn in its colour. Level on depots, nobody runs it. A depot is taken like a town: have an army close to it when the enemy has none, and it stays yours until they take it. A depot in a town goes with the town.</li>
+        <li><b>Towns</b> stand where the railway crosses a road, and one in each half of the map. A town is yours when you have an army close to it and the enemy has none (select an army and a faint ring round each town shows how close), and it stays yours until they take it. Each town pays 12 points with every convoy and lets you see a little way round it.</li>
       </ul>
       <h3>How armies fight</h3>
       <ul>
@@ -307,6 +391,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li>An army caught still in column, or hit on the end of its line, suffers badly.</li>
         <li>A trench line is very hard to beat from the front. Expect stalemates. Losses from raids and failed charges come back with the reinforcements. Flanks, cut roads and several charges in a row on the same trench are the ways in for now.</li>
         <li><b>Hills.</b> The brown contour lines are hills, as on a staff map: the closer and darker the rings, the higher the ground. An army standing higher than its enemy shoots further (up to 30% more range) and loses fewer men (up to 40% fewer). Dug in on the height, both bonuses grow by a further 60%. Two armies at the same height get nothing from it. A ▲ on a label marks an army on high ground. Roads wind round the foot of the hills.</li>
+        <li><b>Woods.</b> The dark green patches of trees are woods. Marching through them is slow (about 40% speed in the thick of one), but men among the trees take about half the losses from rifle fire and shells, and an army dug in there is very hard to shift (its trench losses roughly halved again). Shellfire slowly strips a wood to stumps, and the cover goes with the trees. Roads, the railway and towns are always clear. A ♣ on a label marks an army in the woods; the computer likes to dig in among trees too. Thick woods also hide what is in them: an army or battery sees into them only from about 250 away, an aircraft overhead from about 400 (woods you can't see into stay lightly shaded). Troops or guns that open fire from the woods give themselves away at normal sight range.</li>
         <li><b>Marching.</b> An army marches by the quickest route, not the straightest. A column on a road moves 60% faster. Climbing a hill is slow, the steeper the slower. Open ground and downhill are normal speed. The dashed gold line shows the route it will take.</li>
         <li><b>Fire from behind is devastating.</b> An army hit from the rear takes three times the losses, its trench gives no cover at all, and it shoots back at a quarter strength. A trench cannot turn round, so never let the enemy get behind one. Fire from the flank is still costly, but less so.</li>
         <li>The computer goes for the high ground. At the start its armies march to free hills and dig in on top, taking first the ones you could reach yourself. It does not give a hill up lightly.</li>
@@ -336,6 +421,10 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="marchDig" type="button" data-tip="Then click the map: the army marches there and digs in. A gold line shows where the trench will go." aria-pressed="false">March &amp; dig (G)</button>
       <button id="halt" type="button" data-tip="Stop marching and stand where you are.">Halt (H)</button>
       <button id="charge" type="button" data-tip="Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench." hidden>Over the top (T)</button>
+      <button id="retreat" type="button" data-tip="General retreat. The army leaves its trench and runs for its fall-back line if it has one, or for the end of the nearest road on your edge. It takes no orders for 30 seconds, or until it gets there, and is disordered for a while after.">Retreat (V)</button>
+      <button id="fallback" type="button" data-tip="Then click an old trench, or any spot. If this army is driven out or told to retreat it runs there and digs in, instead of running for the road end." aria-pressed="false">Fall-back line (Z)</button>
+      <button id="wire" type="button" data-tip="100 points. Barbed wire along the front of this trench: men charging it are slowed to less than half speed through the last stretch, under your fire. Shells and charges cut it up; reshaping the trench leaves it behind." hidden>Wire (W) 100</button>
+      <button id="bunker" type="button" data-tip="200 points. Bunkers in this trench: shells kill well under half as many men and pin them half as much. They stay with the trench." hidden>Bunkers (K) 200</button>
       <button id="bend" type="button" data-tip="Curve the trench forward again to face the enemy in front of it." hidden>Curve (C)</button>
       <button id="drawShape" type="button" data-tip="Then drag on the map to draw a new shape for this trench." aria-pressed="false" hidden>Draw (R)</button>
       <button id="connect" type="button" data-tip="Then click another of your dug-in armies to join the two trenches end to end." aria-pressed="false" hidden>Connect (L)</button>

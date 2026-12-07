@@ -1,0 +1,109 @@
+  // FILE ai/intel-offensive.js : what the computer knows under fog, scouting forward, planned offensives and defending a trench.
+  // The computer plays under the same fog as the player. It knows of an enemy army only while one of its
+  // own units, roads or aircraft can see it. One that slips out of sight is remembered where it was last
+  // seen, until that spot is seen empty or the memory is four minutes old.
+  function knownFoes(ai) {
+    const sim = ai.sim, memory = ai.mem = ai.mem || new Map(), sight = sim.sight && sim.sight[ai.side], known = [];
+    for (const foe of sim.armies) if (foe.side !== ai.side && foe.alive && foe.body.length && Sim.sees(sim, ai.side, foe)) { memory.set(foe.id, { live: foe, t: sim.time }); known.push(foe); }
+    for (const [id, record] of memory) {
+      if (record.t === sim.time) continue;
+      if (record.live) {
+        // Just lost sight of it: keep a picture of it as it was.
+        const foe = record.live;
+        record.ghost = Object.assign({}, foe, { ghost: true, body: foe.body.map(point => ({ x: point.x, y: point.y })), dots: foe.dots.map(dot => ({ x: dot.x, y: dot.y })), firing: false, charge: null, near: null, suppression: 0, ai: {} });
+        record.live = null;
+      }
+      const ghost = record.ghost;
+      if (sim.time - record.t > 240 || (sight && Sim.seen(sight, ghost.x, ghost.y))) { memory.delete(id); continue; }
+      known.push(ghost);
+    }
+    return known;
+  }
+  // No enemy seen or remembered: feel forward along the roads until something turns up.
+  function explore(ai, mine) {
+    const sim = ai.sim, forward = ai.side === 1 ? -1 : 1;
+    // A scout looks ahead of the armies for them.
+    for (const plane of sim.planes) if (plane.alive && plane.side === ai.side && plane.kind === 'scout' && plane.state !== 'returning' && !(plane.state === 'landed' && plane.next)) {
+      let x = 0, y = 0, count = 0; for (const army of mine) { x += army.x; y += army.y; count++; }
+      const targetX = Math.max(300, Math.min(C.W - 300, x / count + forward * 900));
+      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, targetX, y / count) > 400) Sim.planeTo(sim, plane, targetX, y / count);
+    }
+    for (const army of mine) {
+      if (army.parent || army.charge || army.leaving > 0 || army.order || army.digging) continue;
+      // An army dug in at a town stays to hold it. Any other comes out and moves on.
+      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < C.TOWN_HOLD)) Sim.entrench(sim, army); continue; }
+      const town = pickTown(ai, army, mine, []);
+      if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; Sim.orderMove(sim, army, town.x - forward * 60, town.y, true); continue; }
+      const x = Math.max(260, Math.min(C.W - 260, army.x + forward * 500));
+      if (Math.abs(x - army.x) < 60) continue;                                 // at the far edge: nothing more to do
+      let nearestRoad = sim.roads[0];
+      for (const candidate of sim.roads) if (Math.abs(Sim.roadY(candidate, x) - army.y) < Math.abs(Sim.roadY(nearestRoad, x) - army.y)) nearestRoad = candidate;
+      // Keep the armies spread out as they started, drifting toward the nearest road only a little.
+      Sim.orderMove(sim, army, x, army.y + (Sim.roadY(nearestRoad, x) - army.y) * 0.15);
+    }
+  }
+
+  // Lay a planned offensive against the weakest enemy trench it can see, or watch over the one under way.
+  function offensive(ai, holding, foes, stalemate) {
+    const sim = ai.sim, side = ai.side, livePlans = Sim.plansOf(sim, side);
+    // Before zero hour it calls an attack off if the target has been reinforced or its guns are being knocked out.
+    if (livePlans.length && sim.time - (ai.planCheck || 0) > 3) {
+      ai.planCheck = sim.time;
+      for (const plan of livePlans) {
+        if (plan.phase !== 'moving' && plan.phase !== 'barrage') continue;
+        const target = foes.find(foe => foe.id === plan.target && !foe.ghost);
+        if (target && plan.startDefenders && target.dots.length > plan.startDefenders * 1.4 + 20) Sim.planCancel(sim, side, 'the enemy reinforced the trench', plan.id);
+        else if (plan.guns.filter(gunId => { const gun = sim.guns.find(candidate => candidate.id === gunId); return gun && gun.hp < 50 && sim.time - (gun.shelled || -99) < 6; }).length >= 2) Sim.planCancel(sim, side, 'our guns are being shelled', plan.id);
+      }
+    }
+    if (!stalemate || ai.dugFor < 40 || Sim.planBlock(sim, side) || sim.time < (ai.planLook || 0)) return;
+    ai.planLook = sim.time + 5;
+    const fitToAttack = army => army.entrenched && !army.ai.raid && !Sim.detOf(sim, army) && army.dots.length >= 150;
+    let best = null;
+    for (const foe of foes) {
+      if (foe.ghost || !foe.entrenched || livePlans.some(q => q.target === foe.id)) continue;
+      const assault = holding.filter(army => fitToAttack(army) && !Sim.planWhy(sim, side, foe, army, 'assault'))
+        .sort((p, q) => Sim.bodyDist(p, foe).d - Sim.bodyDist(q, foe).d).slice(0, 2);
+      if (!assault.length) continue;
+      let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
+      const stretch = Sim.makeStretch(foe, x, y);
+      const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < C.GUN_RANGE + 600).map(gun => gun.id);
+      const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
+      // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
+      const barrage = (foe.wire || 0) > 0.3 ? 'long' : foe.trench < 0.7 && (foe.wire || 0) < 0.1 ? 'hurricane' : 'standard';
+      const spec = { target: foe.id, stretch, assault: assault.map(army => army.id), guns, scout: scout ? scout.id : null, barrage, ai: true };
+      const forecast = Sim.planForecast(sim, side, spec);
+      if (!forecast || forecast.word === 'poor') continue;
+      // The weakest stretch: thinly held, worn, no bunkers.
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe));
+      if (!best || score > best.score) best = { score: score, spec, foe };
+    }
+    if (!best) return;
+    // A follow-up army, if one is out of the fighting: it makes for the nearest depot or town the computer does not hold, if one is near.
+    const foe = best.foe, assault = best.spec.assault;
+    const reserve = holding.filter(army => !assault.includes(army.id) && !army.ai.raid && (!army.intel.near || army.intel.nearDist > 700) && !Sim.planWhy(sim, side, foe, army, 'follow'))[0];
+    if (reserve) {
+      best.spec.follow = reserve.id;
+      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: target.owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: depot.owner })));
+      const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
+      if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
+    }
+    const result = Sim.planOffensive(sim, side, best.spec);
+    if (result.ok) result.plan.startDefenders = foe.dots.length;
+  }
+  // One of its trenches is under concentrated fire: bunkers if it can pay, and two batteries turned on the enemy guns it can see.
+  function defend(ai, mine) {
+    const sim = ai.sim, side = ai.side;
+    for (const army of mine) {
+      if (!army.concWarn || sim.time - army.concWarn > 5 || army.ai.concDone === army.concWarn) continue;
+      army.ai.concDone = army.concWarn;
+      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) Sim.fortify(sim, army, 'bunker');
+      const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
+      let assigned = 0;
+      for (const gun of sim.guns) if (gun.alive && gun.side === side && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {
+        const enemyGun = theirs.filter(enemyGun => Sim.gunReach(gun, enemyGun.x, enemyGun.y)).sort((first, second) => Sim.dist(gun.x, gun.y, first.x, first.y) - Sim.dist(gun.x, gun.y, second.x, second.y))[0];
+        if (enemyGun) { gun.ai.counterBatteryUntil = sim.time + 60; gun.ai.counterBatteryGun = enemyGun.id; gun.ai.aimed = -99; assigned++; }
+      }
+    }
+  }
+

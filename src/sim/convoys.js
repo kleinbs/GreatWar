@@ -1,0 +1,130 @@
+  // FILE sim/convoys.js : shell convoys that keep the guns supplied, and per-tick gun updates.
+  /* ---------- shell convoys ---------- */
+  // A battery's shells come up from its side's base by wagon: one convoy every CONVOY_EVERY s while it has room,
+  // along an open road and then across country to wherever the battery stands. A convoy that runs into the
+  // enemy is lost. Where convoys keep passing they wear a dirt track into the ground.
+  function sendConvoy(sim, gun) {
+    if (sim.time < (gun.convoyAt || 0)) return;
+    const coming = sim.convoys.filter(convoy => convoy.gun === gun.id).reduce((total, convoy) => total + convoy.load, 0);
+    if (gun.ammo + coming >= C.GUN_AMMO - 1) return;
+    gun.convoyAt = sim.time + C.CONVOY_EVERY;
+    const openRoads = sim.roads.filter(road => !roadBlocked(sim, road, gun));
+    if (!openRoads.length) return;                                  // every road cut: nothing gets through
+    const load = Math.max(1, Math.round(C.CONVOY_LOAD * openRoads.length / sim.roads.length * railBonus(sim, gun.side)));
+    const x0 = gun.side === 0 ? 8 : C.W - 8;
+    // The open road whose head is nearest the battery.
+    const road = openRoads.slice().sort((roadA, roadB) => Math.abs(roadY(roadA, gun.x) - gun.y) - Math.abs(roadY(roadB, gun.x) - gun.y))[0];
+    const y0 = roadY(road, x0);
+    sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: x0, y: y0, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path: route(sim, x0, y0, gun.x, gun.y), cell: -1, t0: sim.time });
+  }
+  function updateConvoys(sim, dt) {
+    const track = sim.track;
+    for (let i = sim.convoys.length - 1; i >= 0; i--) {
+      const convoy = sim.convoys[i], gun = gunById(sim, convoy.gun);
+      if (!gun) { sim.convoys.splice(i, 1); continue; }           // its battery is gone: the wagons turn back
+      // The battery has moved: find the way to where it is now.
+      if (dist(gun.x, gun.y, convoy.to.x, convoy.to.y) > 120 && (!convoy.rerouteAt || sim.time - convoy.rerouteAt > 3)) { convoy.rerouteAt = sim.time; convoy.to = { x: gun.x, y: gun.y }; convoy.path = route(sim, convoy.x, convoy.y, gun.x, gun.y); }
+      if (enemyClear(sim, convoy.side, convoy.x, convoy.y, true) < C.INTERCEPT) {
+        sim.convoys.splice(i, 1);
+        sim.corpses.push({ x: convoy.x, y: convoy.y, side: convoy.side, t: sim.time });
+        sim.events.push({ t: sim.time, side: convoy.side, x: convoy.x, y: convoy.y, text: 'a shell convoy for ' + convoy.gunName + ' ran into the enemy and was destroyed' });
+        continue;
+      }
+      let waypoint = convoy.path && convoy.path.length ? convoy.path[0] : gun, dx = waypoint.x - convoy.x, dy = waypoint.y - convoy.y, length = Math.hypot(dx, dy);
+      if (length < 8 && convoy.path && convoy.path.length) { convoy.path.shift(); waypoint = convoy.path.length ? convoy.path[0] : gun; dx = waypoint.x - convoy.x; dy = waypoint.y - convoy.y; length = Math.hypot(dx, dy); }
+      if (dist(convoy.x, convoy.y, gun.x, gun.y) < 22) { gun.ammo = Math.min(C.GUN_AMMO, gun.ammo + convoy.load); gun.lastConvoy = sim.time; sim.convoys.splice(i, 1); continue; }
+      if (length < 1) { convoy.path = []; continue; }
+      const dirX = dx / length, dirY = dy / length, step = C.CONVOY_SPEED * paceAt(sim, convoy.x, convoy.y, dirX, dirY, true) * dt;
+      convoy.x += dirX * Math.min(step, length); convoy.y += dirY * Math.min(step, length); convoy.heading = Math.atan2(dirY, dirX);
+      // Wear the ground: every square entered off the roads gets a little more worn.
+      const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), cell = row * track.nx + col;
+      if (cell !== convoy.cell && col >= 0 && row >= 0 && col < track.nx && row < track.ny) {
+        const prevCell = convoy.offCell; convoy.cell = cell; convoy.offCell = -1;
+        if (!onRoad(sim, convoy.x, convoy.y)) {
+          if (track.w[cell] === 0) track.cells.push(cell);
+          track.w[cell] += 1; track.dx[cell] += dirX; track.dy[cell] += dirY; track.px[cell] += convoy.x; track.py[cell] += convoy.y;   // where the wagons really went through it
+          if (prevCell != null && prevCell >= 0 && prevCell !== cell) track.next[prevCell] = cell;                     // the track runs on from the square before
+          convoy.offCell = cell;
+        }
+      }
+    }
+  }
+  function updateGuns(sim, dt) {
+    for (let i = sim.shells.length - 1; i >= 0; i--) if (sim.shells[i].t1 <= sim.time) { const shell = sim.shells[i]; sim.shells.splice(i, 1); burst(sim, shell); }
+    for (const army of sim.armies) army.gunShots = [];
+    for (const gun of sim.guns) if (gun.alive) {
+      // Enemy troops within rifle range shoot the gun crews down.
+      gun.underFire = 0; let overrun = null;
+      for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !(army.charge && army.charge.phase === 'retreat')) {
+        let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
+        if (r > C.FIRE) continue;
+        const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++;
+        army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
+        if (r < C.GUN_OVERRUN) overrun = army;
+      }
+      // Infantry in among the guns takes them: no battery survives being walked over.
+      if (overrun && gun.hp > 0) {
+        gun.alive = false; gun.hp = 0; gun.order = null;
+        sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been overrun by enemy infantry', big: true });
+        continue;
+      }
+      if (gun.hp <= 0) {
+        gun.alive = false; gun.hp = 0; gun.order = null;
+        sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been destroyed', big: true });
+        continue;
+      }
+      // Shells come up the supply roads like reinforcements: a road an enemy army sits on brings none.
+      if (!gun.supplyAt || sim.time - gun.supplyAt > 1) { gun.supplyAt = sim.time; gun.supply = sim.roads.filter(r => !roadBlocked(sim, r, gun)).length / sim.roads.length; }
+      sendConvoy(sim, gun);
+      if (gun.state === 'setup' || gun.state === 'packing') {
+        gun.t -= dt;
+        if (gun.t <= 0) {
+          gun.state = gun.state === 'setup' ? 'deployed' : 'limbered'; gun.t = 0; gun.reload = Math.max(gun.reload, 1.5);
+          if (gun.state === 'limbered' && gun.next) { const nextMove = gun.next; gun.next = null; gunMove(sim, gun, nextMove.x, nextMove.y, nextMove.deploy); }
+        }
+      } else if (gun.state === 'limbered' && gun.order) {
+        const order = gun.order;
+        let waypoint = order.path && order.path.length ? order.path[0] : order;
+        let dx = waypoint.x - gun.x, dy = waypoint.y - gun.y, length = Math.hypot(dx, dy);
+        if (length < 6 && order.path && order.path.length) { order.path.shift(); waypoint = order.path.length ? order.path[0] : order; dx = waypoint.x - gun.x; dy = waypoint.y - gun.y; length = Math.hypot(dx, dy); }
+        if (length < 6) { gun.order = null; if (order.deploy) gunDeploy(sim, gun); }
+        else {
+          const dirX = dx / length, dirY = dy / length, step = C.GUN_SPEED * paceAt(sim, gun.x, gun.y, dirX, dirY, true) * dt;
+          const newX = gun.x + dirX * Math.min(step, length), newY = gun.y + dirY * Math.min(step, length);
+          const clearNow = enemyClear(sim, gun.side, gun.x, gun.y), clearNext = enemyClear(sim, gun.side, newX, newY);
+          // A battery never pushes into or through the enemy's line: it stops short and waits for orders.
+          if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
+        }
+      } else if (gun.state === 'deployed') {
+        gun.reload -= dt;
+        // A battery in a planned offensive does what the plan says: hold its fire to stock shells, or shell the stretch.
+        const planAim = planGunAim(sim, gun);
+        if (planAim) {
+          const plan = planAim.plan;
+          gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
+          let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
+          if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
+          gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
+          if (spot && gun.reload <= 0 && gun.ammo >= 1) {
+            fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;
+            gun.reload = gunReload(gun) * (planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
+            sim.shells[sim.shells.length - 1].plan = plan.id;
+          }
+          continue;
+        }
+        gun.planFire = null;
+        let point = gun.aim ? aimAt(sim, gun, gun.aim) : null;
+        if (gun.aim && !point && gun.aim.x == null) {
+          const gone = gun.aim.gun != null ? !gunById(sim, gun.aim.gun) : !armyById(sim, gun.aim.army);
+          if (gone) gun.aim = null;                               // its target is destroyed: back to its own choice
+        }
+        if (!point && !gun.aim) { const picked = pickTarget(sim, gun); gun.target = picked; if (picked) point = aimAt(sim, gun, picked); }
+        else gun.target = gun.aim;
+        gun.laid += dt;
+        gun.firing = !!point && gun.ammo >= 1;
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun); }
+      }
+    }
+  }

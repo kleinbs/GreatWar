@@ -1,0 +1,153 @@
+  // FILE ui/commands.js : turning player clicks into sim orders, waypoints, and the mode banner.
+  /* ---------- commands from the player ---------- */
+  function moveGuns(wx, wy, deploy) {
+    const guns = selectedGuns(); if (!guns.length) return;
+    let centreX = 0, centreY = 0; guns.forEach(gun => { centreX += gun.x; centreY += gun.y; }); centreX /= guns.length; centreY /= guns.length;
+    const packing = guns.filter(gun => gun.state !== 'limbered').length;
+    for (const gun of guns) Sim.gunMove(sim, gun, wx + (gun.x - centreX) * 0.6, wy + (gun.y - centreY) * 0.6, deploy);
+    if (packing) toast((packing === 1 && guns.length === 1 ? guns[0].name + ' limbers up' : packing + ' batteries limber up') + ' first. That takes ' + C.GUN_TEARDOWN + ' seconds.');
+  }
+  // foe: the enemy unit that was right clicked, if any; the march becomes an attack on it.
+  function cmdMove(wx, wy, digIn, skipGuns, foe) {
+    leavePlan([...selectedArmies(), ...(skipGuns ? [] : selectedGuns()), ...selectedPlanes()]);
+    if (!skipGuns) moveGuns(wx, wy, digIn);
+    selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, wx + i * 60, wy + i * 40));
+    const armies = selectedArmies();
+    if (!armies.length) { if ((!skipGuns && selectedGuns().length) || selectedPlanes().length) addMarker(digIn ? 'dig' : 'move', wx, wy); refreshPanel(); return; }
+    let centreX = 0, centreY = 0; armies.forEach(army => { centreX += army.x; centreY += army.y; }); centreX /= armies.length; centreY /= armies.length;
+    let blocked = 0;
+    for (const army of armies) {
+      queue.delete(army.id);
+      // Attacking: every army heads for the enemy itself, not a spot offset like a march in formation.
+      const targetX = foe ? wx + (army.x - centreX) * 0.3 : wx + (army.x - centreX), targetY = foe ? wy + (army.y - centreY) * 0.3 : wy + (army.y - centreY);
+      const moved = Sim.orderMove(sim, army, targetX, targetY, digIn);
+      if (!moved) blocked++;
+      else if (foe && army.order) { attackOrders.add(army.order); if (foe.gun) army.order.gun = foe.id; }   // a battery is followed if it moves off
+    }
+    if (blocked === armies.length && !armies.some(army => army.charge)) addMarker('no', wx, wy);
+    else addMarker(foe ? 'attack' : digIn ? 'dig' : 'move', wx, wy, foe);
+    if (blocked && !armies.some(army => army.charge)) toast(blocked === 1 && armies.length === 1 ? armies[0].name + ' is entrenched and cannot move. Leave the trenches first.' : blocked + ' entrenched ' + (blocked === 1 ? 'army' : 'armies') + ' stayed put. Leave the trenches first.');
+    refreshPanel();
+  }
+  // Shift + right click: add a stop after the current march (or start one).
+  function cmdWaypoint(wx, wy, digIn) {
+    leavePlan(selectedArmies());
+    const armies = selectedArmies().filter(army => !army.entrenched && !army.charge && army.leaving <= 0);
+    if (!armies.length) { cmdMove(wx, wy, digIn); return; }
+    let centreX = 0, centreY = 0; armies.forEach(army => { centreX += army.x; centreY += army.y; }); centreX /= armies.length; centreY /= armies.length;
+    for (const army of armies) {
+      const x = wx + (army.x - centreX), y = wy + (army.y - centreY);
+      const stops = queue.get(army.id) || [];
+      if (!army.order && !stops.length) Sim.orderMove(sim, army, x, y, digIn);
+      else {
+        if (stops.length && stops[stops.length - 1].dig) stops[stops.length - 1].dig = false;   // only the last stop can be a dig-in
+        stops.push({ x, y, dig: !!digIn }); queue.set(army.id, stops);
+        if (army.order) army.order.entrench = false;
+      }
+    }
+    addMarker('way', wx, wy); refreshPanel();
+  }
+  // Walk each army on to its next stop when it arrives; contact with the enemy drops the rest of the route.
+  function runQueues() {
+    for (const [id, stops] of queue) {
+      const army = sim.armies.find(other => other.id === id);
+      if (!army || !army.alive || army.charge || army.entrenched || army.digging || !stops.length) { queue.delete(id); continue; }
+      if (army.order) continue;
+      if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(0, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
+      const nextStop = stops.shift();
+      Sim.orderMove(sim, army, nextStop.x, nextStop.y, nextStop.dig);
+      if (!stops.length) queue.delete(id);
+    }
+  }
+  function cmdEntrench() {
+    const guns = selectedGuns();
+    leavePlan([...guns, ...selectedArmies()]);
+    selectedArmies().forEach(army => queue.delete(army.id));
+    if (guns.length) {
+      const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
+      guns.forEach(gun => allUp ? Sim.gunPack(sim, gun) : Sim.gunDeploy(sim, gun));
+    }
+    const armies = selectedArmies(); if (!armies.length) { refreshPanel(); return; }
+    const allIn = armies.every(army => army.entrenched);
+    for (const army of armies) {
+      if (allIn) Sim.entrench(sim, army);
+      else if (armies.length === 1 || (!army.entrenched && !army.digging)) Sim.entrench(sim, army);
+    }
+    refreshPanel();
+  }
+  function cmdBend() { selectedArmies().forEach(army => Sim.bendToEnemy(sim, army)); refreshPanel(); }
+  const ARM_HINT = {
+    dig: 'Click the map where the army should march and dig in · the gold line shows where the trench will go · click an old trench to move into it · Esc cancels',
+    fallback: 'Click an old trench, or any spot, for this army to fall back to and dig in when it is driven out or told to retreat · click the army itself to clear it · Esc cancels',
+    connect: 'Click the friendly trench to connect this one to · Esc cancels',
+    draw: 'Drag along the map to draw the shape of the trench · Esc cancels',
+    fire: 'Click an enemy army, an enemy battery or a spot on the map for the guns to shell · Esc cancels',
+    plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels'
+  };
+  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', connect: 'CONNECT', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
+  function refreshBanner() {
+    const el = $('banner'); let html = '', cls = '';
+    if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
+    else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
+    else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.hidden = !html; el.className = cls;
+  }
+  function arm(mode) {
+    if (mode && mode !== 'plan' && !selectedArmies().length && !selectedGuns().length) mode = null;
+    if (armed === 'plan' && mode !== 'plan') planClear();
+    if (mode === 'fire' && !selectedGuns().some(g => g.state === 'deployed' || g.state === 'setup')) mode = null;
+    if (mode === armed) mode = null;                      // pressing the same button again cancels
+    if (armed === 'plan' && !mode) planClear();
+    armed = mode;
+    $('planBtn').setAttribute('aria-pressed', armed === 'plan');
+    $('marchDig').setAttribute('aria-pressed', armed === 'dig');
+    $('gMarch').setAttribute('aria-pressed', armed === 'dig'); $('gFire').setAttribute('aria-pressed', armed === 'fire');
+    $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
+    $('drawShape').setAttribute('aria-pressed', armed === 'draw');
+    canvas.style.cursor = armed ? 'cell' : '';
+    $('hint').textContent = armed ? ARM_HINT[armed] : HINT;
+    refreshBanner();
+  }
+  function cmdRetreat() {
+    const armies = selectedArmies(); if (!armies.length) return;
+    leavePlan(armies);
+    let retreated = 0; armies.forEach(army => { if (Sim.retreat(sim, army)) retreated++; });
+    if (!retreated) toast('That army cannot retreat now: it is charging, or already running.');
+    refreshPanel();
+  }
+  function cmdFortify(what) {
+    const armies = selectedArmies(); if (!armies.length) return;
+    let fortified = 0, why = '';
+    armies.forEach(army => { const reason = Sim.cantFortify(sim, army, what); if (reason) why = why || reason; else if (Sim.fortify(sim, army, what)) fortified++; });
+    if (!fortified) toast(why + '.');
+    refreshPanel(); refreshBar();
+  }
+  function cmdCharge() {
+    const armies = selectedArmies(); if (!armies.length) return;
+    leavePlan(armies);
+    const charging = armies.filter(army => army.charge || Sim.detOf(sim, army));
+    if (charging.length) charging.forEach(army => Sim.fallBack(sim, army));
+    else {
+      let sent = 0; armies.forEach(army => { if (Sim.charge(sim, army)) sent++; });
+      if (!sent) toast(armies.some(army => Sim.chargeWait(sim, army) > 0) ? 'That army is still reorganising after its last charge. It needs a minute between charges.' : 'That army cannot charge now. It must be deployed or dug in, with an enemy in sight and no charge already under way.');
+    }
+    refreshPanel();
+  }
+  const NO_SHAPE = 'The trench cannot go there. It would come too close to the enemy, turn its back on its front, or leave the map.';
+  // Turn a freehand stroke into the trench's shape. The stretch of trench the stroke runs along is replaced
+  // by the stroke; a stroke that carries on past an end of the trench extends it that way.
+  function applyStroke(army, strokePoints) {
+    const faceX = Math.cos(army.facing), faceY = Math.sin(army.facing), front = army.depth / 2 + 7;
+    const sideways = point => -(point.x - army.x) * faceY + (point.y - army.y) * faceX;
+    let stroke = strokePoints.map(point => ({ x: point.x - faceX * front, y: point.y - faceY * front }));
+    if (sideways(stroke[stroke.length - 1]) < sideways(stroke[0])) stroke.reverse();
+    const thinned = [stroke[0]];
+    for (const point of stroke) { const lastKept = thinned[thinned.length - 1]; if (Math.hypot(point.x - lastKept.x, point.y - lastKept.y) >= 35) thinned.push(point); }
+    if (thinned.length < 2) { toast('Draw along the length of the trench to reshape it.'); return; }
+    const strokeStart = Math.min(...thinned.map(sideways)), strokeEnd = Math.max(...thinned.map(sideways));
+    const oldPoints = army.bend.map((bendValue, k) => { const handle = handlePos(army, k, army.bend); return { x: handle.x - faceX * front, y: handle.y - faceY * front }; });
+    const shape = oldPoints.filter(point => sideways(point) < strokeStart - 30).concat(thinned, oldPoints.filter(point => sideways(point) > strokeEnd + 30));
+    if (!Sim.shapeTo(sim, army, shape)) toast(NO_SHAPE);
+  }
+  function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { Sim.halt(sim, army); queue.delete(army.id); }); selectedGuns().forEach(gun => { gun.order = null; gun.next = null; }); refreshPanel(); }

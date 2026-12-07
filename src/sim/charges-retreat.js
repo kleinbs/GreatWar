@@ -1,0 +1,192 @@
+  // FILE sim/charges-retreat.js : going over the top, driving defenders out, routs, the retreat order and fall-back lines.
+  /* ---------- over the top ---------- */
+
+  // The assault party an army currently has out, if any.
+  const detOf = (sim, army) => { if (!army.assaultPartyId) return null; const party = sim.armies.find(other => other.id === army.assaultPartyId); return party && party.alive ? party : (army.assaultPartyId = null, null); };
+
+  // Over the top: half the army leaves the line and charges the nearest enemy as an assault party.
+  // The other half stays where it is, so a trench stays held. The party comes back to it afterwards.
+  function charge(sim, army, target) {
+    if (!army.alive || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;
+    // A planned offensive names the trench to storm; otherwise it is the nearest enemy.
+    let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
+    if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
+    if (!enemy || enemyDist > C.CHARGE_RANGE || army.dots.length < 24) return false;
+    if (chargeWait(sim, army) > 0) return false;
+    army.chargedAt = sim.time;
+    const going = [], staying = [];
+    army.dots.forEach((dot, i) => ((i % 2 === 0 && !dot.reinf && going.length < army.dots.length * C.CHARGE_SHARE) ? going : staying).push(dot));   // every other man, all along the line
+    army.dots = staying;
+    const party = blankArmy(sim, army.side, going.length, army.name + ' assault', army.x + Math.cos(army.facing) * bendAt(army, 0), army.y + Math.sin(army.facing) * bendAt(army, 0), army.facing);
+    Object.assign(party, {
+      mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id,
+      near: enemy, nearDist: enemyDist, nearPt: enemyPoint,
+      charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } }
+    });
+    computeBody(party);
+    sim.armies.push(party); army.assaultPartyId = party.id;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.entrenched || army.digging ? ' sends half its men over the top' : ' sends half its men forward in a charge') });
+    return true;
+  }
+  // Seconds until this army has reorganised enough to go over the top again.
+  const chargeWait = (sim, army) => Math.max(0, C.CHARGE_COOLDOWN - (sim.time - (army.chargedAt === undefined ? -999 : army.chargedAt)));
+  function fallBack(sim, army) {
+    const party = army.charge ? army : detOf(sim, army);
+    if (!party || party.charge.phase === 'retreat') return false;
+    party.charge.phase = 'retreat'; return true;
+  }
+  // The assault party is back: its men rejoin the army they came from.
+  function rejoin(sim, party, army) {
+    for (const dot of party.dots) army.dots.push(dot);
+    party.dots = []; party.alive = false; party.mergedInto = army.id; party.charge = null; army.assaultPartyId = null;
+  }
+  function updateCharge(sim, army, dt, speed) {
+    const attack = army.charge, home = attack.home;
+    const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
+    attack.morale = clamp(1 - (army.lost - attack.lost0) / ((attack.breakShare || C.CHARGE_BREAK) * attack.startDots), 0, 1);
+    if (attack.phase !== 'retreat' && attack.morale <= 0) {
+      attack.phase = 'retreat';
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has broken off its charge and is falling back' });
+    }
+    if (attack.phase === 'retreat') {
+      army.bend = null;
+      const homeX = parentArmy ? parentArmy.x : home.x, homeY = parentArmy ? parentArmy.y : home.y;
+      const dx = homeX - army.x, dy = homeY - army.y, distance = Math.hypot(dx, dy), step = speed * dt;
+      if (distance <= step + 25) {
+        if (parentArmy) rejoin(sim, army, parentArmy);
+        else { army.charge = null; army.parent = null; army.name = army.name.replace(' assault', ' remnant'); }   // nothing left to go back to
+      } else { army.x += dx / distance * step; army.y += dy / distance * step; }
+      return;
+    }
+    if (attack.phase === 'take') {
+      // The defenders are running. Once they are clear of the trench the whole army moves up into it.
+      const taken = attack.take, defender = sim.armies.find(other => other.id === taken.from);
+      if (defender && defender.alive && dist(defender.x, defender.y, taken.x, taken.y) < 170 && sim.time - taken.at < 15) return;
+      const who = parentArmy || army, name = who.name;
+      if (parentArmy) rejoin(sim, army, parentArmy); else { army.charge = null; army.parent = null; }
+      occupyTrench(sim, who, taken);
+      sim.events.push({ t: sim.time, side: who.side, text: name + ' has taken the trench it stormed and is moving up to hold it', big: true });
+      return;
+    }
+    // Whoever stands in the way gets charged: chargers never pass through an enemy formation.
+    let target = sim.armies.find(other => other.id === attack.target);
+    if (army.near && army.near.id !== attack.target && army.nearDist <= C.CHARGE_REACH + 5 && !(target && target.alive && bodyDist(army, target).d <= C.CHARGE_REACH + 25)) { attack.target = army.near.id; target = army.near; }
+    if (!target || !target.alive) {
+      if (target && attack.phase === 'melee' && target.entrenched && !target.takenBy) {
+        // The assault won the fight at the trench. The whole army moves up and takes it over.
+        target.takenBy = army.id;
+        const who = parentArmy || army, name = who.name;
+        if (parentArmy) rejoin(sim, army, parentArmy); else { army.charge = null; army.parent = null; }
+        occupyTrench(sim, who, target);
+        sim.events.push({ t: sim.time, side: who.side, text: name + ' has taken the trench it stormed and is moving up to hold it' });
+        return;
+      }
+      // Someone else holds the trench, the enemy broke before the chargers got in, or there was no
+      // trench to take: back to their own line, under fire from anyone still in range.
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is returning to its own line' });
+      attack.phase = 'retreat'; return;
+    }
+    // Each party makes for the stretch of the enemy line opposite it, and keeps clear of other chargers.
+    const aimPoint = target.mode === 'line' ? closestOnLine(target, army.x, army.y) : (army.nearPt || target);
+    const dx = aimPoint.x - army.x, dy = aimPoint.y - army.y, distance = Math.hypot(dx, dy);
+    if (distance > 1) {
+      // Come in square to the enemy line, so the two lines meet front to front instead of crossing.
+      let want = Math.atan2(dy, dx);
+      if (target.mode === 'line' && distance < 260) { const opposite = target.facing + Math.PI; want = Math.cos(want - opposite) >= 0 ? opposite : target.facing; }
+      army.facing = turnToward(army.facing, want, 1.5 * dt);
+    }
+    const rightX = -Math.sin(target.facing), rightY = Math.cos(target.facing);
+    for (const other of sim.armies) {
+      if (other === army || !other.alive || other.side !== army.side || !other.charge || other.charge.phase === 'retreat') continue;
+      const gap = (army.x - other.x) * rightX + (army.y - other.y) * rightY, need = (army.width + other.width) / 2 * 0.8;
+      if (Math.abs(gap) < need && dist(army.x, army.y, other.x, other.y) < need * 1.5) {
+        const push = gap > 0 ? 1 : gap < 0 ? -1 : (army.id > other.id ? 1 : -1);
+        army.x += rightX * push * speed * 0.7 * dt; army.y += rightY * push * speed * 0.7 * dt;
+      }
+    }
+    // Close to the enemy the party's line gives way wherever it would run into them, so it laps
+    // round a curved trench instead of standing across it.
+    if (distance < 320) {
+      const pointCount = Math.max(5, Math.round(army.width / 60) + 1);
+      army.bend = wrapBend(sim, army, pointCount);
+    } else army.bend = null;
+    const touching = army.near === target && army.nearDist <= C.CHARGE_REACH + 5;   // any part of the line has reached them
+    if (attack.phase === 'melee' && attack.reached) {
+      target.hitAt = sim.time;                                                // no repair work while men are fighting in the trench
+      if (target.entrenched && !behind(target, army)) {
+        // The fight for the trench: defenders who lose too many men while it lasts are thrown out of it.
+        if (!target.storm || sim.time - target.storm.last > 6) target.storm = { startDots: target.dots.length, lost0: target.lost };
+        target.storm.last = sim.time;
+        if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+          sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
+          // Every party in that trench stops fighting; this one holds it until the army can move up.
+          for (const other of sim.armies) if (other !== army && other.alive && other.charge && other.charge.target === target.id && other.charge.phase !== 'retreat') other.charge.phase = 'retreat';
+          attack.phase = 'take'; attack.take = { x: target.sx, y: target.sy, facing: target.lostFacing, width: target.lostWidth, mode: 'line', bend: null, at: sim.time, from: target.id };
+          return;
+        }
+      }
+    }
+    // Once in the fight they stay in it unless the enemy really pulls away, so the state cannot flicker.
+    const far = attack.phase === 'melee' ? (distance > C.CHARGE_REACH + 60 && !(army.near === target && army.nearDist <= C.CHARGE_REACH + 40)) : (distance > C.CHARGE_REACH && !touching);
+    if (far) {
+      attack.phase = 'advance';
+      const wireFactor = target.entrenched && target.wire > 0 && distance < C.WIRE_DEPTH + C.CHARGE_REACH && !behind(target, army) ? 1 - C.WIRE_SLOW * target.wire : 1;
+      attack.inWire = wireFactor < 1;
+      const step = Math.min(speed * C.CHARGE_SPEED * wireFactor * dt, Math.max(0, distance - C.CHARGE_REACH));
+      if (distance > 1) { army.x += dx / distance * step; army.y += dy / distance * step; }
+    } else if (attack.phase !== 'melee') {
+      attack.phase = 'melee';
+      if (!attack.reached) {                                                    // once per charge
+        attack.reached = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has reached the enemy line' });
+        // Parties that go in together are one charge: the trench is knocked about once, not once for each.
+        if (target.entrenched || target.digging) { if (sim.time - (target.bitAt || -999) > C.TRENCH_WAVE) { target.trench = Math.max(C.TRENCH_FLOOR, target.trench - C.TRENCH_BITE); target.wire = Math.max(0, (target.wire || 0) - C.WIRE_CHARGE); target.bitAt = sim.time; } target.hitAt = sim.time; }
+      }
+    }
+  }
+  // Thrown out of its trench: the army leaves it and falls back in column behind where it stood,
+  // shaken for a while. Its own assault party, if it has one out, is called home.
+  function driveOut(sim, army, from) {
+    if (!army.alive || !army.entrenched || army.parent) return false;
+    army.sx = army.x; army.sy = army.y; army.lostFacing = army.facing; army.lostWidth = army.width;
+    return rout(sim, army);
+  }
+  // Where a beaten army runs to: the end of the nearest road on its own edge of the map.
+  function roadEnd(sim, army) {
+    const x = army.side === 0 ? 70 : C.W - 70; let best = null, bestDist = Infinity;
+    for (const road of sim.roads) { const y = roadY(road, x), distance = dist(army.x, army.y, x, y); if (distance < bestDist) { bestDist = distance; best = { x, y }; } }
+    return best || { x, y: army.y };
+  }
+  // The army runs: out of its trench if it is in one, in column, for its fall-back line if it was given
+  // one and for its road end if not. It takes no orders until it has its cohesion back.
+  function rout(sim, army) {
+    if (!army.alive || army.parent || army.charge || army.rout) return false;
+    if (army.entrenched) leaveTrench(sim, army);
+    army.entrenched = false; army.digging = false; army.dig = 0; army.leaving = 0; unTrench(army); army.storm = null;
+    army.routed = sim.time; army.noAutoDig = false; army.chase = null;
+    const party = detOf(sim, army); if (party && party.charge) party.charge.phase = 'retreat';
+    const fallback = army.fallback, goal = fallback || roadEnd(sim, army);
+    army.fallback = null;
+    army.rout = { until: sim.time + C.ROUT_CONTROL, x: goal.x, y: goal.y, line: !!fallback };
+    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; army.withdraw = true;
+    toColumn(army);
+    return true;
+  }
+  // The player's (or the computer's) own order to retreat: the same as being broken.
+  function retreat(sim, army) {
+    if (!army.alive || army.parent || army.rout) return false;
+    if (army.charge) return false;
+    if (!rout(sim, army)) return false;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is retreating' + (army.rout.line ? ' to its fall-back line' : ' toward its road end') });
+    return true;
+  }
+  // A fall-back line: where the army goes, and digs in, when it is driven out or told to retreat.
+  // Set on an old trench it snaps to it, and the army will move into that trench.
+  function setFallback(sim, army, x, y) {
+    if (!army.alive || army.parent) return false;
+    if (x == null) { army.fallback = null; return true; }
+    x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
+    const work = workAt(sim, x, y, 110);
+    if (work) { const point = closestOnLine(work, x, y); x = point.x; y = point.y; }
+    army.fallback = { x, y, work: work ? work.id : null };
+    return true;
+  }

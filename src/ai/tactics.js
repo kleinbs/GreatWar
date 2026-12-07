@@ -1,0 +1,117 @@
+  // FILE ai/tactics.js : when to charge, road raids round a flank, and picking hills and towns to march to.
+  // Is this the moment to go over the top? A dug-in enemy needs a clear edge in numbers;
+  // an enemy caught in column or still deploying, or one far weaker, is an opening.
+  function goodCharge(army) {
+    const enemy = army.intel.near, ourMen = army.dots.length;
+    if (!enemy || army.flanked || army.intel.nearDist > C.FIRE) return false;
+    if (Sim.stamina(SIM, army) < 0.5) return false;        // tired men are rested before they are sent over the top
+    const enemyMen = enemy.dots.length;
+    if (enemy.charge) return false;
+    if (army.mode === 'line' && army.formed < 0.9) return false;      // never from a half-formed line
+    // A held trench is not to be stormed without overwhelming numbers, unless it has just been wrecked.
+    // (Trench raids, which only mean to wreck the trench, are decided separately.)
+    // Attacks behind a barrage now go through a planned offensive (see offensive()), with its countdown and
+    // the warning it gives. Outside one, only a wrecked trench or crushing numbers tempt it.
+    if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4);
+    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * 1.5;   // an opening, but only with a clear edge
+    return ourMen >= enemyMen * 2;
+  }
+
+  // How close a point is to any enemy formation.
+  function foeDist(foes, x, y) {
+    let nearest = Infinity;
+    for (const foe of foes) for (const point of foe.body) { const dist = Sim.dist(point.x, point.y, x, y); if (dist < nearest) nearest = dist; }
+    return nearest;
+  }
+  // A way round the end of the enemy's line to one of their supply roads, or null if both flanks are shut.
+  function roadRaidRoute(ai, army, foes) {
+    const sim = ai.sim, back = ai.side === 1 ? 1 : -1;
+    let flankX = ai.side === 1 ? Infinity : -Infinity;
+    for (const foe of foes) for (const point of foe.body) flankX = ai.side === 1 ? Math.min(flankX, point.x) : Math.max(flankX, point.x);
+    flankX -= back * 480;
+    if (flankX < 160 || flankX > C.W - 160) return null;
+    let best = null;
+    for (const edgeY of [70, C.H - 70]) {
+      let nearestRoad = sim.roads[0];
+      for (const candidate of sim.roads) if (Math.abs(Sim.roadY(candidate, flankX) - edgeY) < Math.abs(Sim.roadY(nearestRoad, flankX) - edgeY)) nearestRoad = candidate;
+      const waypoints = [{ x: army.x, y: army.y }, { x: army.x + back * 260, y: army.y }, { x: army.x + back * 260, y: edgeY }, { x: flankX, y: edgeY }, { x: flankX, y: Sim.roadY(nearestRoad, flankX) }];
+      let clear = true, routeLength = 0;
+      for (let i = 1; i + 1 < waypoints.length && clear; i++) {
+        const point = waypoints[i], nextPoint = waypoints[i + 1], legLength = Sim.dist(point.x, point.y, nextPoint.x, nextPoint.y); routeLength += legLength;
+        for (let along = 0; along <= legLength && clear; along += 60) if (foeDist(foes, point.x + (nextPoint.x - point.x) * along / legLength, point.y + (nextPoint.y - point.y) * along / legLength) < 350) clear = false;
+      }
+      if (clear && (!best || routeLength < best.routeLength)) best = { routeLength, waypoints: waypoints.slice(1) };
+    }
+    return best && best.waypoints;
+  }
+  // One army on a road raid: march round, sit on the road, come home when worn down. True while the raid goes on.
+  function raidStep(ai, army) {
+    const sim = ai.sim, raid = army.ai.raid;
+    if (army.entrenched) {
+      if (raid.phase === 'back') { army.ai.raid = null; ai.nextRoadRaid = sim.time + 180; return false; }
+      raid.phase = 'sit';
+      if (army.dots.length < Math.max(40, raid.startDots * 0.5) && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); raid.phase = 'back'; raid.moving = false; raid.waypoints = raid.way.slice().reverse().slice(1).concat([raid.home]); }
+      return true;
+    }
+    if (army.digging) return true;
+    if (army.mode === 'line') {
+      // Just out of the trench: step back in column. Deployed again later means it ran into someone, so fight it out as usual.
+      if (!raid.moving) { raid.moving = true; const waypoint = raid.waypoints.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y, raid.waypoints.length === 0); return true; }
+      if (army.order) return true;
+      army.ai.raid = null; ai.nextRoadRaid = sim.time + 180; return false;
+    }
+    raid.moving = true;
+    if (!army.order) {
+      if (raid.waypoints.length) { const waypoint = raid.waypoints.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y, raid.waypoints.length === 0); }
+      else Sim.entrench(sim, army);
+    }
+    return true;
+  }
+
+  // The summits on the map, one per hill (two mounds that run together count once, at the higher one).
+  function summits(sim) {
+    if (sim.tops) return sim.tops;
+    const tops = [];
+    for (const hill of sim.hills.slice().sort((hillA, hillB) => Sim.heightAt(sim, hillB.x, hillB.y) - Sim.heightAt(sim, hillA.x, hillA.y)))
+      if (Sim.heightAt(sim, hill.x, hill.y) > 0.5 && !tops.some(top => Sim.dist(top.x, top.y, hill.x, hill.y) < 260)) tops.push({ x: hill.x, y: hill.y });
+    return (sim.tops = tops);
+  }
+  // A hill worth marching to: free, not spoken for by a friend, one this army can reach before the enemy,
+  // and close enough to the enemy to fight from. A hilltop away from the fighting is of no use to anyone.
+  function pickHill(ai, army, mine, foes) {
+    const sim = ai.sim; let best = null, bestScore = Infinity;
+    summits(sim).forEach((top, hillNo) => {
+      if (mine.some(friend => friend !== army && (friend.ai.hill === hillNo || (Sim.dist(friend.x, friend.y, top.x, top.y) < 230 && (friend.entrenched || friend.digging))))) return;
+      if (army.ai.hillTried && army.ai.hillTried[hillNo] > sim.time) return;
+      const myDist = Sim.dist(army.x, army.y, top.x, top.y); if (myDist > 1100) return;
+      let enemyDist = Infinity, held = false;
+      for (const enemy of foes) { const dist = Sim.dist(enemy.x, enemy.y, top.x, top.y); if (dist < enemyDist) enemyDist = dist; if (dist < 260 && (enemy.entrenched || enemy.digging)) held = true; }
+      if (held || enemyDist < 330 || myDist > enemyDist * 1.15) return;                 // theirs already, or they would be there first
+      if (enemyDist > 850) return;                                            // too far from any enemy to matter
+      // Not behind our own line either: some friend must not already stand between this hill and the enemy.
+      const fwd = ai.side === 1 ? -1 : 1;
+      if (mine.some(friend => friend !== army && (friend.entrenched || friend.digging) && (friend.x - top.x) * fwd > 150 && Math.abs(friend.y - top.y) < 500)) return;
+      const score = myDist + enemyDist;                                           // the nearest hill that is nearest the enemy
+      if (score < bestScore) { bestScore = score; best = hillNo; }
+    });
+    return best;
+  }
+
+  // A town worth marching to: not ours, within reach, no known enemy sitting on it, and not already
+  // the errand of another of our armies. Towns pay points, and the ones on the railway sit on the track.
+  function pickTown(ai, army, mine, foes) {
+    const sim = ai.sim; let best = null, bestScore = Infinity;
+    const sites = sim.towns.map(site => ({ id: site.id, x: site.x, y: site.y, owner: site.owner, junction: site.junction, depot: sim.depots.some(depot => depot.town === site.id) }))
+      .concat(sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 100 + depot.id, x: depot.x, y: depot.y, owner: depot.owner, depot: true })));
+    for (const site of sites) {
+      if (site.owner === ai.side) continue;
+      if (army.ai.townTried && army.ai.townTried[site.id] > sim.time) continue;
+      if (mine.some(friend => friend !== army && friend.ai.town === site.id)) continue;
+      const myDist = Sim.dist(army.x, army.y, site.x, site.y); if (myDist > 1300) continue;
+      if (foeDist(foes, site.x, site.y) < 420) continue;
+      const score = myDist - (site.depot ? 600 : site.junction ? 250 : 0);     // depots decide who runs the railway
+      if (score < bestScore) { bestScore = score; best = site; }
+    }
+    return best;
+  }
+

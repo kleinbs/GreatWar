@@ -1,0 +1,137 @@
+  // FILE ui/pointer.js : mouse and touch input on the map.
+  /* ---------- pointer input ---------- */
+  let drag = null, hover = null;      // hover: where the mouse is on the map, for the dig preview
+  const pointers = new Map();
+  let pinch = null;
+  const pointerPos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    if (!started) return;
+    canvas.setPointerCapture(e.pointerId);
+    const p = pointerPos(e);
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return;
+    }
+    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: e.shiftKey, alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
+    if (armed === 'plan' && e.button === 0) {
+      const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
+      if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
+    }
+    const ha = handleArmy();
+    if (ha && armed === 'draw' && e.button === 0) { drag.stroke = [toWorld(p.x, p.y)]; drag.army = ha; return; }
+    if (ha && e.button === 0) {
+      const grab = drag.touch ? 22 : 12;
+      for (let k = 0; k < ha.bend.length; k++) {
+        const h = handlePos(ha, k, ha.bend), q = toScreen(h.x, h.y);
+        if (Math.hypot(q.x - p.x, q.y - p.y) < grab) {
+          // Work on the points of the trench's own line; the handles are drawn a little in front of it.
+          const front = ha.depth / 2 + 7; drag.off = { x: Math.cos(ha.facing) * front, y: Math.sin(ha.facing) * front };
+          drag.handle = k; drag.army = ha; drag.geom = null;
+          drag.pts = ha.bend.map((v, j) => { const c = handlePos(ha, j, ha.bend); return { x: c.x - drag.off.x, y: c.y - drag.off.y }; });
+          break;
+        }
+      }
+    }
+  });
+  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('pointermove', e => {
+    const p = pointerPos(e);
+    hover = e.pointerType === 'touch' ? null : toWorld(p.x, p.y);
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch.d > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d);
+      pinch.d = d; return;
+    }
+    if (!drag) return;
+    drag.cx = p.x; drag.cy = p.y;
+    if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) > 6) drag.moved = true;
+    if (drag.stroke) { drag.stroke.push(toWorld(p.x, p.y)); return; }
+    if (drag.planFrom) return;
+    if (drag.handle != null) {
+      const w = toWorld(p.x, p.y);
+      drag.pts[drag.handle] = { x: w.x - drag.off.x, y: w.y - drag.off.y };      // any direction
+      drag.geom = Sim.shapeTo(sim, drag.army, drag.pts, true);
+      return;
+    }
+    if (drag.moved) {
+      if (drag.touch || drag.button !== 0) {
+        cam.x = drag.camx - (p.x - drag.sx) / cam.scale; cam.y = drag.camy - (p.y - drag.sy) / cam.scale; clampCam();
+      } else drag.box = true;
+    }
+  });
+  const endPointer = e => {
+    pointers.delete(e.pointerId);
+    if (pinch) { if (pointers.size < 2) pinch = null; drag = null; return; }
+    if (!drag) return;
+    const gesture = drag; drag = null;
+    const worldPos = toWorld(gesture.cx, gesture.cy);
+    if (gesture.handle != null) { if (gesture.moved && gesture.army.alive && !Sim.shapeTo(sim, gesture.army, gesture.pts)) toast(NO_SHAPE); refreshPanel(); return; }
+    if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
+    if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
+      if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
+      const ownUnit = planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0);
+      if (ownUnit) { planToggle(ownUnit, gesture.shift); return; }
+      if (armyAt(worldPos.x, worldPos.y, 1)) { toast('Pick a trench: that enemy army is not dug in.'); return; }
+      if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
+      toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
+    }
+    if (gesture.box) {
+      const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
+      if (!gesture.shift) selected.clear();
+      for (const army of sim.armies) if (army.alive && army.side === 0 && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
+      for (const gun of sim.guns) if (gun.alive && gun.side === 0 && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
+      for (const plane of sim.planes) if (plane.alive && plane.side === 0 && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
+      refreshPanel(); return;
+    }
+    if (gesture.moved) return;                                    // it was a pan
+    if (armed === 'fire' && (gesture.button === 0 || gesture.button === 2)) { cmdFire(worldPos.x, worldPos.y); arm(null); return; }
+    if (armed === 'dig' && (gesture.button === 0 || gesture.button === 2)) { cmdMove(worldPos.x, worldPos.y, true); arm(null); return; }
+    if (armed === 'fallback' && (gesture.button === 0 || gesture.button === 2)) {
+      const armies = selectedArmies(), clicked = armyAt(worldPos.x, worldPos.y);
+      if (clicked && armies.includes(clicked)) { armies.forEach(a => Sim.setFallback(sim, a, null)); toast('Fall-back line cleared.'); }
+      else {
+        let centreX = 0, centreY = 0; armies.forEach(a => { centreX += a.x; centreY += a.y; }); centreX /= armies.length || 1; centreY /= armies.length || 1;
+        armies.forEach(a => Sim.setFallback(sim, a, worldPos.x + (armies.length > 1 ? (a.x - centreX) * 0.6 : 0), worldPos.y + (armies.length > 1 ? (a.y - centreY) * 0.6 : 0)));
+      }
+      arm(null); refreshPanel(); return;
+    }
+    if (!$('store').hidden && gesture.button === 0) toggleStore(false);
+    if (armed === 'connect' && gesture.button === 0) {
+      const a = selectedArmies()[0], b = armyAt(worldPos.x, worldPos.y);
+      if (a && b && b !== a) { if (!Sim.connect(sim, a, b)) toast('Those two trenches cannot be joined. Both must be dug in, with their ends within reach of each other.'); }
+      else toast('Click another of your dug-in armies to connect to it.');
+      arm(null); refreshPanel(); return;
+    }
+    if (gesture.button === 2) {
+      if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
+      // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
+      const foe = armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
+      const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && foe;
+      if (onFoe) cmdFire(worldPos.x, worldPos.y);
+      if (onFoe && !selectedArmies().length) { refreshPanel(); return; }
+      cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;
+    }
+    if (gesture.button !== 0) return;
+    const hit = planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0);
+    if (hit) {
+      if (gesture.shift) { selected.has(hit.id) ? selected.delete(hit.id) : selected.add(hit.id); }
+      else { selected.clear(); selected.add(hit.id); }
+      inspected = null;
+    } else {
+      const foe = planeAt(worldPos.x, worldPos.y, 1) || armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
+      if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
+      if (gesture.touch && selected.size) { cmdMove(worldPos.x, worldPos.y); return; }
+      inspected = null;
+      if (!gesture.shift) selected.clear();
+    }
+    refreshPanel();
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); const p = pointerPos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+
