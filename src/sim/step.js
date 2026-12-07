@@ -25,6 +25,7 @@
     updatePlans(sim, dt);
     updateGuns(sim, dt);
     updateConvoys(sim, dt);
+    updateEngineers(sim, dt);
     updatePlanes(sim, dt);
     for (const army of living) if (army.alive) {
       if (army.suppression) { army.suppression *= Math.exp(-dt / C.SUPP_DECAY); if (army.suppression < 0.01) army.suppression = 0; }
@@ -32,8 +33,7 @@
       if (army.entrenched && army.trench < 1 && sim.time - (army.hitAt || -999) > C.TRENCH_REST) army.trench = Math.min(1, army.trench + (1 - C.TRENCH_FLOOR) * dt / C.TRENCH_REPAIR);
       // Short supply grinds an army down: the more of its roads are cut, the faster it wastes away.
       const supplier = army.parent ? armyById(sim, army.parent) || army : army;
-      const roads = supplier && supplier.roads;
-      army.supplyShortfall = roads ? 1 - roads.length / sim.roads.length : 0;
+      army.supplyShortfall = supplier && supplier.supplyShare != null ? Math.max(0, 1 - supplier.supplyShare) : 0;
       if (army.supplyShortfall > 0) {
         army.pendingSupplyLoss += C.GRIND * army.supplyShortfall * army.dots.length * dt;
         while (army.pendingSupplyLoss >= 1 && army.dots.length > 1) {
@@ -51,11 +51,12 @@
     for (const side of [0, 1]) {
       if (!sim.rail.held[side] || sim.nextReinf - sim.time > C.TRAIN_TIME || sim.trains.some(train => train.side === side && train.due === sim.nextReinf)) continue;
       // One train to each depot it holds, from whichever end of the line is nearer.
-      for (const d of sim.depots) if (d.owner === side) sim.trains.push({ side, end: d.y < C.H / 2 ? 0 : C.H, y: d.y, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf });
+      for (const d of sim.depots) if (d.owner === side && d.pays) sim.trains.push({ side, end: d.y < C.H / 2 ? 0 : C.H, y: d.y, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf });
     }
     for (let i = sim.trains.length - 1; i >= 0; i--) if (sim.time > sim.trains[i].t1 + C.TRAIN_TIME + 6) sim.trains.splice(i, 1);
     if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); }
-    const side0Alive = sim.armies.some(army => army.alive && army.side === 0), side1Alive = sim.armies.some(army => army.alive && army.side === 1);
+    // A side with nothing left but engineers has lost: the engineers are not an army.
+    const side0Alive = sim.armies.some(army => army.alive && army.side === 0 && !army.engineer), side1Alive = sim.armies.some(army => army.alive && army.side === 1 && !army.engineer);
     if (!side0Alive || !side1Alive) sim.winner = side0Alive ? 0 : side1Alive ? 1 : -1;
   }
 

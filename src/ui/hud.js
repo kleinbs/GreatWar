@@ -12,10 +12,11 @@
     const t = Math.floor(sim.time);
     $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
     const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
-    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.roads && army.roads.length < sim.roads.length).length;
-    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army has' : ' armies have') + ' roads cut' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
+    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
+    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army is' : ' armies are') + ' short of supply' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
     const myTowns = sim.towns.filter(t => t.owner === 0).length;
-    $('supply').textContent += (' · rail depots ' + sim.depots.filter(depot => depot.owner === 0).length + ' of ' + sim.depots.length + (sim.rail.held[0] ? ': you run the railway, supplies doubled' : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
+    const held = sim.depots.filter(depot => depot.owner === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
+    $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
     const points = Math.floor(sim.points[0]);
     $('points').textContent = points.toLocaleString('en-US');
@@ -93,6 +94,7 @@
       $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
       disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
     }
+    $('eActions').hidden = true;
     if (!armies.length && guns.length) {
       $('panel').classList.remove('enemy');
       if (guns.length === 1) gunPanel(guns[0]);
@@ -118,7 +120,7 @@
     if (armies.length === 1) {
       const army = armies[0];
       $('pTitle').textContent = army.name;
-      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(C.MAX_ARMY) + ' troops' + ' · ' + stateText(army) +
+      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(Sim.capOf(army)) + (army.engineer ? ' men · <b>' + jobText(army) + '</b>' : ' troops') + ' · ' + stateText(army) +
         ' · stamina ' + Math.round(Sim.stamina(sim, army) * 100) + '%' + (Sim.stamina(sim, army) < 0.55 ? ' <span class="warn">(' + (Sim.stamina(sim, army) < 0.25 ? 'exhausted' : 'tired') + ')</span>' : '') +
         (army.rear ? ' · <span class="warn">hit from the rear</span>' : army.flanked ? ' · <span class="warn">flanked</span>' : '') +
         (army.charge ? ' · charge morale <b>' + Math.round(army.charge.morale * 100) + '%</b>' : '') +
@@ -129,7 +131,7 @@
         (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
         (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
         (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
-        (army.roads && army.roads.length < sim.roads.length ? ' · <span class="warn">supply ' + army.roads.length + ' of ' + sim.roads.length + ' roads</span>' : '') +
+        (army.supplyShare != null && army.supplyShare < 0.999 ? ' · <span class="warn">supply ' + Math.round(army.supplyShare * 100) + '%' + (army.roads && army.roads.length < sim.roads.length ? ' (' + army.roads.length + ' of ' + sim.roads.length + ' roads)' : ' (over a broken road)') + '</span>' : '') +
         (army.hillHeight > 0.25 ? ' · on high ground (' + Math.round(army.hillHeight * 120 / 5) * 5 + ' m): more range and cover against anyone lower' + (army.entrenched ? ', more again dug in' : '') : '') +
         (army.entrenched || army.digging || army.charge ? '' : ' · speed ' + Math.round(Sim.speedOf(army.dots.length) * (army.order ? army.pace || 1 : 1)) + (army.order && army.pace > 1.2 ? ' (on a road)' : army.order && army.pace < 0.85 ? ' (uphill)' : ''));
     } else {
@@ -146,7 +148,8 @@
     $('connect').hidden = $('drawShape').hidden = !handleArmy();
     const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
     const canGo = armies.some(army => army.mode === 'line' && army.leaving <= 0 && !army.parent && army.near && army.nearDist < C.CHARGE_RANGE);
-    $('charge').hidden = false;
+    $('charge').hidden = armies.every(army => army.engineer);
+    refreshEngineerButtons(armies);
     const waits = armies.filter(army => army.mode === 'line' && !army.parent).map(army => Sim.chargeWait(sim, army)), wait = waits.length ? Math.min(...waits) : 0;
     $('charge').textContent = charging ? 'Fall back (T)' : wait > 0 && canGo ? 'Reorganising ' + Math.ceil(wait) + ' s' : 'Over the top (T)';
     disableIf($('charge'), charging ? '' : !armies.some(army => army.mode === 'line') ? 'Deploy or dig in first: an army in column cannot charge.'

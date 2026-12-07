@@ -22,9 +22,9 @@
     else if (unit.flanked) warnings.push(['flank', 'Flanked', 'bad']);
     if (unit.mode === 'column' && unit.firing) warnings.push(['column', 'Caught in column', 'bad']);
     if (total < unit.startDots * 0.3) warnings.push(['low', 'Close to breaking', 'bad']);
-    else if (total < C.MAX_ARMY * 0.4) warnings.push(['lowMild', 'Low on men', 'mild']);
-    if (unit.roads && unit.roads.length === 0 && sim.roads.length) warnings.push(['cut', 'Cut off', 'bad']);
-    else if (unit.roads && unit.roads.length < sim.roads.length) warnings.push(['roads', 'Supply ' + unit.roads.length + ' of ' + sim.roads.length + ' roads', 'mild']);
+    else if (total < Sim.capOf(unit) * 0.4) warnings.push(['lowMild', 'Low on men', 'mild']);
+    if (unit.supplyShare === 0 && sim.roads.length) warnings.push(['cut', 'Cut off', 'bad']);
+    else if (unit.supplyShare != null && unit.supplyShare < 0.999) warnings.push(['roads', 'Supply ' + Math.round(unit.supplyShare * 100) + '%', 'mild']);
     if (unit.entrenched && unit.trench < 0.6) warnings.push(['trench', 'Trench wrecked', 'mild']);
     if (unit.suppression >= 0.4) warnings.push(['pinned', 'Pinned down by shellfire', 'mild']);
     if (unit.stamina < 0.25) warnings.push(['tired', 'Exhausted: fights much worse', 'mild']);
@@ -121,7 +121,8 @@
   function refreshRoster() {
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent)],
+      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
       ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)]
     ];
     refreshHangar();
@@ -148,8 +149,8 @@
       else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit); }
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
-        amount = men(total); fraction = total / C.MAX_ARMY;
-        status = (detachment ? 'Half charging · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
+        amount = men(total); fraction = total / Sim.capOf(unit);
+        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
         const stops = queue.get(unit.id); if (stops && stops.length) status += ' · ' + stops.length + (stops.length === 1 ? ' stop' : ' stops') + ' to go';
       }
       const warnings = warningsOf(unit), warningHtml = warnings.map(warning => '<span class="' + (warning[2] === 'bad' ? '' : 'mild') + '">' + warning[1] + '</span>').join('');

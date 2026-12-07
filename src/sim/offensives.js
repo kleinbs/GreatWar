@@ -43,6 +43,7 @@
   function planWhy(sim, side, target, unit, role) {
     if (!unit || !unit.alive || unit.side !== side) return 'gone';
     if (unitPlan(sim, unit)) return 'in another offensive';
+    if (unit.engineer && role !== 'gun' && role !== 'scout') return 'engineers do not attack';
     if (role === 'assault') {
       if (unit.parent || unit.charge || detOf(sim, unit)) return 'charging';
       if (unit.rout || disordered(sim, unit)) return 'disordered';

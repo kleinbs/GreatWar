@@ -36,6 +36,26 @@ Each army is drawn as many small dots, and each dot is 10 troops. Judge strength
 
 ![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
 
+**Roads.** Besides the main roads, side roads join neighbouring main roads and lead to every rail depot. Supply runs along any open road.
+
+![The whole map with main roads, a side road joining them, and roads to the rail depots](docs/screenshots/8-road-network.jpg)
+
+**Engineers.** An engineering company of 500 men builds, breaks and repairs roads, digs reserve trenches, wires trenches, builds bunkers, and wrecks or repairs rail depots. Here a company lays a road round the end of the enemy line to an army out on a wide flank. The dashed line is the road still to be laid, and the ring shows how far the job has got.
+
+![Engineers laying a road toward a cut-off army on the flank](docs/screenshots/9-road-to-a-flank.jpg)
+
+Once the road reaches the flanking army, it is supplied along it again, and its reinforcements and shell convoys come that way.
+
+![The finished road reaching the flanking army](docs/screenshots/10-flank-supplied.jpg)
+
+**Falling back.** Engineers wreck a rail depot before the enemy can take it, break the road behind the line, and dig an empty reserve trench for the army to fall back into. A wrecked depot pays nobody until engineers repair it.
+
+![A wrecked depot, a broken road and a reserve trench being dug](docs/screenshots/11-depot-wrecked-road-broken.jpg)
+
+Engineering companies are bought in the store, at most two at a time.
+
+![The store with the engineering company](docs/screenshots/12-store.jpg)
+
 ## Play
 
 Open `index.html` in a browser. It is a single self-contained page with no dependencies. Every battle starts paused so you can look over the field. Press `?` in the game for the full key list.
@@ -46,12 +66,13 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Free trench shaping.** Drag any handle in any direction, draw a new shape, curve a trench to face the enemy, or join two trenches into one line. Only the enemy blocks you.
 - **Over the top.** Half a dug-in army charges. Chargers take heavy losses, every charge wears the trench down, and defenders who lose about a fifth of their men are driven out. Barrages pin defenders and give charges a real chance.
 - **Hills and roads.** A topographic map with hills. Hills give defence and range, more when dug in. Armies pick the quickest route: slow uphill, fast on roads. One to three roads per match.
-- **Supply.** Off-map bases send reinforcements along roads. An enemy army sitting on a road cuts it, and reinforcements on the march are destroyed if they meet an enemy.
+- **Supply and roads.** Off-map bases send reinforcements along the main roads. Side roads join main roads and lead to every depot, and supply runs along any open road: an army is supplied when a route along open roads leads home to it. An enemy army sitting on a road closes it there, and reinforcements on the march are destroyed if they meet an enemy.
 - **Artillery.** Batteries deploy before firing, range in over time, need shells by road, and can counter-battery. Guns pin down trenches.
-- **Store.** Kills earn points to spend on batteries, scout and fighter planes, and replacement armies.
+- **Store.** Kills earn points to spend on batteries, scout and fighter planes, replacement armies and engineering companies.
+- **Engineers.** A 500-man company that fights and holds a short trench but never charges. Its jobs: build roads (they wind round hills and can supply an army on a wide flank), break roads (open ground for marching, half supply over the break), repair roads, dig empty reserve trenches, wire and bunker any of your trenches, and wreck or repair rail depots. The computer uses engineers too, under the same rules and fog.
 - **Aircraft.** Scouts see far, fighters hunt planes. Planes fly off the map for repairs and launch from the tiles at the top right.
 - **Fog of war.** You only see near your own units and along roads your armies touch. Seen-then-lost enemies show as fading ghosts. The computer plays under the same fog.
-- **Railway and towns.** Rail depots decide who runs the north-south railway, which doubles supply. Towns pay points.
+- **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked, shut by shelling, or cut off from its holder's edge by road. An army that retreats from a depot wrecks it. Towns pay points.
 - **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
 - **Trench works.** Wire, bunkers, old trenches either side can re-occupy, retreats and fall-back lines, and a tiredness meter.
 - **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.
@@ -79,6 +100,7 @@ This needs `python3`. See `src/README.md` for where each system lives and how to
 
 - `src/test.js`: headless matches.
 - `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
+- `src/checks6/`: engineers and roads. `flank.js` cuts off a flanking army, builds an engineer road to it and breaks the road again; `eng.js` runs computer-against-computer matches and logs every engineer job; `bal.js src aivai|turtle <seed> <seconds>` plays one match for balance counts.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh
@@ -86,6 +108,7 @@ node src/test.js aivai    # also: turtle, rush, idle
 node src/cross.js
 node src/review-checks.js # every line should say ok
 node src/fingerprint.js src 3 600
+node src/checks6/flank.js
 ```
 
 ## Controls
@@ -103,6 +126,13 @@ node src/fingerprint.js src 3 600
 | `L`, then click | Join two of your trenches |
 | `T` | Over the top / call the charge off |
 | `X`, then click | Guns: pick a target |
+| `N`, then drag from a road | Engineers: build a road |
+| `J`, then click | Engineers: break a road, or repair a broken stretch |
+| `U`, then click or drag | Engineers: dig a reserve trench |
+| `W` / `K`, then click a trench | Engineers: wire it / build bunkers (without engineers selected: instant wire / bunkers for a dug-in army) |
+| `Y`, then click a depot | Engineers: wreck it, or repair it if wrecked |
+| `V` | General retreat (wrecks a depot the army was holding alone) |
+| `Z`, then click | Set a fall-back line |
 | `Q` | Aircraft: leave the map for repairs |
 | `B` | Store |
 | `H` | Halt |

@@ -25,7 +25,9 @@ Every file starts with a `// FILE` line that says what it holds.
 - **A battle tick:** `sim/step.js` calls each system in order; start there to follow a frame.
 - **Systems:** armies and formations (`formations.js`, `army-update.js`, `combat.js`), trenches
   (`trench-shape.js`, `trench-works.js`), charges and retreats, artillery, shell convoys,
-  offensives, aircraft, supply roads, railway and towns, hills, forests, routes, fog, the store.
+  offensives, aircraft, supply roads and the road network (`roads.js`: side roads, engineer roads,
+  broken stretches, supply along any open route), engineers (`engineers.js`, and `ai/engineers.js` for the
+  computer's), railway and towns, hills, forests, routes, fog, the store.
   The `ui/` and `ai/` files use the same names for the same systems.
 
 ## Adding a new system (for example, tanks)

@@ -202,11 +202,19 @@
     for (let i = 0; i < count; i++) {
       const slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
       const dot = army.dots[i];
-      if (dot.via) {
-        // Reinforcements hurry up the supply road, then turn off it to join their army.
-        const targetX = slot ? slot.x : army.x, gap = targetX - dot.x, roadStep = step * 2.6;
-        if (Math.abs(gap) <= 40) dot.via = null;
-        else { dot.x += Math.sign(gap) * Math.min(roadStep, Math.abs(gap)); dot.y = roadY(dot.via, dot.x); continue; }
+      if (dot.path) {
+        // Reinforcements hurry up the supply roads, then turn off them to join their army.
+        const targetX = slot ? slot.x : army.x, targetY = slot ? slot.y : army.y, roadStep = step * 2.6;
+        if (dot.leg >= dot.path.length || dist(dot.x, dot.y, targetX, targetY) < 60) dot.path = null;
+        else {
+          let left = roadStep;
+          while (left > 0 && dot.leg < dot.path.length) {
+            const waypoint = dot.path[dot.leg], dx = waypoint.x - dot.x, dy = waypoint.y - dot.y, length = Math.hypot(dx, dy);
+            if (length <= left) { dot.x = waypoint.x; dot.y = waypoint.y; left -= length; dot.leg++; }
+            else { dot.x += dx / length * left; dot.y += dy / length * left; left = 0; }
+          }
+          continue;
+        }
       }
       if (!slot) continue;
       const dx = slot.x - dot.x, dy = slot.y - dot.y, length = Math.hypot(dx, dy);

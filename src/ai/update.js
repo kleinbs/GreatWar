@@ -4,7 +4,9 @@
     if (ai.clock < 1) return;
     const elapsed = ai.clock; ai.clock = 0;
     const sim = ai.sim; SIM = sim;
-    const mine = sim.armies.filter(army => army.alive && army.side === ai.side);
+    const everyone = sim.armies.filter(army => army.alive && army.side === ai.side);
+    // Engineering companies have their own jobs (ai/engineers.js); the rest of this works the armies.
+    const mine = everyone.filter(army => !army.engineer), engineers = everyone.filter(army => army.engineer);
     if (!mine.length) return;
     const foes = knownFoes(ai);
     // What each of our armies knows to be nearest: the nearest enemy it can see or remembers.
@@ -14,6 +16,8 @@
       for (const foe of foes) { const gap = Sim.bodyDist(army, foe); if (gap.d < k.nearDist) { k.nearDist = gap.d; k.near = foe; k.nearPt = gap.pt; } }
     }
     handleGuns(ai, mine, foes, elapsed);
+    for (const company of engineers) { if (company.near && company.near.alive) company.intel = { near: company.near, nearDist: company.nearDist, nearPt: company.nearPt }; }
+    handleEngineers(ai, engineers, mine, foes);
     if (!foes.length) { explore(ai, mine); return; }
     handlePlanes(ai, mine, foes);
     const foeById = id => foes.find(foe => foe.id === id);

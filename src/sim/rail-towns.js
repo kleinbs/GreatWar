@@ -30,20 +30,37 @@
     }
   }
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
-  // Who runs the railway: the side that holds more rail depots than the other. Level, nobody does.
+  // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
+  // and shells, so losing one costs a third, not everything. A depot pays only while it is whole (not wrecked by
+  // engineers or a retreating army, and not shut by shelling) and linked to its holder's own edge by an open road.
   // A depot, like a town, belongs to the side with an army beside it when the enemy has none there,
   // and stays theirs until it is taken.
+  function depotLinked(sim, depot, side) {
+    const perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return true;
+    for (const node of nodesNear(sim.net, depot.x, depot.y, C.DEPOT_LINK)) if (perRoad.some(reach => reach.quality[node] > 0)) return true;
+    return false;
+  }
+  // Why a depot pays its holder nothing just now, or '' if it pays.
+  function depotWhy(sim, depot) {
+    if (depot.owner < 0) return 'nobody holds it';
+    if (depot.wrecked) return 'wrecked';
+    if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
+    if (!depotLinked(sim, depot, depot.owner)) return 'no open road to it from its holder\'s side';
+    return '';
+  }
   function updateRail(sim) {
-    const depotCount = [0, 0];
-    for (const depot of sim.depots) if (depot.owner >= 0) depotCount[depot.owner]++;
-    const oldOwner = sim.rail.owner === undefined ? -1 : sim.rail.owner;
-    const newOwner = depotCount[0] > depotCount[1] ? 0 : depotCount[1] > depotCount[0] ? 1 : -1;
-    for (const side of [0, 1]) sim.rail.held[side] = newOwner === side ? { depots: sim.depots.filter(depot => depot.owner === side).length } : null;
-    if (newOwner !== oldOwner) {
-      sim.rail.owner = newOwner;
-      if (oldOwner >= 0) sim.events.push({ t: sim.time, side: oldOwner, text: 'side has lost the railway: reinforcements and shells back to normal', big: true, rail: true });
-      if (newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now runs the railway: reinforcements and shells doubled', big: true, rail: true });
+    const paying = [0, 0];
+    for (const depot of sim.depots) {
+      const why = depotWhy(sim, depot), pays = !why;
+      if (depot.owner >= 0 && depot.paysOwner === depot.owner && pays !== depot.pays && sim.time - (depot.toldAt || -99) > 12 && (depot.toldAt = sim.time)) sim.events.push({ t: sim.time, side: depot.owner, text: depot.name + (pays ? ' is paying again' : ' has stopped paying: ' + why), x: depot.x, y: depot.y, rail: true });
+      depot.pays = pays; depot.why = why; depot.paysOwner = depot.owner;
+      if (pays) paying[depot.owner]++;
     }
+    const oldOwner = sim.rail.owner === undefined ? -1 : sim.rail.owner;
+    const newOwner = paying[0] > paying[1] ? 0 : paying[1] > paying[0] ? 1 : -1;
+    for (const side of [0, 1]) sim.rail.held[side] = paying[side] ? { depots: paying[side] } : null;
+    sim.rail.owner = newOwner;
+    if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
     // Towns change hands when one side has an army there and the other has none.
     for (const place of sim.towns) {
       const sideNear = [false, false];
@@ -68,5 +85,5 @@
       }
     }
   }
-  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? C.RAIL_BONUS : 1;
+  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * sim.rail.held[side].depots : 1;
 

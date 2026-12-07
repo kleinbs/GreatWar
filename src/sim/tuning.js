@@ -166,7 +166,10 @@
     // The railway and the towns. All first guesses.
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
-    RAIL_BONUS: 2,             // reinforcements and shells are multiplied by this for a side that holds the railway with a clear run to a map edge
+    RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
+    DEPOT_LINK: 140,           // a depot pays only with an open road (to its holder's own edge) passing this close
+    DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
+    DEPOT_SHUT: 40,            // ... shuts it for this many seconds
     TRAIN_TIME: 14,            // seconds a supply train takes to run in before each reinforcement
     TOWN_HOLD: 170,            // an army this close to a town, with no enemy as close, holds it
     TOWN_POINTS: 12,           // points each town pays its holder with every reinforcement (every 30 s)
@@ -229,6 +232,32 @@
     PLAN_COVER: 1.5,           // forecast: a whole, unpinned trench makes the defenders count this much more again
     PLAN_ODDS_K: 1,            // forecast tuning: the forecast score is scaled by this ...
     PLAN_EVEN: 1.2, PLAN_GOOD: 2.4,   // ... and called poor below the first, even below the second, good above
+
+    // The road network (Brian 12-07: richer roads, side roads joining main roads, a road to every depot). First guesses.
+    NET_STEP: 40,              // main roads are joined up as points this far apart
+    LANE_STEP: 20,             // side roads are laid as points this far apart
+    LANE_JOIN: 60,             // a side road whose end is this close to another road joins it
+    LANE_REACH: 300,           // an army this close to a side road can be supplied along it
+    LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
+    // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
+    ENG_DOTS: 50,              // an engineering company: 500 men, and reinforced up to that
+    ENG_COST: 150,
+    ENG_LIMIT: 2,              // most engineering companies a side can have
+    ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
+    ENG_ROAD_MAX: 1800,        // longest road one order can lay
+    ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    ENG_BREAK: 25,             // seconds to break a stretch of road
+    ENG_REPAIR: 25,            // seconds to repair one
+    BREAK_LEN: 110,            // length of road one break wrecks
+    BREAK_SUPPLY: 0.5,         // supply that has to come over a broken stretch arrives at this share
+    ENG_TRENCH: 45,            // seconds to dig an empty reserve trench
+    ENG_TRENCH_WIDTH: 420,     // its length if you just click (the trench of about 1,900 men); drag to set it
+    ENG_TRENCH_MAX: 700,
+    ENG_WIRE: 35, ENG_BUNKER: 60,            // seconds for engineers to wire a trench, or build its bunkers
+    ENG_WIRE_COST: 60, ENG_BUNKER_COST: 120, // ... and the points it costs (instant purchase is still 100 and 200)
+    ENG_WRECK: 20,             // seconds to wreck a rail depot
+    ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
+    ENG_SITE: 45,              // engineers work within this distance of the job
 
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
