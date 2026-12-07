@@ -37,10 +37,11 @@
       }
     }
   });
-  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('pointerleave', () => { hover = null; updateOccupyCursor(); });
   canvas.addEventListener('pointermove', e => {
     const p = pointerPos(e);
     hover = e.pointerType === 'touch' ? null : toWorld(p.x, p.y);
+    updateOccupyCursor();
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -112,6 +113,8 @@
     }
     if (gesture.button === 2) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
+      const oldTrench = occupyTarget(worldPos);
+      if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
       const foe = armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
       const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && foe;

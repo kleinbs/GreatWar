@@ -52,6 +52,10 @@ Once the road reaches the flanking army, it is supplied along it again, and its 
 
 ![A wrecked depot, a broken road and a reserve trench being dug](docs/screenshots/11-depot-wrecked-road-broken.jpg)
 
+**Occupying an old trench.** With armies selected, hover an empty old trench: it lights up and the cursor turns into a spade over a trench. A right click marches the army there and moves it in, most of the digging already done. Several armies split the trench between them, and meeting the enemy on the way does not cancel the order.
+
+![Hovering an old trench with an army selected: the trench lights up and the cursor changes](docs/screenshots/13-occupy-old-trench.jpg)
+
 Engineering companies are bought in the store, at most two at a time.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
@@ -74,7 +78,7 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Fog of war.** You only see near your own units and along roads your armies touch. Seen-then-lost enemies show as fading ghosts. The computer plays under the same fog.
 - **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked, shut by shelling, or cut off from its holder's edge by road. An army that retreats from a depot wrecks it. Towns pay points.
 - **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
-- **Trench works.** Wire, bunkers, old trenches either side can re-occupy, retreats and fall-back lines, and a tiredness meter.
+- **Trench works.** Wire, bunkers, old trenches either side can re-occupy (right click one to march in), retreats and fall-back lines, and a tiredness meter.
 - **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.
 - **Interface.** Army roster, warnings, clickable event log, hover tips, waypoints and groups, and distinct move and attack markers.
 
@@ -117,6 +121,7 @@ node src/checks6/flank.js
 | --- | --- |
 | Left click / drag box | Select (`Shift` adds, `Tab` cycles) |
 | Right click | March there, or attack an enemy |
+| Right click an old trench | March there and occupy it (the cursor changes over one) |
 | `Shift` + right click | Add a stop to the march |
 | `Alt` + right click | March there and dig in |
 | `E` | Entrench / leave trench (guns: deploy / limber up) |

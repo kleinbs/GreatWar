@@ -1159,13 +1159,20 @@ const Sim = (() => {
       (rank % 2 ? right : left).push(chunk);
     }
     army.dots = [].concat(...left.reverse(), ...right);
-    if (army.order && army.order.entrench) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' met the enemy and dropped its order to entrench' });
+    // An order to occupy an old trench survives contact: the line keeps edging towards it.
+    const occupy = army.order && army.order.occupy != null && sim.works.some(work => work.id === army.order.occupy) ? army.order : null;
+    if (army.order && army.order.entrench && !occupy) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' met the enemy and dropped its order to entrench' });
     army.mode = 'line';
     if (enemy) { const point = aimPoint(army, enemy); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
     else army.facing = army.heading;
     army.width = desiredWidth(army, enemy && army.nearDist < C.RELEASE ? enemy : null);
     const rally = army.routed != null && sim.time - army.routed < 90 && army.order && army.order.entrench;
     army.order = null; army.withdraw = false; army.trail.length = 0; army.entering = false;
+    if (occupy) {
+      army.order = occupy; occupy.path = null;
+      if (enemy) { const point = aimPoint(army, enemy); army.withdraw = dist(occupy.x, occupy.y, point.x, point.y) > dist(army.x, army.y, point.x, point.y); }
+      if (army.withdraw) occupy.path = route(sim, army.x, army.y, occupy.x, occupy.y);       // backwards: it marches there in column
+    }
     if (rally) entrench(sim, army);               // a beaten army caught on its way back digs in where it stands
   }
 
@@ -1186,7 +1193,7 @@ const Sim = (() => {
     if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null;
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null; army.occupyShare = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {
@@ -1194,6 +1201,15 @@ const Sim = (() => {
       const point = aimPoint(army, enemy);
       army.withdraw = dist(x, y, point.x, point.y) > dist(army.x, army.y, point.x, point.y);
     } else army.withdraw = false;
+    return true;
+  }
+
+  // March to an old trench and move into it. Unlike a plain march-and-dig, meeting the enemy on the way
+  // does not drop the order: the army deploys and keeps edging forward in line until it reaches the trench.
+  // share: the length of trench this army is to take when several armies split one between them.
+  function orderOccupy(sim, army, work, x, y, share) {
+    if (!orderMove(sim, army, x, y, true) || !army.order) return false;
+    army.order.occupy = work.id; army.occupyShare = share || null;
     return true;
   }
 
@@ -1224,8 +1240,9 @@ const Sim = (() => {
     let onTop = friendTrenchDist(sim, army, army.x, army.y) < C.TRENCH_GAP;
     // An old trench close by: move into it. Most of the digging is done already.
     const oldWork = onTop ? null : workAt(sim, army.x, army.y);
+    const share = army.occupyShare; army.occupyShare = null;
     if (oldWork) {
-      takeWork(sim, army, oldWork, width, army.facing);
+      takeWork(sim, army, oldWork, share ? Math.min(width, share / 1.5) : width, army.facing);
       army.dig = C.REOCCUPY_DIG; army.how = 'old@' + (sim.time | 0); army.reoccupied = sim.time;
       trimFriendly(sim, army); trimEnemy(sim, army); computeBody(army);
       if (dist(startX, startY, army.x, army.y) > 30) { army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }
@@ -3332,7 +3349,7 @@ const Sim = (() => {
   // FILE sim/end.js : closes the Sim module and lists the functions the AI and UI may call.
   const strength = (sim, side) => sim.armies.reduce((total, army) => total + (army.alive && army.side === side ? army.dots.length : 0), 0);
 
-  return { C, forestAt, forestCover, create, step, orderMove, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
+  return { C, forestAt, forestCover, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, stamina,
     engineerJob, cancelJob, cantJob, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,

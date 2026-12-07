@@ -30,6 +30,54 @@
     if (blocked && !armies.some(army => army.charge)) toast(blocked === 1 && armies.length === 1 ? armies[0].name + ' is entrenched and cannot move. Leave the trenches first.' : blocked + ' entrenched ' + (blocked === 1 ? 'army' : 'armies') + ' stayed put. Leave the trenches first.');
     refreshPanel();
   }
+  // Right click on an empty old trench you have seen: march there and move into it.
+  // The trench under a point, if the selection could occupy it (only armies, not one just leaving or running).
+  function occupyTarget(point) {
+    if (!point || armed) return null;
+    const armies = selectedArmies().filter(army => !army.rout);
+    if (!armies.length || armies.every(army => army.entrenched || army.leaving > 0)) return null;
+    if (armyAt(point.x, point.y, 1) || gunAt(point.x, point.y, 1)) return null;     // an enemy under the mouse means attack
+    const work = Sim.workAt(sim, point.x, point.y, Math.max(22, 14 / cam.scale));
+    return work && workSeen.has(work.id) ? work : null;
+  }
+  // Each army takes its own stretch of the trench, in the order they stand along it.
+  function cmdOccupy(work, wx, wy) {
+    leavePlan(selectedArmies());
+    const armies = selectedArmies().filter(army => !army.rout);
+    const rightX = -Math.sin(work.facing), rightY = Math.cos(work.facing);
+    const along = (x, y) => (x - work.x) * rightX + (y - work.y) * rightY;
+    armies.sort((first, second) => along(first.x, first.y) - along(second.x, second.y));
+    let blocked = 0;
+    armies.forEach((army, i) => {
+      queue.delete(army.id);
+      if (army.job) Sim.cancelJob(sim, army, true);
+      // One army: the stretch nearest the click. Several: the trench split evenly between them.
+      const lateral = armies.length === 1 ? along(wx, wy) : (-0.5 + (i + 0.5) / armies.length) * work.width;
+      const spot = Sim.closestOnLine(work, work.x + rightX * lateral, work.y + rightY * lateral);
+      if (!Sim.orderOccupy(sim, army, work, spot.x, spot.y, armies.length > 1 ? work.width / armies.length : null)) blocked++;
+    });
+    const centre = Sim.closestOnLine(work, wx, wy);
+    if (blocked === armies.length) addMarker('no', centre.x, centre.y); else addMarker('dig', centre.x, centre.y);
+    if (blocked) toast(blocked === 1 && armies.length === 1 ? armies[0].name + ' is entrenched and cannot move. Leave the trenches first.' : blocked + ' entrenched ' + (blocked === 1 ? 'army' : 'armies') + ' stayed put. Leave the trenches first.');
+    else toast(armies.length === 1 ? armies[0].name + ' is marching to occupy the old trench.' : armies.length + ' armies are marching to occupy the old trench.');
+    refreshPanel();
+  }
+  // A cursor that shows a right click will occupy the trench under it: a spade over a trench line.
+  const OCCUPY_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
+    '<path d="M3 22 L9 18 L15 22 L21 18 L29 22" fill="none" stroke="#1d1a12" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M3 22 L9 18 L15 22 L21 18 L29 22" fill="none" stroke="#f0c85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M16 2 V10" stroke="#1d1a12" stroke-width="5" stroke-linecap="round"/><path d="M16 2 V10" stroke="#fff6d8" stroke-width="2.4" stroke-linecap="round"/>' +
+    '<path d="M11 9 H21 L16 15 Z" fill="#fff6d8" stroke="#1d1a12" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '</svg>') + '") 16 18, pointer';
+  let occupyCursor = false;
+  function updateOccupyCursor() {
+    const want = !!occupyTarget(hover);
+    if (want === occupyCursor) return;
+    occupyCursor = want;
+    if (!armed) canvas.style.cursor = want ? OCCUPY_CURSOR : '';
+  }
+
   // Shift + right click: add a stop after the current march (or start one).
   function cmdWaypoint(wx, wy, digIn) {
     leavePlan(selectedArmies());
@@ -108,7 +156,7 @@
     $('gMarch').setAttribute('aria-pressed', armed === 'dig'); $('gFire').setAttribute('aria-pressed', armed === 'fire');
     $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
-    canvas.style.cursor = armed ? 'cell' : '';
+    canvas.style.cursor = armed ? 'cell' : ''; occupyCursor = false;
     $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
     if (!$('eActions').hidden) refreshEngineerButtons(selectedArmies());
     refreshBanner();

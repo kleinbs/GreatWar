@@ -151,13 +151,20 @@
       (rank % 2 ? right : left).push(chunk);
     }
     army.dots = [].concat(...left.reverse(), ...right);
-    if (army.order && army.order.entrench) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' met the enemy and dropped its order to entrench' });
+    // An order to occupy an old trench survives contact: the line keeps edging towards it.
+    const occupy = army.order && army.order.occupy != null && sim.works.some(work => work.id === army.order.occupy) ? army.order : null;
+    if (army.order && army.order.entrench && !occupy) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' met the enemy and dropped its order to entrench' });
     army.mode = 'line';
     if (enemy) { const point = aimPoint(army, enemy); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
     else army.facing = army.heading;
     army.width = desiredWidth(army, enemy && army.nearDist < C.RELEASE ? enemy : null);
     const rally = army.routed != null && sim.time - army.routed < 90 && army.order && army.order.entrench;
     army.order = null; army.withdraw = false; army.trail.length = 0; army.entering = false;
+    if (occupy) {
+      army.order = occupy; occupy.path = null;
+      if (enemy) { const point = aimPoint(army, enemy); army.withdraw = dist(occupy.x, occupy.y, point.x, point.y) > dist(army.x, army.y, point.x, point.y); }
+      if (army.withdraw) occupy.path = route(sim, army.x, army.y, occupy.x, occupy.y);       // backwards: it marches there in column
+    }
     if (rally) entrench(sim, army);               // a beaten army caught on its way back digs in where it stands
   }
 
