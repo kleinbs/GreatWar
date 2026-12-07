@@ -1,6 +1,10 @@
   // FILE ui/pointer.js : mouse and touch input on the map.
   /* ---------- pointer input ---------- */
   let drag = null, hover = null;      // hover: where the mouse is on the map, for the dig preview
+  let shiftHeld = false;              // for previews that change with Shift (queuing engineer jobs)
+  addEventListener('keydown', e => { if (e.key === 'Shift') shiftHeld = true; });
+  addEventListener('keyup', e => { if (e.key === 'Shift') shiftHeld = false; });
+  addEventListener('blur', () => { shiftHeld = false; });
   const pointers = new Map();
   let pinch = null;
   const pointerPos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -40,7 +44,7 @@
   canvas.addEventListener('pointerleave', () => { hover = null; updateOccupyCursor(); });
   canvas.addEventListener('pointermove', e => {
     const p = pointerPos(e);
-    hover = e.pointerType === 'touch' ? null : toWorld(p.x, p.y);
+    hover = e.pointerType === 'touch' ? null : toWorld(p.x, p.y); shiftHeld = e.shiftKey;
     updateOccupyCursor();
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
     if (pinch && pointers.size === 2) {
@@ -82,8 +86,8 @@
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
-    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null); if (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job)) arm(null); return; }
-    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null); arm(null); return; }
+    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null, gesture.shift); if (!gesture.shift && (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job))) arm(null); return; }
+    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null, gesture.shift); if (!gesture.shift) arm(null); return; }
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();

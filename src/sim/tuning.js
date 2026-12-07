@@ -167,7 +167,7 @@
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
     RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
-    DEPOT_LINK: 140,           // a depot pays only with an open road (to its holder's own edge) passing this close
+    DEPOT_LINK: 140,           // the map lays a road to any depot further than about 0.6 of this from a road
     DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
     DEPOT_SHUT: 40,            // ... shuts it for this many seconds
     TRAIN_TIME: 14,            // seconds a supply train takes to run in before each reinforcement
@@ -258,6 +258,7 @@
     ENG_WRECK: 20,             // seconds to wreck a rail depot
     ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
     ENG_SITE: 45,              // engineers work within this distance of the job
+    ENG_QUEUE_MAX: 8,          // jobs a company can have waiting after its current one (my guess)
 
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel

@@ -31,21 +31,16 @@
   }
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
-  // and shells, so losing one costs a third, not everything. A depot pays only while it is whole (not wrecked by
-  // engineers or a retreating army, and not shut by shelling) and linked to its holder's own edge by an open road.
+  // and shells, so losing one costs a third, not everything. A depot pays only while it is whole: not wrecked by
+  // engineers or a retreating army, and not shut by shelling. (Brian, later on 12-07: a captured depot does not need
+  // a road back to your line; he only wanted every depot to have a road to it, which the map lays.)
   // A depot, like a town, belongs to the side with an army beside it when the enemy has none there,
   // and stays theirs until it is taken.
-  function depotLinked(sim, depot, side) {
-    const perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return true;
-    for (const node of nodesNear(sim.net, depot.x, depot.y, C.DEPOT_LINK)) if (perRoad.some(reach => reach.quality[node] > 0)) return true;
-    return false;
-  }
   // Why a depot pays its holder nothing just now, or '' if it pays.
   function depotWhy(sim, depot) {
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
-    if (!depotLinked(sim, depot, depot.owner)) return 'no open road to it from its holder\'s side';
     return '';
   }
   function updateRail(sim) {

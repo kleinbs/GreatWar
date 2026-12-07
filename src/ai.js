@@ -382,8 +382,7 @@ const AI = (() => {
 
   // FILE ai/engineers.js : the computer's engineering companies: what job each takes on next, under the same fog and rules as the player.
   // Each free company takes the most useful job it can reach without walking into known enemies, in this order:
-  // wreck a depot about to be lost, repair a wrecked depot it holds, road to a depot of its own that has no open
-  // road, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
+  // wreck a depot about to be lost, repair a wrecked depot it holds, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
   // the firing line, a reserve trench behind the line, and last, break an enemy side road it can see.
   function handleEngineers(ai, engineers, mine, foes) {
     const sim = ai.sim, side = ai.side, back = side === 0 ? -1 : 1;
@@ -440,10 +439,7 @@ const AI = (() => {
       }
       // 2. A wrecked depot that is ours (or that nobody holds, behind our line): repair it.
       for (const depot of sim.depots) if (!done && depot.wrecked && known(depot.x, depot.y) && (depot.owner === side || (depot.owner < 0 && safe(depot.x, depot.y, 500))) && safe(depot.x, depot.y, 330) && clearWay(company, depot.x, depot.y)) done = give(company, 'depot', depot.x, depot.y);
-      // 3. A depot of ours with no open road to it: lay one.
-      for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked && depot.why && depot.why.startsWith('no open road')) {
-        const way = roadTo(depot.x, depot.y, 20); if (way) done = give(company, 'road', way.x, way.y, way.x2, way.y2);
-      }
+      // 3. (Dropped 12-07: a captured depot no longer needs a road back to its holder.)
       // 4. An army of ours that is cut off (a wide flank, a raid): a road out to it.
       for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {
         const way = roadTo(army.x, army.y, 140);
