@@ -34,45 +34,49 @@
     return road.pointYs[i] + (road.pointYs[i + 1] - road.pointYs[i]) * (along - i);
   }
 
-  // Is this road blocked for this army? Yes when an enemy formation sits on the road
-  // between the army and its side's map edge, where the off-map supply base is.
-  function roadBlocked(sim, road, army) {
-    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== army.side && !enemy.charge) for (const point of enemy.body) {
-      if (Math.abs(point.y - roadY(road, point.x)) < C.ROAD_BLOCK && (army.side === 0 ? point.x < army.x : point.x > army.x)) return true;
-    }
-    return false;
-  }
-  // Each army keeps its own list of open roads. A road shows as cut for the side when any army has lost it.
+  // Each army keeps its own list of the main roads that supply it (army.roads), how well it is supplied (army.supplyShare,
+  // 0 to 1: the share of main roads that reach it, a road that comes over a broken stretch counting BREAK_SUPPLY), and the
+  // way its reinforcements come up (army.supplyBest). A road shows as cut for the side when any army has lost it.
   function updateRoads(sim) {
+    updateNetSupply(sim);
+    if (sim.roadsAt === sim.supplyAt) return;
+    sim.roadsAt = sim.supplyAt;
     for (const road of sim.roads) { road.cut[0] = false; road.cut[1] = false; }
-    for (const army of sim.armies) if (army.alive) {
-      army.roads = sim.roads.filter(road => { const blocked = roadBlocked(sim, road, army); if (blocked) road.cut[army.side] = true; return !blocked; });
+    for (const army of sim.armies) if (army.alive && !army.parent) {
+      const supply = supplyAt(sim, army.side, army.x, army.y);
+      army.roads = supply.open.map(r => sim.roads[r]); army.supplyShare = supply.share; army.supplyBest = supply.best;
+      sim.roads.forEach((road, r) => { if (!supply.open.includes(r)) road.cut[army.side] = true; });
     }
     for (const side of [0, 1]) sim.roadsOpen[side] = sim.roads.filter(road => !road.cut[side]).length;
   }
+  // How many men an army can hold: an engineering company is far smaller than an army.
+  const capOf = army => army.engineer ? C.ENG_DOTS : C.MAX_ARMY;
 
-  // Each convoy brings every army up to REINF_DOTS, scaled down by the share of its roads that are cut.
+  // Each convoy brings every army up to REINF_DOTS, scaled by how well it is supplied and by the railway.
+  // The men come up along the roads that reach it, side roads included.
   function reinforce(sim, side) {
     let total = 0, cutArmies = 0;
     for (const army of sim.armies) if (army.alive && army.side === side && !army.parent) {
-      const openRoads = army.roads || sim.roads;
-      if (openRoads.length < sim.roads.length) cutArmies++;
-      const quota = Math.round(C.REINF_DOTS * railBonus(sim, side) * openRoads.length / sim.roads.length);
+      const share = army.supplyShare == null ? 1 : army.supplyShare;
+      if (share < 0.999) cutArmies++;
+      const quota = Math.round(C.REINF_DOTS * (army.engineer ? C.ENG_DOTS / 300 : 1) * railBonus(sim, side) * share);
       const detached = detOf(sim, army);
-      const arriving = Math.min(quota, C.MAX_ARMY - army.dots.length - (detached ? detached.dots.length : 0));
-      if (arriving <= 0) continue;
-      let road = openRoads[0];
-      for (const option of openRoads) if (Math.abs(roadY(option, army.x) - army.y) < Math.abs(roadY(road, army.x) - army.y)) road = option;
+      const arriving = Math.min(quota, capOf(army) - army.dots.length - (detached ? detached.dots.length : 0));
+      if (arriving <= 0 || !army.supplyBest) continue;
+      const path = supplyPath(sim, side, army.supplyBest);
+      if (!path.length) continue;
+      const back = side === 0 ? -1 : 1;
       for (let k = 0; k < arriving; k++) {
-        const x = side === 0 ? 4 - k * 5 : C.W - 4 + k * 5;   // they come up the road in a file
-        army.dots.push({ x, y: roadY(road, x), jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, via: road, reinf: true });
+        const x = path[0].x + back * (4 + k * 5);   // they come up the road in a file
+        army.dots.push({ x, y: path[0].y, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, path, leg: 0, reinf: true });
       }
       total += arriving;
     }
     // Towns pay their holder with every convoy.
     const townsHeld = sim.towns.filter(t => t.owner === side).length;
     sim.points[side] += townsHeld * C.TOWN_POINTS;
-    if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (railBonus(sim, side) > 1 ? ' (doubled by the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army has' : ' armies have') + ' roads cut)' : '') });
+    const bonus = railBonus(sim, side);
+    if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }
 
   function nearOwnLine(army, x, y) {

@@ -266,6 +266,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>V</th><td>general retreat</td></tr>
       <tr><th>Z</th><td>set a fall-back line</td></tr>
       <tr><th>W / K</th><td>wire / bunkers for a trench</td></tr>
+      <tr><th>N · J · U · Y</th><td>engineers: build road · break / repair road · reserve trench · wreck / repair depot (W / K: wire / bunkers)</td></tr>
       <tr><th>R · C · L</th><td>trench: draw a new shape · curve to enemy · connect</td></tr>
       <tr><th>X</th><td>guns: pick a target</td></tr>
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
@@ -357,6 +358,20 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li>A road is cut for an army when an enemy army sits on it between that army and your edge of the map. Each cut road reduces that army's convoy by its share: one of three roads cut means a third fewer reinforcements, and with a single road everything hangs on it. The same applies to the enemy, whose base is off the map to the east.</li>
         <li>An army with roads cut also wastes away: the more of its roads are cut, the faster it loses men. Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
       </ul>
+      <h3>Roads</h3>
+      <ul>
+        <li>Besides the main roads that run from edge to edge, side roads join neighbouring main roads, and a road leads to every rail depot. Columns march 1.6 times faster on any road.</li>
+        <li><b>Supply runs along every road.</b> An army is supplied by a main road when a route along open roads leads from that road's head on your edge to it: along the main road to the point level with the army, or to any side road that passes within 300 of it. An enemy army sitting on a road closes it there, but supply can go round by a side road.</li>
+        <li><b>Broken roads.</b> Engineers can break a stretch of road. It is drawn torn up, it is open ground for marching, and supply that has to come over it arrives at half. Either side's engineers can repair it.</li>
+      </ul>
+      <h3>Engineers</h3>
+      <ul>
+        <li>An <b>engineering company</b> costs 150 points in the store (at most 2). It is 500 men: it fights and can hold a trench, but only a short one well, it never goes over the top, and it is reinforced up to 500.</li>
+        <li>Select it and pick a job; it marches to the work and a ring there fills as it works. It stops work while it is in a fight, pinned down or running, and goes back to it after. A march order takes it off the job.</li>
+        <li><b>Build road</b> (<kbd>N</kbd>, then drag from a road to the spot): laid at about 9 a second, winding round hills. Use it to supply an army on a wide flank: once the road reaches it, the army is supplied along it, and its reinforcements and shell convoys come that way. The enemy can cut it by sitting on it, or break it with engineers.</li>
+        <li><b>Break or repair a road</b> (<kbd>J</kbd>, then click), <b>reserve trench</b> (<kbd>U</kbd>, click or drag along its line: an empty trench any of your armies moves straight into), <b>wire</b> (<kbd>W</kbd>, 60 points) and <b>bunkers</b> (<kbd>K</kbd>, 120 points) for any trench of yours, manned or empty, and <b>wreck or repair a depot</b> (<kbd>Y</kbd>). The instant wire and bunkers for a dug-in army are still there at their old prices.</li>
+        <li>The computer buys engineers once it has a couple of batteries, and uses them under the same rules and the same fog of war.</li>
+      </ul>
       <h3>Old trenches, wire and bunkers</h3>
       <ul>
         <li><b>A trench is as strong as it is well manned.</b> Every army has a proper trench length for its numbers. Stretch the trench much beyond that, by drawing, dragging or connecting it, and it gets weaker in step: at twice the length its men take about twice the losses from rifle fire and bring half the fire against men storming it. Losses thin a trench too. The preview while you shape, and your own trench when selected, are <b>green</b> at 85% strength or better, <b>yellow</b> down to 60%, and <b>red</b> below that.</li>
@@ -379,7 +394,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       </ul>
       <h3>Railway and towns</h3>
       <ul>
-        <li><b>The railway</b> runs from the north edge of the map to the south edge, with three <b>rail depots</b> along it (a goods shed beside the track). The side that holds more depots than the other runs the railway: its reinforcements and its batteries' shells are doubled, a supply train runs in to each of its depots before every convoy, and the line is drawn in its colour. Level on depots, nobody runs it. A depot is taken like a town: have an army close to it when the enemy has none, and it stays yours until they take it. A depot in a town goes with the town.</li>
+        <li><b>The railway</b> runs from the north edge of the map to the south edge, with three <b>rail depots</b> along it (a goods shed beside the track), each with a road to it. <b>Each depot pays its holder</b>: every one adds a third to that side's reinforcements and shells, so all three double them, and losing one costs a third, not everything. A supply train runs in to each paying depot before every convoy. A depot is taken like a town: have an army close to it when the enemy has none. A depot in a town goes with the town.</li>
+        <li><b>A depot pays nothing</b> while it is <b>wrecked</b>, while it is <b>shut by shelling</b> (40 s after a shell bursts beside it), or while there is <b>no open road</b> from it back to its holder's own edge. Its label on the map says which. So a captured depot only pays once the road behind it is clear.</li>
+        <li><b>Wreck it as you leave.</b> An army ordered to retreat (<kbd>V</kbd>) from beside a depot it holds blows it up, unless another of your armies stays there. Engineers can wreck a depot too, and only engineers (either side's) can repair one, in two minutes. So falling back costs the enemy time: they must bring engineers up before the depot they took is worth anything.</li>
         <li><b>Towns</b> stand where the railway crosses a road, and one in each half of the map. A town is yours when you have an army close to it and the enemy has none (select an army and a faint ring round each town shows how close), and it stays yours until they take it. Each town pays 12 points with every convoy and lets you see a little way round it.</li>
       </ul>
       <h3>How armies fight</h3>
@@ -428,6 +445,15 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="bend" type="button" data-tip="Curve the trench forward again to face the enemy in front of it." hidden>Curve (C)</button>
       <button id="drawShape" type="button" data-tip="Then drag on the map to draw a new shape for this trench." aria-pressed="false" hidden>Draw (R)</button>
       <button id="connect" type="button" data-tip="Then click another of your dug-in armies to join the two trenches end to end." aria-pressed="false" hidden>Connect (L)</button>
+    </div>
+    <div id="eActions" hidden>
+      <button id="engRoad" type="button" data-tip="Then drag from a road to where the new road should go. The company lays it at walking pace (about 9 a second). Columns march 1.6 times faster on it, and it carries supply: an army near it is supplied if the road leads home along open roads." aria-pressed="false">Build road (N)</button>
+      <button id="engRoadwork" type="button" data-tip="Then click a road to break it (25 s): it becomes open ground for marching, and supply that has to come over it arrives at half. Click a broken stretch to repair it, yours or the enemy's." aria-pressed="false">Break / repair road (J)</button>
+      <button id="engTrench" type="button" data-tip="Then click, or drag along a line: the company digs an empty reserve trench (45 s). Any of your armies told to dig in there moves straight in, mostly dug already." aria-pressed="false">Reserve trench (U)</button>
+      <button id="engWire" type="button" data-tip="Then click one of your trenches, manned or empty: the company wires it (35 s, 60 points, cheaper than the instant 100)." aria-pressed="false">Wire (W) 60</button>
+      <button id="engBunker" type="button" data-tip="Then click one of your trenches: the company builds bunkers in it (60 s, 120 points, cheaper than the instant 200)." aria-pressed="false">Bunkers (K) 120</button>
+      <button id="engDepot" type="button" data-tip="Then click a rail depot: wreck it (20 s) so it pays nobody, or repair a wrecked one (2 min) so it pays its holder again." aria-pressed="false">Wreck / repair depot (Y)</button>
+      <button id="engCancel" type="button" data-tip="Stop the job. Points are given back for work not done; a road keeps the stretch already laid." hidden>Stop job</button>
     </div>
     <div id="gActions" hidden>
       <button id="gDeploy" type="button" data-tip="Unlimber the guns where they stand. Guns must be deployed to fire; it takes a while either way.">Deploy here (E)</button>

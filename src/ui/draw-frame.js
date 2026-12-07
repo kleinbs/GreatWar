@@ -35,9 +35,13 @@
       }
     }
     ctx.lineCap = 'butt';
+    drawLanes();
+    drawBreaks();
     drawMarks();
     drawTracks();
     drawWorks();
+    drawJobs();
+    drawDepotState();
     ctx.strokeStyle = COLOURS.edge; ctx.lineWidth = 3 / cam.scale; ctx.strokeRect(0, 0, C.W, C.H);
 
     const dot = Math.max(1.5 / cam.scale, Math.min(3.6, 4.4 / Math.sqrt(cam.scale) * 0.5));
@@ -189,6 +193,7 @@
       if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel);
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
+    drawJobPreview();
     if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {

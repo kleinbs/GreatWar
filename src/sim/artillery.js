@@ -104,6 +104,8 @@
   function burst(sim, shell) {
     sim.impacts.push({ x: shell.x, y: shell.y, t: sim.time, r: C.GUN_BLAST });
     shellForest(sim, shell.x, shell.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
+    // A shell bursting by a rail depot shuts it for a while.
+    for (const depot of sim.depots || []) if (depot.owner !== shell.side && dist(depot.x, depot.y, shell.x, shell.y) < C.DEPOT_SHELL) depot.shutUntil = sim.time + C.DEPOT_SHUT;
     const blastSq = C.GUN_BLAST * C.GUN_BLAST;
     for (const army of sim.armies) if (army.alive && army.side !== shell.side && army.dots.length) {
       let killChance;

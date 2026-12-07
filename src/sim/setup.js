@@ -31,8 +31,8 @@
       alive: true, body: [], ranks: [], dots: [], ai: {}
     };
   }
-  function makeArmy(sim, side, count, x, y, heading) {
-    const army = blankArmy(sim, side, count, ordinal(++sim.armyCount[side]) + ' Army', x, y, heading);
+  function makeArmy(sim, side, count, x, y, heading, name) {
+    const army = blankArmy(sim, side, count, name || ordinal(++sim.armyCount[side]) + ' Army', x, y, heading);
     // Straight trail behind the head so the column starts fully formed.
     const trailLength = Math.ceil(count / C.COL_ABREAST) * C.COL_RANK + 20;
     for (let back = trailLength; back > 0; back -= 5) army.trail.push({ x: x - Math.cos(heading) * back, y: y - Math.sin(heading) * back });
@@ -64,7 +64,8 @@
       rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
       planes: [], planesBought: [0, 0], armyCount: [0, 0], armiesBought: [0, 0], works: [], nextWork: 1,
-      plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: []
+      plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: [],
+      lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true
     };
     const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
     const rowShares = [0.2, 0.42, 0.62, 0.82];
@@ -86,6 +87,7 @@
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
     makeRail(sim);
+    makeLanes(sim);
     makeForests(sim);
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {

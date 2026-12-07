@@ -200,6 +200,9 @@ const AI = (() => {
       if (best) Sim.setFallback(sim, army, best.x, best.y);
     }
     if (armies < 4 && canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+    // An engineering company once it has a couple of batteries, a second one with a big army.
+    const companies = sim.armies.filter(army => army.alive && army.side === side && army.engineer).length;
+    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { Sim.buy(sim, side, 'engineers'); return; }
     if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { Sim.buy(sim, side, 'scout'); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;
@@ -377,13 +380,124 @@ const AI = (() => {
     }
   }
 
+  // FILE ai/engineers.js : the computer's engineering companies: what job each takes on next, under the same fog and rules as the player.
+  // Each free company takes the most useful job it can reach without walking into known enemies, in this order:
+  // wreck a depot about to be lost, repair a wrecked depot it holds, road to a depot of its own that has no open
+  // road, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
+  // the firing line, a reserve trench behind the line, and last, break an enemy side road it can see.
+  function handleEngineers(ai, engineers, mine, foes) {
+    const sim = ai.sim, side = ai.side, back = side === 0 ? -1 : 1;
+    const sight = sim.sight && sim.sight[side];
+    const known = (x, y) => !sight || Sim.seen(sight, x, y);
+    const safe = (x, y, margin) => foeDist(foes, x, y) > (margin || 380);
+    const taken = new Set(engineers.filter(company => company.job).map(company => company.job.kind + ':' + Math.round(company.job.x / 50) + ':' + Math.round(company.job.y / 50)));
+    const give = (company, kind, x, y, x2, y2) => {
+      if (Sim.cantJob(sim, company, kind, x, y, x2, y2)) return false;
+      const key = kind + ':' + Math.round(x / 50) + ':' + Math.round(y / 50);
+      if (taken.has(key)) return false;
+      if (!Sim.engineerJob(sim, company, kind, x, y, x2, y2)) return false;
+      taken.add(key); company.ai.jobAt = sim.time; return true;
+    };
+    // Is the straight way from a company to a spot clear of known enemies?
+    const clearWay = (company, x, y) => { for (let k = 1; k <= 8; k++) { const px = company.x + (x - company.x) * k / 8, py = company.y + (y - company.y) * k / 8; if (!safe(px, py, 300)) return false; } return true; };
+    // A road from the nearest point of our open network to a spot: the drag start and end, or null.
+    const roadTo = (x, y, standOff) => {
+      const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return null;
+      let best = null, bestScore = Infinity;
+      for (let i = 0; i < net.xs.length; i += 1) {
+        if (net.broken[i] || !perRoad.some(reach => reach.quality[i] >= 1)) continue;
+        const d = Sim.dist(net.xs[i], net.ys[i], x, y);
+        if (d < 150 || d > C.ENG_ROAD_MAX * 0.8 || !safe(net.xs[i], net.ys[i], 350)) continue;
+        if (d < bestScore) { bestScore = d; best = { x: net.xs[i], y: net.ys[i] }; }
+      }
+      if (!best) return null;
+      // Stop short of the spot, on our own side of it.
+      const d = Sim.dist(best.x, best.y, x, y), endX = x + (best.x - x) / d * (standOff || 0), endY = y + (best.y - y) / d * (standOff || 0);
+      const path = Sim.layLane(sim, best.x, best.y, endX, endY);
+      if (path.some(point => !safe(point.x, point.y, 260))) return null;
+      return { x: best.x, y: best.y, x2: endX, y2: endY };
+    };
+    const strengthNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
+    for (const company of engineers) {
+      // Caught in a fight at its work: give the job up and pull back out of rifle range, unless it is wrecking a depot.
+      if (!company.rout && !(company.job && company.job.kind === 'wreck') && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
+        company.ai.pulledAt = sim.time;
+        if (company.entrenched) continue;                  // dug in: it holds its trench like any army
+        Sim.cancelJob(sim, company);
+        const foe = company.near; company.ai.jobAt = sim.time + 20;
+        if (foe) { const away = Math.atan2(company.y - foe.y, company.x - foe.x); Sim.orderMove(sim, company, company.x + Math.cos(away) * 450, company.y + Math.sin(away) * 450); }
+        continue;
+      }
+      if (company.rout || company.job) continue;
+      if (sim.time - (company.ai.jobAt || -99) < 3) continue;
+      const notes = company.ai;
+      // 1. A depot we hold with the enemy closing in and nobody of ours left to hold it: wreck it before it goes.
+      let done = false;
+      for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked) {
+        const threat = foeDist(foes, depot.x, depot.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, depot.x, depot.y) < C.DEPOT_HOLD + 60);
+        const outnumbered = strengthNear(foes, depot.x, depot.y, 700) > 1.5 * strengthNear(mine, depot.x, depot.y, 700);
+        if (threat < 450 && !held && outnumbered && Sim.dist(company.x, company.y, depot.x, depot.y) < 900 && threat > 200) done = give(company, 'depot', depot.x, depot.y);
+      }
+      // 2. A wrecked depot that is ours (or that nobody holds, behind our line): repair it.
+      for (const depot of sim.depots) if (!done && depot.wrecked && known(depot.x, depot.y) && (depot.owner === side || (depot.owner < 0 && safe(depot.x, depot.y, 500))) && safe(depot.x, depot.y, 330) && clearWay(company, depot.x, depot.y)) done = give(company, 'depot', depot.x, depot.y);
+      // 3. A depot of ours with no open road to it: lay one.
+      for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked && depot.why && depot.why.startsWith('no open road')) {
+        const way = roadTo(depot.x, depot.y, 20); if (way) done = give(company, 'road', way.x, way.y, way.x2, way.y2);
+      }
+      // 4. An army of ours that is cut off (a wide flank, a raid): a road out to it.
+      for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {
+        const way = roadTo(army.x, army.y, 140);
+        if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
+      }
+      // 5. A break on our side of the line: repair it.
+      for (const roadBreak of sim.breaks) if (!done && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
+      // 6. Works for a trench in the firing line: bunkers where the shells fall, wire where the enemy could charge.
+      const points = sim.points[side];
+      for (const army of mine) if (!done && army.entrenched && !army.parent && !army.engineer) {
+        // Only where the men can work out of rifle range of the enemy.
+        if (!safe(army.x + back * 40, army.y, C.FIRE + 80)) continue;
+        if (!army.bunker && sim.time - (army.shelled || -999) < 40 && points >= C.ENG_BUNKER_COST + 60) done = give(company, 'bunker', army.x, army.y);
+        else if (!(army.wire > 0.4) && army.intel && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.ENG_WIRE_COST + 60) done = give(company, 'wire', army.x, army.y);
+      }
+      // 7. A reserve trench behind the line, for the armies in front to fall back into (at most 3 at a time).
+      const reserves = sim.works.filter(work => work.side === side && work.reserve).length;
+      if (!done && reserves < 3) {
+        const front = mine.filter(army => army.entrenched && !army.parent && !army.engineer && army.intel && army.intel.nearDist < 900)
+          .filter(army => !sim.works.some(work => work.side === side && Sim.dist(work.x, work.y, army.x + back * 380, army.y) < 260));
+        const army = front.sort((p, q) => Sim.dist(company.x, company.y, p.x, p.y) - Sim.dist(company.x, company.y, q.x, q.y))[0];
+        if (army) {
+          const x = army.x + back * 380, y = army.y, half = Math.min(C.ENG_TRENCH_MAX, army.width * 0.8) / 2;
+          if (x > 80 && x < C.W - 80 && safe(x, y, 450)) done = give(company, 'trench', x, y - half, x, y + half);
+        }
+      }
+      // 8. An enemy side road we can see, away from their troops: break it.
+      if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side) {
+        for (let k = 0; k < Math.floor(lane.built); k += 4) {
+          const point = lane.pts[k];
+          if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
+        }
+      }
+      // Nothing to do: wait behind the middle of our line, out of harm's way.
+      if (!done && !company.order && sim.time - (notes.parkAt || -99) > 20) {
+        notes.parkAt = sim.time;
+        const line = mine.filter(army => !army.parent && !army.engineer);
+        if (line.length) {
+          let x = 0, y = 0; line.forEach(army => { x += army.x; y += army.y; }); x /= line.length; y /= line.length;
+          x = Math.max(120, Math.min(C.W - 120, x + back * 450));
+          if (Sim.dist(company.x, company.y, x, y) > 200 && safe(x, y, 450)) Sim.orderMove(sim, company, x, y);
+        }
+      }
+    }
+  }
   // FILE ai/update.js : update(): the computer's decision loop, once a second.
   function update(ai, dt) {
     ai.clock += dt;
     if (ai.clock < 1) return;
     const elapsed = ai.clock; ai.clock = 0;
     const sim = ai.sim; SIM = sim;
-    const mine = sim.armies.filter(army => army.alive && army.side === ai.side);
+    const everyone = sim.armies.filter(army => army.alive && army.side === ai.side);
+    // Engineering companies have their own jobs (ai/engineers.js); the rest of this works the armies.
+    const mine = everyone.filter(army => !army.engineer), engineers = everyone.filter(army => army.engineer);
     if (!mine.length) return;
     const foes = knownFoes(ai);
     // What each of our armies knows to be nearest: the nearest enemy it can see or remembers.
@@ -393,6 +507,8 @@ const AI = (() => {
       for (const foe of foes) { const gap = Sim.bodyDist(army, foe); if (gap.d < k.nearDist) { k.nearDist = gap.d; k.near = foe; k.nearPt = gap.pt; } }
     }
     handleGuns(ai, mine, foes, elapsed);
+    for (const company of engineers) { if (company.near && company.near.alive) company.intel = { near: company.near, nearDist: company.nearDist, nearPt: company.nearPt }; }
+    handleEngineers(ai, engineers, mine, foes);
     if (!foes.length) { explore(ai, mine); return; }
     handlePlanes(ai, mine, foes);
     const foeById = id => foes.find(foe => foe.id === id);

@@ -266,6 +266,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>V</th><td>general retreat</td></tr>
       <tr><th>Z</th><td>set a fall-back line</td></tr>
       <tr><th>W / K</th><td>wire / bunkers for a trench</td></tr>
+      <tr><th>N · J · U · Y</th><td>engineers: build road · break / repair road · reserve trench · wreck / repair depot (W / K: wire / bunkers)</td></tr>
       <tr><th>R · C · L</th><td>trench: draw a new shape · curve to enemy · connect</td></tr>
       <tr><th>X</th><td>guns: pick a target</td></tr>
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
@@ -357,6 +358,20 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li>A road is cut for an army when an enemy army sits on it between that army and your edge of the map. Each cut road reduces that army's convoy by its share: one of three roads cut means a third fewer reinforcements, and with a single road everything hangs on it. The same applies to the enemy, whose base is off the map to the east.</li>
         <li>An army with roads cut also wastes away: the more of its roads are cut, the faster it loses men. Reinforcements on the march are helpless. Any that run into an enemy army on the way are destroyed.</li>
       </ul>
+      <h3>Roads</h3>
+      <ul>
+        <li>Besides the main roads that run from edge to edge, side roads join neighbouring main roads, and a road leads to every rail depot. Columns march 1.6 times faster on any road.</li>
+        <li><b>Supply runs along every road.</b> An army is supplied by a main road when a route along open roads leads from that road's head on your edge to it: along the main road to the point level with the army, or to any side road that passes within 300 of it. An enemy army sitting on a road closes it there, but supply can go round by a side road.</li>
+        <li><b>Broken roads.</b> Engineers can break a stretch of road. It is drawn torn up, it is open ground for marching, and supply that has to come over it arrives at half. Either side's engineers can repair it.</li>
+      </ul>
+      <h3>Engineers</h3>
+      <ul>
+        <li>An <b>engineering company</b> costs 150 points in the store (at most 2). It is 500 men: it fights and can hold a trench, but only a short one well, it never goes over the top, and it is reinforced up to 500.</li>
+        <li>Select it and pick a job; it marches to the work and a ring there fills as it works. It stops work while it is in a fight, pinned down or running, and goes back to it after. A march order takes it off the job.</li>
+        <li><b>Build road</b> (<kbd>N</kbd>, then drag from a road to the spot): laid at about 9 a second, winding round hills. Use it to supply an army on a wide flank: once the road reaches it, the army is supplied along it, and its reinforcements and shell convoys come that way. The enemy can cut it by sitting on it, or break it with engineers.</li>
+        <li><b>Break or repair a road</b> (<kbd>J</kbd>, then click), <b>reserve trench</b> (<kbd>U</kbd>, click or drag along its line: an empty trench any of your armies moves straight into), <b>wire</b> (<kbd>W</kbd>, 60 points) and <b>bunkers</b> (<kbd>K</kbd>, 120 points) for any trench of yours, manned or empty, and <b>wreck or repair a depot</b> (<kbd>Y</kbd>). The instant wire and bunkers for a dug-in army are still there at their old prices.</li>
+        <li>The computer buys engineers once it has a couple of batteries, and uses them under the same rules and the same fog of war.</li>
+      </ul>
       <h3>Old trenches, wire and bunkers</h3>
       <ul>
         <li><b>A trench is as strong as it is well manned.</b> Every army has a proper trench length for its numbers. Stretch the trench much beyond that, by drawing, dragging or connecting it, and it gets weaker in step: at twice the length its men take about twice the losses from rifle fire and bring half the fire against men storming it. Losses thin a trench too. The preview while you shape, and your own trench when selected, are <b>green</b> at 85% strength or better, <b>yellow</b> down to 60%, and <b>red</b> below that.</li>
@@ -379,7 +394,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       </ul>
       <h3>Railway and towns</h3>
       <ul>
-        <li><b>The railway</b> runs from the north edge of the map to the south edge, with three <b>rail depots</b> along it (a goods shed beside the track). The side that holds more depots than the other runs the railway: its reinforcements and its batteries' shells are doubled, a supply train runs in to each of its depots before every convoy, and the line is drawn in its colour. Level on depots, nobody runs it. A depot is taken like a town: have an army close to it when the enemy has none, and it stays yours until they take it. A depot in a town goes with the town.</li>
+        <li><b>The railway</b> runs from the north edge of the map to the south edge, with three <b>rail depots</b> along it (a goods shed beside the track), each with a road to it. <b>Each depot pays its holder</b>: every one adds a third to that side's reinforcements and shells, so all three double them, and losing one costs a third, not everything. A supply train runs in to each paying depot before every convoy. A depot is taken like a town: have an army close to it when the enemy has none. A depot in a town goes with the town.</li>
+        <li><b>A depot pays nothing</b> while it is <b>wrecked</b>, while it is <b>shut by shelling</b> (40 s after a shell bursts beside it), or while there is <b>no open road</b> from it back to its holder's own edge. Its label on the map says which. So a captured depot only pays once the road behind it is clear.</li>
+        <li><b>Wreck it as you leave.</b> An army ordered to retreat (<kbd>V</kbd>) from beside a depot it holds blows it up, unless another of your armies stays there. Engineers can wreck a depot too, and only engineers (either side's) can repair one, in two minutes. So falling back costs the enemy time: they must bring engineers up before the depot they took is worth anything.</li>
         <li><b>Towns</b> stand where the railway crosses a road, and one in each half of the map. A town is yours when you have an army close to it and the enemy has none (select an army and a faint ring round each town shows how close), and it stays yours until they take it. Each town pays 12 points with every convoy and lets you see a little way round it.</li>
       </ul>
       <h3>How armies fight</h3>
@@ -428,6 +445,15 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="bend" type="button" data-tip="Curve the trench forward again to face the enemy in front of it." hidden>Curve (C)</button>
       <button id="drawShape" type="button" data-tip="Then drag on the map to draw a new shape for this trench." aria-pressed="false" hidden>Draw (R)</button>
       <button id="connect" type="button" data-tip="Then click another of your dug-in armies to join the two trenches end to end." aria-pressed="false" hidden>Connect (L)</button>
+    </div>
+    <div id="eActions" hidden>
+      <button id="engRoad" type="button" data-tip="Then drag from a road to where the new road should go. The company lays it at walking pace (about 9 a second). Columns march 1.6 times faster on it, and it carries supply: an army near it is supplied if the road leads home along open roads." aria-pressed="false">Build road (N)</button>
+      <button id="engRoadwork" type="button" data-tip="Then click a road to break it (25 s): it becomes open ground for marching, and supply that has to come over it arrives at half. Click a broken stretch to repair it, yours or the enemy's." aria-pressed="false">Break / repair road (J)</button>
+      <button id="engTrench" type="button" data-tip="Then click, or drag along a line: the company digs an empty reserve trench (45 s). Any of your armies told to dig in there moves straight in, mostly dug already." aria-pressed="false">Reserve trench (U)</button>
+      <button id="engWire" type="button" data-tip="Then click one of your trenches, manned or empty: the company wires it (35 s, 60 points, cheaper than the instant 100)." aria-pressed="false">Wire (W) 60</button>
+      <button id="engBunker" type="button" data-tip="Then click one of your trenches: the company builds bunkers in it (60 s, 120 points, cheaper than the instant 200)." aria-pressed="false">Bunkers (K) 120</button>
+      <button id="engDepot" type="button" data-tip="Then click a rail depot: wreck it (20 s) so it pays nobody, or repair a wrecked one (2 min) so it pays its holder again." aria-pressed="false">Wreck / repair depot (Y)</button>
+      <button id="engCancel" type="button" data-tip="Stop the job. Points are given back for work not done; a road keeps the stretch already laid." hidden>Stop job</button>
     </div>
     <div id="gActions" hidden>
       <button id="gDeploy" type="button" data-tip="Unlimber the guns where they stand. Guns must be deployed to fire; it takes a while either way.">Deploy here (E)</button>
@@ -619,7 +645,10 @@ const Sim = (() => {
     // The railway and the towns. All first guesses.
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
-    RAIL_BONUS: 2,             // reinforcements and shells are multiplied by this for a side that holds the railway with a clear run to a map edge
+    RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
+    DEPOT_LINK: 140,           // a depot pays only with an open road (to its holder's own edge) passing this close
+    DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
+    DEPOT_SHUT: 40,            // ... shuts it for this many seconds
     TRAIN_TIME: 14,            // seconds a supply train takes to run in before each reinforcement
     TOWN_HOLD: 170,            // an army this close to a town, with no enemy as close, holds it
     TOWN_POINTS: 12,           // points each town pays its holder with every reinforcement (every 30 s)
@@ -683,6 +712,32 @@ const Sim = (() => {
     PLAN_ODDS_K: 1,            // forecast tuning: the forecast score is scaled by this ...
     PLAN_EVEN: 1.2, PLAN_GOOD: 2.4,   // ... and called poor below the first, even below the second, good above
 
+    // The road network (Brian 12-07: richer roads, side roads joining main roads, a road to every depot). First guesses.
+    NET_STEP: 40,              // main roads are joined up as points this far apart
+    LANE_STEP: 20,             // side roads are laid as points this far apart
+    LANE_JOIN: 60,             // a side road whose end is this close to another road joins it
+    LANE_REACH: 300,           // an army this close to a side road can be supplied along it
+    LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
+    // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
+    ENG_DOTS: 50,              // an engineering company: 500 men, and reinforced up to that
+    ENG_COST: 150,
+    ENG_LIMIT: 2,              // most engineering companies a side can have
+    ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
+    ENG_ROAD_MAX: 1800,        // longest road one order can lay
+    ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    ENG_BREAK: 25,             // seconds to break a stretch of road
+    ENG_REPAIR: 25,            // seconds to repair one
+    BREAK_LEN: 110,            // length of road one break wrecks
+    BREAK_SUPPLY: 0.5,         // supply that has to come over a broken stretch arrives at this share
+    ENG_TRENCH: 45,            // seconds to dig an empty reserve trench
+    ENG_TRENCH_WIDTH: 420,     // its length if you just click (the trench of about 1,900 men); drag to set it
+    ENG_TRENCH_MAX: 700,
+    ENG_WIRE: 35, ENG_BUNKER: 60,            // seconds for engineers to wire a trench, or build its bunkers
+    ENG_WIRE_COST: 60, ENG_BUNKER_COST: 120, // ... and the points it costs (instant purchase is still 100 and 200)
+    ENG_WRECK: 20,             // seconds to wreck a rail depot
+    ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
+    ENG_SITE: 45,              // engineers work within this distance of the job
+
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
     LINE_ADV: 0.4,             // a deployed line advances at this share of march speed
@@ -723,8 +778,8 @@ const Sim = (() => {
       alive: true, body: [], ranks: [], dots: [], ai: {}
     };
   }
-  function makeArmy(sim, side, count, x, y, heading) {
-    const army = blankArmy(sim, side, count, ordinal(++sim.armyCount[side]) + ' Army', x, y, heading);
+  function makeArmy(sim, side, count, x, y, heading, name) {
+    const army = blankArmy(sim, side, count, name || ordinal(++sim.armyCount[side]) + ' Army', x, y, heading);
     // Straight trail behind the head so the column starts fully formed.
     const trailLength = Math.ceil(count / C.COL_ABREAST) * C.COL_RANK + 20;
     for (let back = trailLength; back > 0; back -= 5) army.trail.push({ x: x - Math.cos(heading) * back, y: y - Math.sin(heading) * back });
@@ -756,7 +811,8 @@ const Sim = (() => {
       rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
       planes: [], planesBought: [0, 0], armyCount: [0, 0], armiesBought: [0, 0], works: [], nextWork: 1,
-      plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: []
+      plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: [],
+      lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true
     };
     const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
     const rowShares = [0.2, 0.42, 0.62, 0.82];
@@ -778,6 +834,7 @@ const Sim = (() => {
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
     makeRail(sim);
+    makeLanes(sim);
     makeForests(sim);
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
@@ -824,20 +881,37 @@ const Sim = (() => {
     }
   }
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
-  // Who runs the railway: the side that holds more rail depots than the other. Level, nobody does.
+  // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
+  // and shells, so losing one costs a third, not everything. A depot pays only while it is whole (not wrecked by
+  // engineers or a retreating army, and not shut by shelling) and linked to its holder's own edge by an open road.
   // A depot, like a town, belongs to the side with an army beside it when the enemy has none there,
   // and stays theirs until it is taken.
+  function depotLinked(sim, depot, side) {
+    const perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return true;
+    for (const node of nodesNear(sim.net, depot.x, depot.y, C.DEPOT_LINK)) if (perRoad.some(reach => reach.quality[node] > 0)) return true;
+    return false;
+  }
+  // Why a depot pays its holder nothing just now, or '' if it pays.
+  function depotWhy(sim, depot) {
+    if (depot.owner < 0) return 'nobody holds it';
+    if (depot.wrecked) return 'wrecked';
+    if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
+    if (!depotLinked(sim, depot, depot.owner)) return 'no open road to it from its holder\'s side';
+    return '';
+  }
   function updateRail(sim) {
-    const depotCount = [0, 0];
-    for (const depot of sim.depots) if (depot.owner >= 0) depotCount[depot.owner]++;
-    const oldOwner = sim.rail.owner === undefined ? -1 : sim.rail.owner;
-    const newOwner = depotCount[0] > depotCount[1] ? 0 : depotCount[1] > depotCount[0] ? 1 : -1;
-    for (const side of [0, 1]) sim.rail.held[side] = newOwner === side ? { depots: sim.depots.filter(depot => depot.owner === side).length } : null;
-    if (newOwner !== oldOwner) {
-      sim.rail.owner = newOwner;
-      if (oldOwner >= 0) sim.events.push({ t: sim.time, side: oldOwner, text: 'side has lost the railway: reinforcements and shells back to normal', big: true, rail: true });
-      if (newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now runs the railway: reinforcements and shells doubled', big: true, rail: true });
+    const paying = [0, 0];
+    for (const depot of sim.depots) {
+      const why = depotWhy(sim, depot), pays = !why;
+      if (depot.owner >= 0 && depot.paysOwner === depot.owner && pays !== depot.pays && sim.time - (depot.toldAt || -99) > 12 && (depot.toldAt = sim.time)) sim.events.push({ t: sim.time, side: depot.owner, text: depot.name + (pays ? ' is paying again' : ' has stopped paying: ' + why), x: depot.x, y: depot.y, rail: true });
+      depot.pays = pays; depot.why = why; depot.paysOwner = depot.owner;
+      if (pays) paying[depot.owner]++;
     }
+    const oldOwner = sim.rail.owner === undefined ? -1 : sim.rail.owner;
+    const newOwner = paying[0] > paying[1] ? 0 : paying[1] > paying[0] ? 1 : -1;
+    for (const side of [0, 1]) sim.rail.held[side] = paying[side] ? { depots: paying[side] } : null;
+    sim.rail.owner = newOwner;
+    if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
     // Towns change hands when one side has an army there and the other has none.
     for (const place of sim.towns) {
       const sideNear = [false, false];
@@ -862,7 +936,7 @@ const Sim = (() => {
       }
     }
   }
-  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? C.RAIL_BONUS : 1;
+  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * sim.rail.held[side].depots : 1;
 
   // FILE sim/hills.js : hills: height at a point, an army's height, and the high-ground bonus to defence and range.
   /* ---------- hills ---------- */
@@ -912,6 +986,7 @@ const Sim = (() => {
     }
     const isCleared = (x, y) => {
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
+      for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
       for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 130) return true;
       for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 40) return true;
@@ -963,7 +1038,12 @@ const Sim = (() => {
   // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood) and the quickest-route search.
   /* ---------- pace and routes ---------- */
 
-  const onRoad = (sim, x, y) => sim.roads.some(road => Math.abs(y - roadY(road, x)) < C.ROAD_WIDTH);
+  // On any road, main or side, that is not broken there (see rebuildRoadGrids in roads.js).
+  const onRoad = (sim, x, y) => {
+    const mask = sim.roadMask; if (!mask) return sim.roads.some(road => Math.abs(y - roadY(road, x)) < C.ROAD_WIDTH);
+    const i = Math.floor(x / sim.roadMaskCell), j = Math.floor(y / sim.roadMaskCell);
+    return i >= 0 && j >= 0 && i < sim.roadMaskCols && mask[j * sim.roadMaskCols + i] === 1;
+  };
   // How fast the ground lets an army move in direction (ux, uy): quick along a road (columns only),
   // slow up a slope, normal on the flat and downhill.
   function paceAt(sim, x, y, ux, uy, column) {
@@ -1024,12 +1104,12 @@ const Sim = (() => {
     if (prev[goal] < 0) return [{ x: x1, y: y1 }];
     const cells = []; for (let square = goal; square >= 0; square = prev[square]) cells.push(square); cells.reverse();
     // Squares on a road become points exactly on it, so the column really marches along the road.
-    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
+    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
     points[0] = { x: x0, y: y0, c: 0, road: false }; points[points.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
     // Straighten: skip ahead to the furthest point that can be reached directly at no real loss of time.
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
-      if (roadYs[square] >= 0 && Math.abs(y - roadYs[square]) < C.ROAD_WIDTH) return C.ROAD_PLAN;
+      if (roadYs[square] >= 0 && onRoad(sim, x, y)) return C.ROAD_PLAN;
       return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y));
     };
     const direct = (from, to) => {
@@ -1082,45 +1162,49 @@ const Sim = (() => {
     return road.pointYs[i] + (road.pointYs[i + 1] - road.pointYs[i]) * (along - i);
   }
 
-  // Is this road blocked for this army? Yes when an enemy formation sits on the road
-  // between the army and its side's map edge, where the off-map supply base is.
-  function roadBlocked(sim, road, army) {
-    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== army.side && !enemy.charge) for (const point of enemy.body) {
-      if (Math.abs(point.y - roadY(road, point.x)) < C.ROAD_BLOCK && (army.side === 0 ? point.x < army.x : point.x > army.x)) return true;
-    }
-    return false;
-  }
-  // Each army keeps its own list of open roads. A road shows as cut for the side when any army has lost it.
+  // Each army keeps its own list of the main roads that supply it (army.roads), how well it is supplied (army.supplyShare,
+  // 0 to 1: the share of main roads that reach it, a road that comes over a broken stretch counting BREAK_SUPPLY), and the
+  // way its reinforcements come up (army.supplyBest). A road shows as cut for the side when any army has lost it.
   function updateRoads(sim) {
+    updateNetSupply(sim);
+    if (sim.roadsAt === sim.supplyAt) return;
+    sim.roadsAt = sim.supplyAt;
     for (const road of sim.roads) { road.cut[0] = false; road.cut[1] = false; }
-    for (const army of sim.armies) if (army.alive) {
-      army.roads = sim.roads.filter(road => { const blocked = roadBlocked(sim, road, army); if (blocked) road.cut[army.side] = true; return !blocked; });
+    for (const army of sim.armies) if (army.alive && !army.parent) {
+      const supply = supplyAt(sim, army.side, army.x, army.y);
+      army.roads = supply.open.map(r => sim.roads[r]); army.supplyShare = supply.share; army.supplyBest = supply.best;
+      sim.roads.forEach((road, r) => { if (!supply.open.includes(r)) road.cut[army.side] = true; });
     }
     for (const side of [0, 1]) sim.roadsOpen[side] = sim.roads.filter(road => !road.cut[side]).length;
   }
+  // How many men an army can hold: an engineering company is far smaller than an army.
+  const capOf = army => army.engineer ? C.ENG_DOTS : C.MAX_ARMY;
 
-  // Each convoy brings every army up to REINF_DOTS, scaled down by the share of its roads that are cut.
+  // Each convoy brings every army up to REINF_DOTS, scaled by how well it is supplied and by the railway.
+  // The men come up along the roads that reach it, side roads included.
   function reinforce(sim, side) {
     let total = 0, cutArmies = 0;
     for (const army of sim.armies) if (army.alive && army.side === side && !army.parent) {
-      const openRoads = army.roads || sim.roads;
-      if (openRoads.length < sim.roads.length) cutArmies++;
-      const quota = Math.round(C.REINF_DOTS * railBonus(sim, side) * openRoads.length / sim.roads.length);
+      const share = army.supplyShare == null ? 1 : army.supplyShare;
+      if (share < 0.999) cutArmies++;
+      const quota = Math.round(C.REINF_DOTS * (army.engineer ? C.ENG_DOTS / 300 : 1) * railBonus(sim, side) * share);
       const detached = detOf(sim, army);
-      const arriving = Math.min(quota, C.MAX_ARMY - army.dots.length - (detached ? detached.dots.length : 0));
-      if (arriving <= 0) continue;
-      let road = openRoads[0];
-      for (const option of openRoads) if (Math.abs(roadY(option, army.x) - army.y) < Math.abs(roadY(road, army.x) - army.y)) road = option;
+      const arriving = Math.min(quota, capOf(army) - army.dots.length - (detached ? detached.dots.length : 0));
+      if (arriving <= 0 || !army.supplyBest) continue;
+      const path = supplyPath(sim, side, army.supplyBest);
+      if (!path.length) continue;
+      const back = side === 0 ? -1 : 1;
       for (let k = 0; k < arriving; k++) {
-        const x = side === 0 ? 4 - k * 5 : C.W - 4 + k * 5;   // they come up the road in a file
-        army.dots.push({ x, y: roadY(road, x), jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, via: road, reinf: true });
+        const x = path[0].x + back * (4 + k * 5);   // they come up the road in a file
+        army.dots.push({ x, y: path[0].y, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, path, leg: 0, reinf: true });
       }
       total += arriving;
     }
     // Towns pay their holder with every convoy.
     const townsHeld = sim.towns.filter(t => t.owner === side).length;
     sim.points[side] += townsHeld * C.TOWN_POINTS;
-    if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (railBonus(sim, side) > 1 ? ' (doubled by the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army has' : ' armies have') + ' roads cut)' : '') });
+    const bonus = railBonus(sim, side);
+    if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }
 
   function nearOwnLine(army, x, y) {
@@ -1146,6 +1230,253 @@ const Sim = (() => {
     }
   }
 
+  // FILE sim/roads.js : the road network: side roads and depot roads, engineer roads, broken stretches, and supply along any open route.
+  /* ---------- the road network ---------- */
+  // Main roads (sim.roads) run from edge to edge and bring supply from each side's base. Side roads (sim.lanes)
+  // branch off them: lanes joining two main roads, a road to every rail depot, and the roads engineers build.
+  // Supply runs along any of them. A unit is supplied by a main road when, starting at that road's head on its own
+  // edge, a route along open roads reaches it: either along a main road to the point level with it (as before), or
+  // to a side road that passes within LANE_REACH of it. An enemy formation sitting on a road closes it there.
+  // A broken stretch (sim.breaks) can still be crossed, but supply over it arrives at BREAK_SUPPLY.
+
+  // The cheapest way across the route squares from one point to another, for laying a new road: climbing is dear.
+  function cheapestCells(sim, startCell, goalCell) {
+    const { nx: cols, ny: rows, H: heights } = sim.nav, cellCount = cols * rows;
+    const cost = new Float64Array(cellCount).fill(Infinity), prev = new Int32Array(cellCount).fill(-1), heap = [[0, startCell]];
+    cost[startCell] = 0;
+    const push = entry => { let i = heap.length; heap.push(entry); while (i > 0) { const parent = (i - 1) >> 1; if (heap[parent][0] <= heap[i][0]) break; [heap[parent], heap[i]] = [heap[i], heap[parent]]; i = parent; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let smallest = i; const left = 2 * i + 1, right = left + 1; if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left; if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right; if (smallest === i) break; [heap[smallest], heap[i]] = [heap[i], heap[smallest]]; i = smallest; } } return top; };
+    while (heap.length) {
+      const [soFar, square] = pop();
+      if (square === goalCell) break;
+      if (soFar > cost[square]) continue;
+      const col = square % cols, row = (square / cols) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const nextCol = col + di, nextRow = row + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
+        const neighbor = nextRow * cols + nextCol, climb = Math.max(0, heights[neighbor] - C.ROAD_HILL);
+        const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25);
+        if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
+      }
+    }
+    const cells = []; for (let square = goalCell; square >= 0; square = prev[square]) cells.push(square);
+    return cells.reverse();
+  }
+  // A new road from (x0, y0) to (x1, y1) that winds round the hills, as points LANE_STEP apart.
+  function layLane(sim, x0, y0, x1, y1) {
+    const { st: cellSize, nx: cols, ny: rows } = sim.nav;
+    const cellOf = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
+    const cells = cheapestCells(sim, cellOf(x0, y0), cellOf(x1, y1));
+    let points = cells.map(square => ({ x: (square % cols + 0.5) * cellSize, y: (((square / cols) | 0) + 0.5) * cellSize }));
+    points[0] = { x: x0, y: y0 }; if (points.length > 1) points[points.length - 1] = { x: x1, y: y1 }; else points.push({ x: x1, y: y1 });
+    for (let pass = 0; pass < 5; pass++) points = points.map((point, i) => i === 0 || i === points.length - 1 ? point : { x: point.x * 0.5 + (points[i - 1].x + points[i + 1].x) * 0.25, y: point.y * 0.5 + (points[i - 1].y + points[i + 1].y) * 0.25 });
+    // Even spacing along the way.
+    const even = [points[0]]; let carry = 0;
+    for (let i = 1; i < points.length; i++) {
+      const from = points[i - 1], to = points[i], span = dist(from.x, from.y, to.x, to.y);
+      let along = C.LANE_STEP - carry;
+      while (along <= span) { even.push({ x: from.x + (to.x - from.x) * along / span, y: from.y + (to.y - from.y) * along / span }); along += C.LANE_STEP; }
+      carry = span - (along - C.LANE_STEP);
+    }
+    const last = points[points.length - 1], lastEven = even[even.length - 1];
+    if (dist(last.x, last.y, lastEven.x, lastEven.y) > 4) even.push({ x: last.x, y: last.y });
+    return even;
+  }
+  const laneLength = lane => { let total = 0; for (let i = 1; i < lane.pts.length; i++) total += dist(lane.pts[i - 1].x, lane.pts[i - 1].y, lane.pts[i].x, lane.pts[i].y); return total; };
+  function addLane(sim, kind, side, points, joinEnd, built) {
+    const lane = { id: sim.nextLane++, kind, side, pts: points, built: built == null ? points.length : built, joinEnd: !!joinEnd };
+    sim.lanes.push(lane); sim.netDirty = true;
+    return lane;
+  }
+
+  // The side roads a new battle starts with: lanes joining neighbouring main roads, one in each half of the map,
+  // a lane off a lone main road in each half, and a road to every rail depot that has none.
+  function makeLanes(sim) {
+    sim.lanes = sim.lanes || []; sim.breaks = sim.breaks || [];
+    const roadPoint = (road, x) => ({ x, y: roadY(road, x) });
+    for (const half of [0, 1]) {
+      const pickX = () => half === 0 ? C.W * (0.16 + sim.rand() * 0.14) : C.W * (0.70 + sim.rand() * 0.14);
+      if (sim.roads.length >= 2) {
+        const x = pickX(), byHeight = sim.roads.slice().sort((first, second) => roadY(first, x) - roadY(second, x));
+        for (let k = 0; k + 1 < byHeight.length; k++) {
+          const from = roadPoint(byHeight[k], x), x2 = clamp(x + (sim.rand() - 0.5) * 300, 120, C.W - 120), to = roadPoint(byHeight[k + 1], x2);
+          if (Math.abs(to.y - from.y) > 200) addLane(sim, 'lane', -1, layLane(sim, from.x, from.y, to.x, to.y), true);
+        }
+      } else {
+        const x = pickX(), from = roadPoint(sim.roads[0], x), north = from.y > C.H / 2;
+        const toY = clamp(from.y + (north ? -1 : 1) * (500 + sim.rand() * 250), 150, C.H - 150), toX = clamp(x + (sim.rand() - 0.5) * 400, 150, C.W - 150);
+        addLane(sim, 'lane', -1, layLane(sim, from.x, from.y, toX, toY), false);
+      }
+    }
+    // (Brian 12-07) Every rail depot has a road to it.
+    for (const depot of sim.depots) {
+      let best = null, bestDist = Infinity;
+      for (const road of sim.roads) for (let x = 0; x <= C.W; x += 20) { const y = roadY(road, x), distance = dist(x, y, depot.x, depot.y); if (distance < bestDist) { bestDist = distance; best = { x, y }; } }
+      for (const lane of sim.lanes) for (const point of lane.pts) { const distance = dist(point.x, point.y, depot.x, depot.y); if (distance < bestDist) { bestDist = distance; best = point; } }
+      if (bestDist > C.DEPOT_LINK * 0.6) addLane(sim, 'depot', -1, layLane(sim, best.x, best.y, depot.x, depot.y), false);
+    }
+    buildNet(sim);
+  }
+
+  // The network as points joined to their neighbours. Rebuilt whenever a road is laid, broken or repaired.
+  function buildNet(sim) {
+    const xs = [], ys = [], keys = [], links = [];
+    const addNode = (x, y, key) => { xs.push(x); ys.push(y); keys.push(key); links.push([]); return xs.length - 1; };
+    const link = (a, b) => { if (a !== b && !links[a].includes(b)) { links[a].push(b); links[b].push(a); } };
+    const mainNodes = [], laneNodes = new Map();
+    sim.roads.forEach((road, r) => {
+      const ids = [];
+      for (let x = 0; x <= C.W; x += C.NET_STEP) ids.push(addNode(x, roadY(road, x), 'm' + r));
+      for (let k = 1; k < ids.length; k++) link(ids[k - 1], ids[k]);
+      mainNodes.push(ids);
+    });
+    // Main roads that cross meet where they cross.
+    for (let r1 = 0; r1 < mainNodes.length; r1++) for (let r2 = r1 + 1; r2 < mainNodes.length; r2++)
+      for (let k = 0; k < mainNodes[r1].length; k++) if (Math.abs(ys[mainNodes[r1][k]] - ys[mainNodes[r2][k]]) < 30) link(mainNodes[r1][k], mainNodes[r2][k]);
+    for (const lane of sim.lanes) {
+      const count = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6)); if (count < 1) continue;
+      const ids = [];
+      for (let k = 0; k < count; k++) ids.push(addNode(lane.pts[k].x, lane.pts[k].y, 'l' + lane.id));
+      for (let k = 1; k < ids.length; k++) link(ids[k - 1], ids[k]);
+      laneNodes.set(lane.id, ids);
+    }
+    // A spatial index, for finding the points near a spot quickly.
+    const bucketSize = 80, bucketCols = Math.ceil(C.W / bucketSize) + 1, bucketRows = Math.ceil(C.H / bucketSize) + 1, buckets = new Map();
+    const bucketOf = (x, y) => clamp(Math.floor(y / bucketSize), 0, bucketRows - 1) * bucketCols + clamp(Math.floor(x / bucketSize), 0, bucketCols - 1);
+    for (let i = 0; i < xs.length; i++) { const b = bucketOf(xs[i], ys[i]); if (!buckets.has(b)) buckets.set(b, []); buckets.get(b).push(i); }
+    const net = { xs, ys, keys, links, mainNodes, laneNodes, buckets, bucketSize, bucketCols, bucketRows, bucketOf };
+    const nearestOther = (x, y, key, reach) => { let best = -1, bestDist = reach; for (const i of nodesNear(net, x, y, reach)) if (keys[i] !== key) { const d = dist(xs[i], ys[i], x, y); if (d < bestDist) { bestDist = d; best = i; } } return best; };
+    // Side roads join the road they start from, and the one they end on.
+    for (const lane of sim.lanes) {
+      const ids = laneNodes.get(lane.id); if (!ids) continue;
+      const startJoin = nearestOther(xs[ids[0]], ys[ids[0]], keys[ids[0]], C.LANE_JOIN); if (startJoin >= 0) link(ids[0], startJoin);
+      if (lane.joinEnd && ids.length === lane.pts.length) { const last = ids[ids.length - 1], endJoin = nearestOther(xs[last], ys[last], keys[last], C.LANE_JOIN); if (endJoin >= 0) link(last, endJoin); }
+    }
+    // Broken stretches.
+    net.broken = new Uint8Array(xs.length);
+    for (const roadBreak of sim.breaks) if (roadBreak.done) for (const i of nodesNear(net, roadBreak.x, roadBreak.y, C.BREAK_LEN / 2)) if (keys[i] === roadBreak.key) net.broken[i] = 1;
+    sim.net = net;
+    rebuildRoadGrids(sim);
+    sim.supplyAt = -1;                       // work the supply out afresh
+  }
+  function nodesNear(net, x, y, reach) {
+    const found = [], span = Math.ceil(reach / net.bucketSize);
+    const col = Math.floor(x / net.bucketSize), row = Math.floor(y / net.bucketSize);
+    for (let j = row - span; j <= row + span; j++) for (let i = col - span; i <= col + span; i++) {
+      if (i < 0 || j < 0 || i >= net.bucketCols || j >= net.bucketRows) continue;
+      const list = net.buckets.get(j * net.bucketCols + i); if (!list) continue;
+      for (const node of list) if (dist(net.xs[node], net.ys[node], x, y) <= reach) found.push(node);
+    }
+    return found;
+  }
+  // The nearest point on any road (not broken) to a spot, within reach: { node, x, y } or null.
+  function roadPointNear(sim, x, y, reach) {
+    const net = sim.net; let best = null, bestDist = reach;
+    for (const i of nodesNear(net, x, y, reach)) if (!net.broken[i]) { const d = dist(net.xs[i], net.ys[i], x, y); if (d < bestDist) { bestDist = d; best = { node: i, x: net.xs[i], y: net.ys[i], key: net.keys[i] }; } }
+    return best;
+  }
+  // Where the roads are, for marching on them (onRoad) and for route planning (sim.nav). A broken stretch is open ground.
+  function rebuildRoadGrids(sim) {
+    const net = sim.net, cell = 10, cols = Math.ceil(C.W / cell), rows = Math.ceil(C.H / cell);
+    const mask = sim.roadMask && sim.roadMask.length === cols * rows ? sim.roadMask.fill(0) : new Uint8Array(cols * rows);
+    const reach = Math.ceil(C.ROAD_WIDTH / cell);
+    const stamp = (x, y) => {
+      const col = Math.floor(x / cell), row = Math.floor(y / cell);
+      for (let j = row - reach; j <= row + reach; j++) for (let i = col - reach; i <= col + reach; i++) {
+        if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
+        const dx = (i + 0.5) * cell - x, dy = (j + 0.5) * cell - y; if (dx * dx + dy * dy < C.ROAD_WIDTH * C.ROAD_WIDTH) mask[j * cols + i] = 1;
+      }
+    };
+    for (let a = 0; a < net.xs.length; a++) for (const b of net.links[a]) {
+      if (b < a || net.broken[a] || net.broken[b] || net.keys[a] !== net.keys[b]) continue;
+      const span = dist(net.xs[a], net.ys[a], net.xs[b], net.ys[b]);
+      for (let along = 0; along <= span; along += 6) stamp(net.xs[a] + (net.xs[b] - net.xs[a]) * along / span, net.ys[a] + (net.ys[b] - net.ys[a]) * along / span);
+    }
+    sim.roadMask = mask; sim.roadMaskCols = cols; sim.roadMaskCell = cell;
+    // Route squares on a road: where the road runs through each one.
+    const nav = sim.nav; if (!nav) return;
+    const roadXs = nav.roadX && nav.roadX.length === nav.nx * nav.ny ? nav.roadX.fill(-1) : new Float32Array(nav.nx * nav.ny).fill(-1);
+    const roadYs = nav.road.fill(-1);
+    for (let i = 0; i < net.xs.length; i++) {
+      if (net.broken[i]) continue;
+      const col = clamp(Math.floor(net.xs[i] / nav.st), 0, nav.nx - 1), row = clamp(Math.floor(net.ys[i] / nav.st), 0, nav.ny - 1), square = row * nav.nx + col;
+      if (net.keys[i][0] === 'm') {
+        // Main roads: exactly where the road crosses the middle of the square's column, as before.
+        const road = sim.roads[Number(net.keys[i].slice(1))], centerX = (col + 0.5) * nav.st, y = roadY(road, centerX), centerRow = clamp(Math.floor(y / nav.st), 0, nav.ny - 1);
+        roadYs[centerRow * nav.nx + col] = y; roadXs[centerRow * nav.nx + col] = centerX;
+        if (centerRow !== row && roadYs[square] < 0) { roadYs[square] = net.ys[i]; roadXs[square] = net.xs[i]; }
+      } else if (roadYs[square] < 0) { roadYs[square] = net.ys[i]; roadXs[square] = net.xs[i]; }
+    }
+    nav.roadX = roadXs;
+  }
+
+  // Which road points each side's supply can reach from each of its main roads, and how well (1, or BREAK_SUPPLY
+  // past a broken stretch). Worked out twice a second.
+  function updateNetSupply(sim) {
+    if (sim.netDirty || !sim.net) { buildNet(sim); sim.netDirty = false; }
+    if (sim.netSupply && sim.supplyAt >= 0 && sim.time - sim.supplyAt < 0.5) return;
+    sim.supplyAt = sim.time;
+    const net = sim.net, count = net.xs.length;
+    sim.netSupply = [0, 1].map(side => {
+      // Points an enemy formation sits on are closed to this side.
+      const blocked = new Uint8Array(count);
+      for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !enemy.charge) for (const point of enemy.body) for (const i of nodesNear(net, point.x, point.y, C.ROAD_BLOCK)) blocked[i] = 1;
+      return net.mainNodes.map(ids => {
+        const quality = new Float32Array(count), prev = new Int32Array(count).fill(-1), source = ids[side === 0 ? 0 : ids.length - 1];
+        if (blocked[source]) return { quality, prev, blocked };
+        // First everything reachable without crossing a break, then what can only be reached over one.
+        for (const [level, allowBroken] of [[1, false], [C.BREAK_SUPPLY, true]]) {
+          const queue = [];
+          if (level === 1) { if (!net.broken[source]) { quality[source] = 1; queue.push(source); } }
+          else { for (let i = 0; i < count; i++) if (quality[i] > 0) queue.push(i); if (!queue.length) { quality[source] = level; queue.push(source); } }
+          for (let head = 0; head < queue.length; head++) {
+            const node = queue[head];
+            for (const next of net.links[node]) {
+              if (quality[next] > 0 || blocked[next] || (!allowBroken && net.broken[next])) continue;
+              quality[next] = level; prev[next] = node; queue.push(next);
+            }
+          }
+        }
+        return { quality, prev, blocked };
+      });
+    });
+  }
+  // How well a unit standing at (x, y) is supplied, and by which roads: { share 0..1, open: [main road indexes], best: {road, node} }.
+  function supplyAt(sim, side, x, y) {
+    const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side];
+    if (!perRoad) return { share: 1, open: sim.roads.map((road, r) => r), best: null };
+    const candidates = [];
+    const backX = clamp(x + (side === 0 ? -C.LANE_BACK : C.LANE_BACK), 0, C.W), k = Math.round(backX / C.NET_STEP);
+    for (const ids of net.mainNodes) candidates.push(ids[clamp(k, 0, ids.length - 1)]);
+    for (const i of nodesNear(net, x, y, C.LANE_REACH)) if (net.keys[i][0] === 'l') candidates.push(i);
+    let share = 0, best = null, bestScore = -Infinity; const open = [];
+    perRoad.forEach((reach, r) => {
+      let top = 0;
+      for (const node of candidates) {
+        const quality = reach.quality[node]; if (!quality) continue;
+        if (quality > top) top = quality;
+        const score = quality * 10000 - dist(net.xs[node], net.ys[node], x, y);
+        if (score > bestScore) { bestScore = score; best = { road: r, node }; }
+      }
+      if (top > 0) { share += top; open.push(r); }
+    });
+    return { share: sim.roads.length ? share / sim.roads.length : 1, open, best };
+  }
+  // The way along the roads from a main road's head on this side's edge to a road point, as a list of points.
+  function supplyPath(sim, side, best) {
+    const net = sim.net, reach = sim.netSupply[side][best.road], points = [];
+    for (let node = best.node, guard = 0; node >= 0 && guard < 5000; node = reach.prev[node], guard++) points.push({ x: net.xs[node], y: net.ys[node] });
+    return points.reverse();
+  }
+
+  // Break a stretch of road at a point (engineers), or repair one.
+  function breakRoad(sim, side, node) {
+    const net = sim.net;
+    sim.breaks.push({ id: sim.nextBreak++, x: net.xs[node], y: net.ys[node], key: net.keys[node], side, t: sim.time, done: true });
+    sim.netDirty = true;
+  }
+  const breakNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const roadBreak of sim.breaks) { const d = dist(roadBreak.x, roadBreak.y, x, y); if (d < bestDist) { bestDist = d; best = roadBreak; } } return best; };
+  function repairRoad(sim, roadBreak) { const i = sim.breaks.indexOf(roadBreak); if (i >= 0) sim.breaks.splice(i, 1); sim.netDirty = true; }
   // FILE sim/formations.js : where each dot stands in a column or line, trench length and strength, deploying and forming column.
   /* ---------- formations ---------- */
 
@@ -1727,7 +2058,7 @@ const Sim = (() => {
   // Over the top: half the army leaves the line and charges the nearest enemy as an assault party.
   // The other half stays where it is, so a trench stays held. The party comes back to it afterwards.
   function charge(sim, army, target) {
-    if (!army.alive || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;
+    if (!army.alive || army.engineer || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;   // engineers do not go over the top
     // A planned offensive names the trench to storm; otherwise it is the nearest enemy.
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
     if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
@@ -1895,6 +2226,12 @@ const Sim = (() => {
   function retreat(sim, army) {
     if (!army.alive || army.parent || army.rout) return false;
     if (army.charge) return false;
+    // (Brian 12-07) Wreck it as you leave: a depot the army was holding, with no other friendly army staying there, is blown up.
+    for (const depot of sim.depots) if (depot.owner === army.side && !depot.wrecked && dist(depot.x, depot.y, army.x, army.y) < C.DEPOT_HOLD + 80
+      && !sim.armies.some(other => other !== army && other.alive && other.side === army.side && !other.rout && dist(depot.x, depot.y, other.x, other.y) < C.DEPOT_HOLD + 80)) {
+      depot.wrecked = true; depot.wreckedBy = army.side;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' wrecked the ' + depot.name + ' as it left: it pays nobody until engineers repair it', big: true, x: depot.x, y: depot.y });
+    }
     if (!rout(sim, army)) return false;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is retreating' + (army.rout.line ? ' to its fall-back line' : ' toward its road end') });
     return true;
@@ -2258,11 +2595,19 @@ const Sim = (() => {
     for (let i = 0; i < count; i++) {
       const slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
       const dot = army.dots[i];
-      if (dot.via) {
-        // Reinforcements hurry up the supply road, then turn off it to join their army.
-        const targetX = slot ? slot.x : army.x, gap = targetX - dot.x, roadStep = step * 2.6;
-        if (Math.abs(gap) <= 40) dot.via = null;
-        else { dot.x += Math.sign(gap) * Math.min(roadStep, Math.abs(gap)); dot.y = roadY(dot.via, dot.x); continue; }
+      if (dot.path) {
+        // Reinforcements hurry up the supply roads, then turn off them to join their army.
+        const targetX = slot ? slot.x : army.x, targetY = slot ? slot.y : army.y, roadStep = step * 2.6;
+        if (dot.leg >= dot.path.length || dist(dot.x, dot.y, targetX, targetY) < 60) dot.path = null;
+        else {
+          let left = roadStep;
+          while (left > 0 && dot.leg < dot.path.length) {
+            const waypoint = dot.path[dot.leg], dx = waypoint.x - dot.x, dy = waypoint.y - dot.y, length = Math.hypot(dx, dy);
+            if (length <= left) { dot.x = waypoint.x; dot.y = waypoint.y; left -= length; dot.leg++; }
+            else { dot.x += dx / length * left; dot.y += dy / length * left; left = 0; }
+          }
+          continue;
+        }
       }
       if (!slot) continue;
       const dx = slot.x - dot.x, dy = slot.y - dot.y, length = Math.hypot(dx, dy);
@@ -2512,6 +2857,8 @@ const Sim = (() => {
   function burst(sim, shell) {
     sim.impacts.push({ x: shell.x, y: shell.y, t: sim.time, r: C.GUN_BLAST });
     shellForest(sim, shell.x, shell.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
+    // A shell bursting by a rail depot shuts it for a while.
+    for (const depot of sim.depots || []) if (depot.owner !== shell.side && dist(depot.x, depot.y, shell.x, shell.y) < C.DEPOT_SHELL) depot.shutUntil = sim.time + C.DEPOT_SHUT;
     const blastSq = C.GUN_BLAST * C.GUN_BLAST;
     for (const army of sim.armies) if (army.alive && army.side !== shell.side && army.dots.length) {
       let killChance;
@@ -2554,14 +2901,13 @@ const Sim = (() => {
     const coming = sim.convoys.filter(convoy => convoy.gun === gun.id).reduce((total, convoy) => total + convoy.load, 0);
     if (gun.ammo + coming >= C.GUN_AMMO - 1) return;
     gun.convoyAt = sim.time + C.CONVOY_EVERY;
-    const openRoads = sim.roads.filter(road => !roadBlocked(sim, road, gun));
-    if (!openRoads.length) return;                                  // every road cut: nothing gets through
-    const load = Math.max(1, Math.round(C.CONVOY_LOAD * openRoads.length / sim.roads.length * railBonus(sim, gun.side)));
-    const x0 = gun.side === 0 ? 8 : C.W - 8;
-    // The open road whose head is nearest the battery.
-    const road = openRoads.slice().sort((roadA, roadB) => Math.abs(roadY(roadA, gun.x) - gun.y) - Math.abs(roadY(roadB, gun.x) - gun.y))[0];
-    const y0 = roadY(road, x0);
-    sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: x0, y: y0, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path: route(sim, x0, y0, gun.x, gun.y), cell: -1, t0: sim.time });
+    const supply = supplyAt(sim, gun.side, gun.x, gun.y);
+    if (!supply.share || !supply.best) return;                    // every road cut: nothing gets through
+    const load = Math.max(1, Math.round(C.CONVOY_LOAD * supply.share * railBonus(sim, gun.side)));
+    // Up the roads that reach the battery, side roads included, then across country to it.
+    const roadPath = supplyPath(sim, gun.side, supply.best), start = roadPath[0], end = roadPath[roadPath.length - 1];
+    const path = roadPath.slice(1).concat(route(sim, end.x, end.y, gun.x, gun.y));
+    sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: start.x, y: start.y, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path, cell: -1, t0: sim.time });
   }
   function updateConvoys(sim, dt) {
     const track = sim.track;
@@ -2621,7 +2967,7 @@ const Sim = (() => {
         continue;
       }
       // Shells come up the supply roads like reinforcements: a road an enemy army sits on brings none.
-      if (!gun.supplyAt || sim.time - gun.supplyAt > 1) { gun.supplyAt = sim.time; gun.supply = sim.roads.filter(r => !roadBlocked(sim, r, gun)).length / sim.roads.length; }
+      if (!gun.supplyAt || sim.time - gun.supplyAt > 1) { gun.supplyAt = sim.time; gun.supply = supplyAt(sim, gun.side, gun.x, gun.y).share; }
       sendConvoy(sim, gun);
       if (gun.state === 'setup' || gun.state === 'packing') {
         gun.t -= dt;
@@ -2719,6 +3065,7 @@ const Sim = (() => {
   function planWhy(sim, side, target, unit, role) {
     if (!unit || !unit.alive || unit.side !== side) return 'gone';
     if (unitPlan(sim, unit)) return 'in another offensive';
+    if (unit.engineer && role !== 'gun' && role !== 'scout') return 'engineers do not attack';
     if (role === 'assault') {
       if (unit.parent || unit.charge || detOf(sim, unit)) return 'charging';
       if (unit.rout || disordered(sim, unit)) return 'disordered';
@@ -3045,11 +3392,12 @@ const Sim = (() => {
   // FILE sim/store.js : the store: prices, what can be bought, buying armies.
   /* ---------- the store ---------- */
 
-  const COSTS = { gun: C.GUN_COST, army: C.COST_ARMY, scout: C.COST_SCOUT, fighter: C.COST_FIGHTER };
+  const COSTS = { gun: C.GUN_COST, army: C.COST_ARMY, scout: C.COST_SCOUT, fighter: C.COST_FIGHTER, engineers: C.ENG_COST };
   // Why an item cannot be bought now, or '' if it can.
   function cantBuy(sim, side, item) {
     if (item === 'gun' && sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return 'You have ' + C.GUN_MAX + ' batteries, the most allowed';
-    if (item === 'army' && sim.armies.filter(army => army.alive && army.side === side && !army.parent).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
+    if (item === 'engineers' && sim.armies.filter(army => army.alive && army.side === side && army.engineer).length >= C.ENG_LIMIT) return 'You have ' + C.ENG_LIMIT + ' engineering companies, the most allowed';
+    if (item === 'army' && sim.armies.filter(army => army.alive && army.side === side && !army.parent && !army.engineer).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
     if ((item === 'scout' || item === 'fighter') && sim.planes.filter(plane => plane.alive && plane.side === side).length >= C.PLANE_MAX) return 'You have ' + C.PLANE_MAX + ' aircraft, the most allowed';
     if (sim.points[side] < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
     return '';
@@ -3059,22 +3407,191 @@ const Sim = (() => {
     if (item === 'gun') return buyGun(sim, side);
     sim.points[side] -= COSTS[item];
     if (item === 'army') return buyArmy(sim, side);
+    if (item === 'engineers') return buyEngineers(sim, side);
     return buyPlane(sim, side, item);
   }
   // A replacement army comes on from the supply base along the road with the fewest columns on it.
   function buyArmy(sim, side) {
     const army = makeArmy(sim, side, 300, side === 0 ? 0 : C.W, C.H / 2, side === 0 ? 0 : Math.PI);
+    putOnRoad(sim, army, entryRoad(sim, side, army), -60);
+    sim.armiesBought[side]++;
+    sim.events.push({ t: sim.time, side, text: army.name + ' (3,000 troops) is coming up the road from the supply base' });
+    return army;
+  }
+  // New units come on from the supply base along the road with the fewest columns on it.
+  function entryRoad(sim, side, army) {
     let bestRoad = sim.roads[0], fewest = Infinity;
     for (const road of sim.roads) {
       const count = sim.armies.filter(other => other.alive && other !== army && other.side === side && Math.abs(other.y - roadY(road, other.x)) < 60 && (side === 0 ? other.x < 700 : other.x > C.W - 700)).length;
       if (count < fewest) { fewest = count; bestRoad = road; }
     }
-    putOnRoad(sim, army, bestRoad, -60);
-    sim.armiesBought[side]++;
-    sim.events.push({ t: sim.time, side, text: army.name + ' (3,000 troops) is coming up the road from the supply base' });
+    return bestRoad;
+  }
+  // FILE sim/engineers.js : engineering companies: buying them, their jobs (roads, breaks, repairs, reserve trenches, wire, bunkers, depots), and doing the work.
+  /* ---------- engineers ---------- */
+  // (Brian 12-07) An engineering company is about 500 men. It fights and can hold a trench like an army, but being
+  // small it can only man a short one well (trench strength by density does that). It does not go over the top.
+  // Give it a job and it marches to the spot and works there, with a progress bar; it stops work while it is in a fight.
+
+  function buyEngineers(sim, side) {
+    const army = makeArmy(sim, side, C.ENG_DOTS, side === 0 ? 0 : C.W, C.H / 2, side === 0 ? 0 : Math.PI, ordinal(++sim.engCount[side]) + ' Engineers');
+    army.engineer = true;
+    putOnRoad(sim, army, entryRoad(sim, side, army), -60);
+    sim.engBought[side]++;
+    sim.events.push({ t: sim.time, side, text: army.name + ' (500 men) is coming up the road from the supply base' });
     return army;
   }
+  const JOB_TIME = { break: C.ENG_BREAK, repair: C.ENG_REPAIR, trench: C.ENG_TRENCH, wire: C.ENG_WIRE, bunker: C.ENG_BUNKER, wreck: C.ENG_WRECK, fixDepot: C.ENG_FIX_DEPOT };
+  const JOB_COST = { wire: C.ENG_WIRE_COST, bunker: C.ENG_BUNKER_COST };
+  const JOB_NAME = { road: 'building a road', break: 'breaking a road', repair: 'repairing a road', trench: 'digging a reserve trench', wire: 'wiring a trench', bunker: 'building bunkers', wreck: 'wrecking a rail depot', fixDepot: 'repairing a rail depot' };
 
+  // The friendly trench (a dug-in army, or an empty old or reserve trench) nearest a spot, within reach.
+  function trenchNear(sim, side, x, y, reach) {
+    let best = null, bestDist = reach;
+    for (const army of sim.armies) if (army.alive && army.side === side && !army.parent && army.entrenched) { const point = closestOnLine(army, x, y), d = dist(point.x, point.y, x, y); if (d < bestDist) { bestDist = d; best = { army }; } }
+    for (const work of sim.works) if (work.side === side || work.side == null) { const point = closestOnLine(work, x, y), d = dist(point.x, point.y, x, y); if (d < bestDist) { bestDist = d; best = { work }; } }
+    return best;
+  }
+  const depotNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const depot of sim.depots) { const d = dist(depot.x, depot.y, x, y); if (d < bestDist) { bestDist = d; best = depot; } } return best; };
+
+  // Work out a job from where it was asked for. kind: road (from x, y to x2, y2), roadwork (break the road at x, y,
+  // or repair the break there), trench (a reserve trench at x, y, along to x2, y2 if given), wire, bunker (the trench
+  // at x, y), depot (wreck the depot at x, y, or repair it if it is wrecked). Returns { job } or { why }.
+  function planJob(sim, army, kind, x, y, x2, y2) {
+    if (!army || !army.alive || !army.engineer) return { why: 'Only engineers can do that' };
+    if (army.rout) return { why: 'The company is running: it takes orders again when it has rallied' };
+    if (kind === 'roadwork') {
+      const roadBreak = breakNear(sim, x, y, 90);
+      if (roadBreak) return { job: { kind: 'repair', breakId: roadBreak.id, x: roadBreak.x, y: roadBreak.y } };
+      const point = roadPointNear(sim, x, y, 70);
+      if (!point) return { why: 'Click on a road to break it, or on a broken stretch to repair it' };
+      return { job: { kind: 'break', node: point.node, key: point.key, x: point.x, y: point.y } };
+    }
+    if (kind === 'road') {
+      const start = roadPointNear(sim, x, y, C.ENG_SNAP);
+      if (!start) return { why: 'Start a new road on an existing road (drag from a road to where it should go)' };
+      if (x2 == null || dist(start.x, start.y, x2, y2) < 80) return { why: 'Drag from a road to where the new road should go' };
+      const points = layLane(sim, start.x, start.y, clamp(x2, 30, C.W - 30), clamp(y2, 30, C.H - 30));
+      let length = 0; for (let i = 1; i < points.length; i++) length += dist(points[i - 1].x, points[i - 1].y, points[i].x, points[i].y);
+      if (length > C.ENG_ROAD_MAX) return { why: 'Too long: one order can lay at most ' + C.ENG_ROAD_MAX + ' of road' };
+      return { job: { kind: 'road', points, x: start.x, y: start.y } };
+    }
+    if (kind === 'trench') {
+      let facing = army.side === 0 ? 0 : Math.PI, width = C.ENG_TRENCH_WIDTH, centerX = x, centerY = y;
+      if (x2 != null && dist(x, y, x2, y2) > 80) {
+        // Dragged: the trench runs along the drag, facing whichever way is toward the enemy's side.
+        const along = Math.atan2(y2 - y, x2 - x); width = clamp(dist(x, y, x2, y2), 150, C.ENG_TRENCH_MAX);
+        facing = along + Math.PI / 2; if (Math.cos(facing - (army.side === 0 ? 0 : Math.PI)) < 0) facing += Math.PI;
+        centerX = (x + x2) / 2; centerY = (y + y2) / 2;
+      }
+      centerX = clamp(centerX, 60, C.W - 60); centerY = clamp(centerY, 60, C.H - 60);
+      return { job: { kind: 'trench', x: centerX, y: centerY, facing, width } };
+    }
+    if (kind === 'wire' || kind === 'bunker') {
+      const found = trenchNear(sim, army.side, x, y, 90);
+      if (!found) return { why: 'Click one of your trenches: a dug-in army, or an empty old or reserve trench' };
+      const trench = found.army || found.work;
+      if (kind === 'wire' && trench.wire >= 0.95) return { why: 'The wire there is whole' };
+      if (kind === 'bunker' && trench.bunker) return { why: 'That trench has its bunkers' };
+      if (sim.points[army.side] < JOB_COST[kind]) return { why: 'Needs ' + JOB_COST[kind] + ' points' };
+      const point = closestOnLine(trench, x, y);
+      return { job: { kind, armyId: found.army ? found.army.id : null, workId: found.work ? found.work.id : null, x: point.x, y: point.y } };
+    }
+    if (kind === 'depot') {
+      const depot = depotNear(sim, x, y, 120);
+      if (!depot) return { why: 'Click a rail depot' };
+      return { job: { kind: depot.wrecked ? 'fixDepot' : 'wreck', depotId: depot.id, x: depot.x, y: depot.y } };
+    }
+    return { why: 'Unknown job' };
+  }
+  function cantJob(sim, army, kind, x, y, x2, y2) { return planJob(sim, army, kind, x, y, x2, y2).why || ''; }
+  // Give an engineering company a job. It replaces any job it had (a road part-built stays as far as it got).
+  function engineerJob(sim, army, kind, x, y, x2, y2) {
+    const plan = planJob(sim, army, kind, x, y, x2, y2);
+    if (!plan.job) return false;
+    cancelJob(sim, army, true);
+    const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
+    if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
+    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; job.paid = JOB_COST[job.kind]; }
+    army.job = job;
+    return true;
+  }
+  // Stop the job. Points paid for work not done are given back; a road keeps the stretch already laid.
+  function cancelJob(sim, army, quiet) {
+    const job = army && army.job; if (!job) return false;
+    if (job.paid) sim.points[army.side] += job.paid;
+    if (job.kind === 'road') {
+      const lane = sim.lanes.find(other => other.id === job.laneId);
+      if (lane) { const built = Math.floor(lane.built + 1e-6); if (built < 2) sim.lanes.splice(sim.lanes.indexOf(lane), 1); else { lane.pts = lane.pts.slice(0, built); lane.built = built; lane.joinEnd = true; } sim.netDirty = true; }
+    }
+    army.job = null;
+    if (army.order && !quiet) army.order = null;
+    return true;
+  }
+  const jobLane = (sim, job) => sim.lanes.find(lane => lane.id === job.laneId);
+  // Where the men have to stand to do the job, or null if the job can no longer be done.
+  function jobSite(sim, army, job) {
+    if (job.kind === 'road') { const lane = jobLane(sim, job); if (!lane) return null; const head = lane.pts[Math.min(lane.pts.length - 1, Math.floor(lane.built))]; return head; }
+    if (job.kind === 'repair') return sim.breaks.some(roadBreak => roadBreak.id === job.breakId) ? job : null;
+    if (job.kind === 'break') return breakNear(sim, job.x, job.y, C.BREAK_LEN / 2) ? null : job;
+    if (job.kind === 'wire' || job.kind === 'bunker') {
+      const trench = job.armyId != null ? sim.armies.find(other => other.id === job.armyId && other.alive && other.entrenched) : sim.works.find(work => work.id === job.workId);
+      if (!trench) return null;
+      // Work from just behind the trench line.
+      const point = closestOnLine(trench, army.x, army.y);
+      return { x: point.x - Math.cos(trench.facing) * 30, y: point.y - Math.sin(trench.facing) * 30, trench };
+    }
+    if (job.kind === 'wreck' || job.kind === 'fixDepot') { const depot = sim.depots.find(other => other.id === job.depotId); if (!depot || (job.kind === 'wreck') === !!depot.wrecked) return null; return depot; }
+    return job;
+  }
+  function finishJob(sim, army, job, site) {
+    const say = (text, extra) => sim.events.push(Object.assign({ t: sim.time, side: army.side, text: army.name + ' ' + text, x: job.x, y: job.y }, extra || {}));
+    if (job.kind === 'break') { const point = roadPointNear(sim, job.x, job.y, 30); if (point) breakRoad(sim, army.side, point.node); say('has broken the road'); }
+    else if (job.kind === 'repair') { const roadBreak = sim.breaks.find(other => other.id === job.breakId); if (roadBreak) repairRoad(sim, roadBreak); say('has repaired the road'); }
+    else if (job.kind === 'trench') {
+      sim.works.push({ id: sim.nextWork++, x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH, trench: 1, wire: 0, bunker: false, side: army.side, t: sim.time, from: null, reserve: true });
+      if (sim.works.length > C.WORKS_MAX) sim.works.shift();
+      say('has dug a reserve trench: any of your armies told to dig in there moves straight in');
+    } else if (job.kind === 'wire' || job.kind === 'bunker') {
+      const trench = site.trench;
+      if (job.kind === 'wire') trench.wire = 1; else trench.bunker = true;
+      say(job.kind === 'wire' ? 'has wired the trench' : 'has built bunkers in the trench');
+    } else if (job.kind === 'wreck') {
+      const depot = site; depot.wrecked = true; depot.wreckedBy = army.side;
+      say('has wrecked the ' + depot.name + ': it pays nobody until engineers repair it', { big: true });
+    } else if (job.kind === 'fixDepot') { const depot = site; depot.wrecked = false; say('has repaired the ' + depot.name, { big: true }); }
+    job.paid = 0;
+  }
+  function updateEngineers(sim, dt) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.job) {
+      const job = army.job, site = jobSite(sim, army, job);
+      if (!site) { cancelJob(sim, army); continue; }
+      // No work while it is fighting, pinned down or running.
+      if (army.rout || army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4 || disordered(sim, army)) { job.state = 'held up'; continue; }
+      if (army.entrenched) { if (army.leaving <= 0) entrench(sim, army); job.state = 'leaving its trench'; continue; }
+      if (army.leaving > 0) { job.state = 'leaving its trench'; continue; }
+      if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
+      const reach = job.kind === 'road' ? 60 : C.ENG_SITE + (job.kind === 'trench' ? 40 : 0);
+      if (dist(army.x, army.y, site.x, site.y) > reach) {
+        job.state = 'marching';
+        if ((!army.order || dist(army.order.x, army.order.y, site.x, site.y) > 30) && sim.time - (job.orderAt || -99) > 2) { job.orderAt = sim.time; orderMove(sim, army, site.x, site.y); }
+        continue;
+      }
+      if (army.order && job.kind !== 'road') army.order = null;
+      job.state = 'working';
+      if (job.kind === 'road') {
+        const lane = jobLane(sim, job), before = Math.floor(lane.built + 1e-6);
+        lane.built = Math.min(lane.pts.length, lane.built + C.ENG_ROAD_RATE * dt / C.LANE_STEP);
+        job.progress = lane.built / lane.pts.length;
+        if (Math.floor(lane.built + 1e-6) !== before) sim.netDirty = true;
+        if (lane.built >= lane.pts.length) { army.job = null; army.order = null; sim.netDirty = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has finished its road', x: site.x, y: site.y }); }
+        continue;
+      }
+      job.progress += dt / JOB_TIME[job.kind];
+      if (job.progress >= 1) { finishJob(sim, army, job, site); army.job = null; }
+    }
+  }
+  const jobName = job => JOB_NAME[job.kind] || job.kind;
   // FILE sim/aircraft.js : scouts and fighters: launching, orders, circling, dogfights, repair.
   /* ---------- aircraft ---------- */
 
@@ -3248,6 +3765,7 @@ const Sim = (() => {
     updatePlans(sim, dt);
     updateGuns(sim, dt);
     updateConvoys(sim, dt);
+    updateEngineers(sim, dt);
     updatePlanes(sim, dt);
     for (const army of living) if (army.alive) {
       if (army.suppression) { army.suppression *= Math.exp(-dt / C.SUPP_DECAY); if (army.suppression < 0.01) army.suppression = 0; }
@@ -3255,8 +3773,7 @@ const Sim = (() => {
       if (army.entrenched && army.trench < 1 && sim.time - (army.hitAt || -999) > C.TRENCH_REST) army.trench = Math.min(1, army.trench + (1 - C.TRENCH_FLOOR) * dt / C.TRENCH_REPAIR);
       // Short supply grinds an army down: the more of its roads are cut, the faster it wastes away.
       const supplier = army.parent ? armyById(sim, army.parent) || army : army;
-      const roads = supplier && supplier.roads;
-      army.supplyShortfall = roads ? 1 - roads.length / sim.roads.length : 0;
+      army.supplyShortfall = supplier && supplier.supplyShare != null ? Math.max(0, 1 - supplier.supplyShare) : 0;
       if (army.supplyShortfall > 0) {
         army.pendingSupplyLoss += C.GRIND * army.supplyShortfall * army.dots.length * dt;
         while (army.pendingSupplyLoss >= 1 && army.dots.length > 1) {
@@ -3274,11 +3791,12 @@ const Sim = (() => {
     for (const side of [0, 1]) {
       if (!sim.rail.held[side] || sim.nextReinf - sim.time > C.TRAIN_TIME || sim.trains.some(train => train.side === side && train.due === sim.nextReinf)) continue;
       // One train to each depot it holds, from whichever end of the line is nearer.
-      for (const d of sim.depots) if (d.owner === side) sim.trains.push({ side, end: d.y < C.H / 2 ? 0 : C.H, y: d.y, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf });
+      for (const d of sim.depots) if (d.owner === side && d.pays) sim.trains.push({ side, end: d.y < C.H / 2 ? 0 : C.H, y: d.y, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf });
     }
     for (let i = sim.trains.length - 1; i >= 0; i--) if (sim.time > sim.trains[i].t1 + C.TRAIN_TIME + 6) sim.trains.splice(i, 1);
     if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); }
-    const side0Alive = sim.armies.some(army => army.alive && army.side === 0), side1Alive = sim.armies.some(army => army.alive && army.side === 1);
+    // A side with nothing left but engineers has lost: the engineers are not an army.
+    const side0Alive = sim.armies.some(army => army.alive && army.side === 0 && !army.engineer), side1Alive = sim.armies.some(army => army.alive && army.side === 1 && !army.engineer);
     if (!side0Alive || !side1Alive) sim.winner = side0Alive ? 0 : side1Alive ? 1 : -1;
   }
 
@@ -3288,6 +3806,7 @@ const Sim = (() => {
   return { C, forestAt, forestCover, create, step, orderMove, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, stamina,
+    engineerJob, cancelJob, cantJob, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax };
 })();
 
@@ -3493,6 +4012,9 @@ const AI = (() => {
       if (best) Sim.setFallback(sim, army, best.x, best.y);
     }
     if (armies < 4 && canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+    // An engineering company once it has a couple of batteries, a second one with a big army.
+    const companies = sim.armies.filter(army => army.alive && army.side === side && army.engineer).length;
+    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { Sim.buy(sim, side, 'engineers'); return; }
     if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { Sim.buy(sim, side, 'scout'); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;
@@ -3670,13 +4192,124 @@ const AI = (() => {
     }
   }
 
+  // FILE ai/engineers.js : the computer's engineering companies: what job each takes on next, under the same fog and rules as the player.
+  // Each free company takes the most useful job it can reach without walking into known enemies, in this order:
+  // wreck a depot about to be lost, repair a wrecked depot it holds, road to a depot of its own that has no open
+  // road, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
+  // the firing line, a reserve trench behind the line, and last, break an enemy side road it can see.
+  function handleEngineers(ai, engineers, mine, foes) {
+    const sim = ai.sim, side = ai.side, back = side === 0 ? -1 : 1;
+    const sight = sim.sight && sim.sight[side];
+    const known = (x, y) => !sight || Sim.seen(sight, x, y);
+    const safe = (x, y, margin) => foeDist(foes, x, y) > (margin || 380);
+    const taken = new Set(engineers.filter(company => company.job).map(company => company.job.kind + ':' + Math.round(company.job.x / 50) + ':' + Math.round(company.job.y / 50)));
+    const give = (company, kind, x, y, x2, y2) => {
+      if (Sim.cantJob(sim, company, kind, x, y, x2, y2)) return false;
+      const key = kind + ':' + Math.round(x / 50) + ':' + Math.round(y / 50);
+      if (taken.has(key)) return false;
+      if (!Sim.engineerJob(sim, company, kind, x, y, x2, y2)) return false;
+      taken.add(key); company.ai.jobAt = sim.time; return true;
+    };
+    // Is the straight way from a company to a spot clear of known enemies?
+    const clearWay = (company, x, y) => { for (let k = 1; k <= 8; k++) { const px = company.x + (x - company.x) * k / 8, py = company.y + (y - company.y) * k / 8; if (!safe(px, py, 300)) return false; } return true; };
+    // A road from the nearest point of our open network to a spot: the drag start and end, or null.
+    const roadTo = (x, y, standOff) => {
+      const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return null;
+      let best = null, bestScore = Infinity;
+      for (let i = 0; i < net.xs.length; i += 1) {
+        if (net.broken[i] || !perRoad.some(reach => reach.quality[i] >= 1)) continue;
+        const d = Sim.dist(net.xs[i], net.ys[i], x, y);
+        if (d < 150 || d > C.ENG_ROAD_MAX * 0.8 || !safe(net.xs[i], net.ys[i], 350)) continue;
+        if (d < bestScore) { bestScore = d; best = { x: net.xs[i], y: net.ys[i] }; }
+      }
+      if (!best) return null;
+      // Stop short of the spot, on our own side of it.
+      const d = Sim.dist(best.x, best.y, x, y), endX = x + (best.x - x) / d * (standOff || 0), endY = y + (best.y - y) / d * (standOff || 0);
+      const path = Sim.layLane(sim, best.x, best.y, endX, endY);
+      if (path.some(point => !safe(point.x, point.y, 260))) return null;
+      return { x: best.x, y: best.y, x2: endX, y2: endY };
+    };
+    const strengthNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
+    for (const company of engineers) {
+      // Caught in a fight at its work: give the job up and pull back out of rifle range, unless it is wrecking a depot.
+      if (!company.rout && !(company.job && company.job.kind === 'wreck') && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
+        company.ai.pulledAt = sim.time;
+        if (company.entrenched) continue;                  // dug in: it holds its trench like any army
+        Sim.cancelJob(sim, company);
+        const foe = company.near; company.ai.jobAt = sim.time + 20;
+        if (foe) { const away = Math.atan2(company.y - foe.y, company.x - foe.x); Sim.orderMove(sim, company, company.x + Math.cos(away) * 450, company.y + Math.sin(away) * 450); }
+        continue;
+      }
+      if (company.rout || company.job) continue;
+      if (sim.time - (company.ai.jobAt || -99) < 3) continue;
+      const notes = company.ai;
+      // 1. A depot we hold with the enemy closing in and nobody of ours left to hold it: wreck it before it goes.
+      let done = false;
+      for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked) {
+        const threat = foeDist(foes, depot.x, depot.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, depot.x, depot.y) < C.DEPOT_HOLD + 60);
+        const outnumbered = strengthNear(foes, depot.x, depot.y, 700) > 1.5 * strengthNear(mine, depot.x, depot.y, 700);
+        if (threat < 450 && !held && outnumbered && Sim.dist(company.x, company.y, depot.x, depot.y) < 900 && threat > 200) done = give(company, 'depot', depot.x, depot.y);
+      }
+      // 2. A wrecked depot that is ours (or that nobody holds, behind our line): repair it.
+      for (const depot of sim.depots) if (!done && depot.wrecked && known(depot.x, depot.y) && (depot.owner === side || (depot.owner < 0 && safe(depot.x, depot.y, 500))) && safe(depot.x, depot.y, 330) && clearWay(company, depot.x, depot.y)) done = give(company, 'depot', depot.x, depot.y);
+      // 3. A depot of ours with no open road to it: lay one.
+      for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked && depot.why && depot.why.startsWith('no open road')) {
+        const way = roadTo(depot.x, depot.y, 20); if (way) done = give(company, 'road', way.x, way.y, way.x2, way.y2);
+      }
+      // 4. An army of ours that is cut off (a wide flank, a raid): a road out to it.
+      for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {
+        const way = roadTo(army.x, army.y, 140);
+        if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
+      }
+      // 5. A break on our side of the line: repair it.
+      for (const roadBreak of sim.breaks) if (!done && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
+      // 6. Works for a trench in the firing line: bunkers where the shells fall, wire where the enemy could charge.
+      const points = sim.points[side];
+      for (const army of mine) if (!done && army.entrenched && !army.parent && !army.engineer) {
+        // Only where the men can work out of rifle range of the enemy.
+        if (!safe(army.x + back * 40, army.y, C.FIRE + 80)) continue;
+        if (!army.bunker && sim.time - (army.shelled || -999) < 40 && points >= C.ENG_BUNKER_COST + 60) done = give(company, 'bunker', army.x, army.y);
+        else if (!(army.wire > 0.4) && army.intel && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.ENG_WIRE_COST + 60) done = give(company, 'wire', army.x, army.y);
+      }
+      // 7. A reserve trench behind the line, for the armies in front to fall back into (at most 3 at a time).
+      const reserves = sim.works.filter(work => work.side === side && work.reserve).length;
+      if (!done && reserves < 3) {
+        const front = mine.filter(army => army.entrenched && !army.parent && !army.engineer && army.intel && army.intel.nearDist < 900)
+          .filter(army => !sim.works.some(work => work.side === side && Sim.dist(work.x, work.y, army.x + back * 380, army.y) < 260));
+        const army = front.sort((p, q) => Sim.dist(company.x, company.y, p.x, p.y) - Sim.dist(company.x, company.y, q.x, q.y))[0];
+        if (army) {
+          const x = army.x + back * 380, y = army.y, half = Math.min(C.ENG_TRENCH_MAX, army.width * 0.8) / 2;
+          if (x > 80 && x < C.W - 80 && safe(x, y, 450)) done = give(company, 'trench', x, y - half, x, y + half);
+        }
+      }
+      // 8. An enemy side road we can see, away from their troops: break it.
+      if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side) {
+        for (let k = 0; k < Math.floor(lane.built); k += 4) {
+          const point = lane.pts[k];
+          if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
+        }
+      }
+      // Nothing to do: wait behind the middle of our line, out of harm's way.
+      if (!done && !company.order && sim.time - (notes.parkAt || -99) > 20) {
+        notes.parkAt = sim.time;
+        const line = mine.filter(army => !army.parent && !army.engineer);
+        if (line.length) {
+          let x = 0, y = 0; line.forEach(army => { x += army.x; y += army.y; }); x /= line.length; y /= line.length;
+          x = Math.max(120, Math.min(C.W - 120, x + back * 450));
+          if (Sim.dist(company.x, company.y, x, y) > 200 && safe(x, y, 450)) Sim.orderMove(sim, company, x, y);
+        }
+      }
+    }
+  }
   // FILE ai/update.js : update(): the computer's decision loop, once a second.
   function update(ai, dt) {
     ai.clock += dt;
     if (ai.clock < 1) return;
     const elapsed = ai.clock; ai.clock = 0;
     const sim = ai.sim; SIM = sim;
-    const mine = sim.armies.filter(army => army.alive && army.side === ai.side);
+    const everyone = sim.armies.filter(army => army.alive && army.side === ai.side);
+    // Engineering companies have their own jobs (ai/engineers.js); the rest of this works the armies.
+    const mine = everyone.filter(army => !army.engineer), engineers = everyone.filter(army => army.engineer);
     if (!mine.length) return;
     const foes = knownFoes(ai);
     // What each of our armies knows to be nearest: the nearest enemy it can see or remembers.
@@ -3686,6 +4319,8 @@ const AI = (() => {
       for (const foe of foes) { const gap = Sim.bodyDist(army, foe); if (gap.d < k.nearDist) { k.nearDist = gap.d; k.near = foe; k.nearPt = gap.pt; } }
     }
     handleGuns(ai, mine, foes, elapsed);
+    for (const company of engineers) { if (company.near && company.near.alive) company.intel = { near: company.near, nearDist: company.nearDist, nearPt: company.nearPt }; }
+    handleEngineers(ai, engineers, mine, foes);
     if (!foes.length) { explore(ai, mine); return; }
     handlePlanes(ai, mine, foes);
     const foeById = id => foes.find(foe => foe.id === id);
@@ -3906,7 +4541,7 @@ const AI = (() => {
     sim = Sim.create(seed++);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
@@ -4512,6 +5147,168 @@ const AI = (() => {
     }
   }
 
+  // FILE ui/engineers.js : drawing side roads, engineer roads, broken stretches, depot state and engineer jobs; the engineer orders.
+  /* ---------- side roads, breaks and engineers ---------- */
+  const laneSeen = new Map();          // enemy engineer road id -> which of its points you have seen
+  const breakSeen = new Set();         // broken stretches you have seen
+  const roadStroke = (points, count) => { ctx.beginPath(); for (let i = 0; i < count; i++) i ? ctx.lineTo(points[i].x, points[i].y) : ctx.moveTo(points[i].x, points[i].y); };
+  // Side roads under the main roads' colours, a little narrower. Engineer roads still being laid show the rest of
+  // their way dashed (your own only); the enemy's show only as far as you have seen them.
+  function drawLanes() {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const lane of sim.lanes) {
+      const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
+      let points = lane.pts, count = built;
+      if (lane.kind === 'engineer' && lane.side !== 0) {
+        let seenAt = laneSeen.get(lane.id); if (!seenAt || seenAt.length !== lane.pts.length) { const fresh = new Uint8Array(lane.pts.length); if (seenAt) fresh.set(seenAt.subarray(0, Math.min(seenAt.length, fresh.length))); seenAt = fresh; laneSeen.set(lane.id, seenAt); }
+        for (let i = 0; i < built; i++) if (!seenAt[i] && canSee(lane.pts[i].x, lane.pts[i].y)) seenAt[i] = 1;
+        // Draw the seen stretches only.
+        for (let i = 0; i < built; i++) {
+          if (!seenAt[i]) continue;
+          let j = i; while (j + 1 < built && seenAt[j + 1]) j++;
+          if (j > i) { const part = points.slice(i, j + 1); roadStroke(part, part.length); ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = 'rgba(214,198,150,0.85)'; ctx.lineWidth = 3.2; ctx.stroke(); }
+          i = j;
+        }
+        continue;
+      }
+      if (count >= 2) {
+        roadStroke(points, count);
+        ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke();
+        ctx.strokeStyle = lane.kind === 'engineer' ? 'rgba(214,198,150,0.9)' : 'rgba(226,214,176,0.85)'; ctx.lineWidth = 3.2; ctx.stroke();
+      }
+      if (lane.kind === 'engineer' && lane.side === 0 && built < lane.pts.length) {
+        const rest = lane.pts.slice(Math.max(0, built - 1));
+        roadStroke(rest, rest.length); ctx.setLineDash([7 / cam.scale, 7 / cam.scale]); ctx.strokeStyle = 'rgba(29,79,145,0.75)'; ctx.lineWidth = 2 / cam.scale; ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  }
+  // Broken stretches: torn-up road, craters and spoil, once you have seen them.
+  function drawBreaks() {
+    for (const roadBreak of sim.breaks) {
+      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === 0 || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
+      let seed = roadBreak.id * 977;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      ctx.fillStyle = 'rgba(86,70,48,0.85)'; ctx.beginPath(); ctx.ellipse(roadBreak.x, roadBreak.y, C.BREAK_LEN / 2, 17, 0, 0, 7); ctx.fill();
+      for (let k = 0; k < 9; k++) {
+        const x = roadBreak.x + (rand() - 0.5) * C.BREAK_LEN * 0.9, y = roadBreak.y + (rand() - 0.5) * 22, r = 4 + rand() * 6;
+        ctx.fillStyle = 'rgba(52,42,30,0.9)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(150,130,100,0.6)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.35, 0, 7); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(40,30,20,0.9)'; ctx.lineWidth = 2.5;
+      for (const offset of [-1, 1]) { ctx.beginPath(); ctx.moveTo(roadBreak.x + offset * C.BREAK_LEN * 0.5, roadBreak.y - 12); ctx.lineTo(roadBreak.x + offset * C.BREAK_LEN * 0.5, roadBreak.y + 12); ctx.stroke(); }
+    }
+  }
+  // Depots that pay nothing say why: wrecked, shut by shelling, or no open road to them. Only those you can see, or hold.
+  function drawDepotState() {
+    const size = 1 / cam.scale;
+    for (const depot of sim.depots) {
+      if (depot.owner !== 0 && !canSee(depot.x, depot.y)) continue;
+      if (depot.wrecked) {
+        // Rubble and smoke over the shed.
+        ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
+        ctx.fillStyle = 'rgba(70,66,62,0.35)'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(depot.x - 10 + k * 12, depot.y - 52 - k * 10, 10 + k * 3, 0, 7); ctx.fill(); }
+      }
+      const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : depot.why ? 'no road home' : 'paying';
+      if (!why || (why === 'paying' && cam.scale < 0.45)) continue;
+      ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+      const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, y = depot.y + 58 + 6 * size, width = ctx.measureText(text).width + 10 * size;
+      ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, y - 12 * size, width, 16 * size);
+      ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
+      ctx.textAlign = 'start';
+    }
+  }
+  // Your engineers' jobs: a line to the work, the outline of a trench being dug, and a progress ring.
+  function drawJobs() {
+    const size = 1 / cam.scale;
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.job) {
+      const job = army.job, site = Sim.jobSite(sim, army, job); if (!site) continue;
+      const isSelected = selected.has(army.id);
+      if (job.kind === 'trench') {
+        const outline = { x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH };
+        ctx.setLineDash([6 * size, 6 * size]); drawTrench(outline, Math.max(0.05, job.progress), 0.85, job.progress > 0 ? COLOURS.trench : 'rgba(29,79,145,0.8)'); ctx.setLineDash([]);
+      }
+      if (isSelected || job.state === 'working') {
+        ctx.strokeStyle = 'rgba(29,79,145,0.7)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]);
+        ctx.beginPath(); ctx.moveTo(army.x, army.y); ctx.lineTo(site.x, site.y); ctx.stroke(); ctx.setLineDash([]);
+      }
+      // Progress ring with a pick at the work site.
+      const r = 13 * size;
+      ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.beginPath(); ctx.arc(site.x, site.y, r + 3 * size, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 3 * size; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.stroke();
+      ctx.strokeStyle = job.state === 'held up' ? '#e0453a' : '#f2c230'; ctx.beginPath(); ctx.arc(site.x, site.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, job.progress)); ctx.stroke();
+      ctx.fillStyle = '#f2e6c0'; ctx.font = '700 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(JOB_ICON[job.kind] || '⛏', site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
+    // Enemy engineers at work, where you can see them, show a small pick.
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && army.job.state === 'working' && spottedIds.has(army.id)) {
+      ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
+    }
+  }
+  const JOB_ICON = { road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
+  // While picking a job: what would happen at the spot under the mouse.
+  function drawJobPreview() {
+    if (!ENG_MODES[armed] || !hover) return;
+    const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
+    const from = drag && drag.engFrom, to = hover;
+    if (armed === 'road') {
+      const start = from ? Sim.roadPointNear(sim, from.x, from.y, C.ENG_SNAP) : Sim.roadPointNear(sim, to.x, to.y, C.ENG_SNAP);
+      if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
+      if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }
+      return;
+    }
+    if (armed === 'trench') {
+      const plan = Sim.planJob(sim, engineer, 'trench', from ? from.x : to.x, from ? from.y : to.y, from ? to.x : null, from ? to.y : null);
+      if (plan.job) drawTrench({ x: plan.job.x, y: plan.job.y, facing: plan.job.facing, width: plan.job.width, bend: null, depth: C.TRENCH_DEPTH }, 1, 0.9, COLOURS.sel);
+      return;
+    }
+    const plan = Sim.planJob(sim, engineer, ENG_MODES[armed], to.x, to.y);
+    ctx.strokeStyle = plan.job ? COLOURS.sel : '#e0453a'; ctx.lineWidth = 2 * size;
+    ctx.beginPath(); ctx.arc(plan.job ? plan.job.x : to.x, plan.job ? plan.job.y : to.y, 16 * size, 0, 7); ctx.stroke();
+  }
+
+  // The engineer orders. Each mode is a job kind: the next click (or drag) on the map gives it.
+  const ENG_MODES = { road: 'road', roadwork: 'roadwork', trench: 'trench', engwire: 'wire', engbunker: 'bunker', depot: 'depot' };
+  const selectedEngineers = () => selectedArmies().filter(army => army.engineer);
+  // The company that takes a job: the one selected (the first, if more are).
+  const jobEngineer = () => selectedEngineers()[0] || null;
+  function cmdEngineer(mode, from, to) {
+    const engineers = selectedEngineers(); if (!engineers.length) return;
+    const kind = ENG_MODES[mode];
+    // With two companies selected, the one nearest the work takes it.
+    const point = from || to, engineer = engineers.slice().sort((first, second) => Sim.dist(first.x, first.y, point.x, point.y) - Sim.dist(second.x, second.y, point.x, point.y))[0];
+    const why = Sim.cantJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
+    if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
+    Sim.engineerJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
+    queue.delete(engineer.id);
+    addMarker('dig', (to || from).x, (to || from).y);
+    toast(engineer.name + ': ' + Sim.jobName(engineer.job) + '.', 'blue');
+    refreshPanel(); refreshBar();
+  }
+  function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
+  const ENG_HINT = {
+    road: 'Drag from a road to where the new road should go · it bends round hills · Esc cancels',
+    roadwork: 'Click a road to break it there, or a broken stretch to repair it · Esc cancels',
+    trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Esc cancels',
+    engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Esc cancels',
+    engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Esc cancels',
+    depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Esc cancels'
+  };
+  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'BREAK OR REPAIR A ROAD', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
+  // What a company is doing, for its card and the panel.
+  function jobText(army) {
+    const job = army.job; if (!job) return 'no job';
+    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' (' + job.state + ')');
+  }
+  function refreshEngineerButtons(armies) {
+    const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
+    $('eActions').hidden = !only;
+    if (!only) return;
+    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
+    disableIf($('engWire'), sim.points[0] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
+    disableIf($('engBunker'), sim.points[0] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
+    $('engCancel').hidden = !engineers.some(army => army.job);
+  }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
   /* ---------- aircraft ---------- */
   const smoke = [];
@@ -4621,9 +5418,13 @@ const AI = (() => {
       }
     }
     ctx.lineCap = 'butt';
+    drawLanes();
+    drawBreaks();
     drawMarks();
     drawTracks();
     drawWorks();
+    drawJobs();
+    drawDepotState();
     ctx.strokeStyle = COLOURS.edge; ctx.lineWidth = 3 / cam.scale; ctx.strokeRect(0, 0, C.W, C.H);
 
     const dot = Math.max(1.5 / cam.scale, Math.min(3.6, 4.4 / Math.sqrt(cam.scale) * 0.5));
@@ -4775,6 +5576,7 @@ const AI = (() => {
       if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel);
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
+    drawJobPreview();
     if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {
@@ -4958,9 +5760,9 @@ const AI = (() => {
     else if (unit.flanked) warnings.push(['flank', 'Flanked', 'bad']);
     if (unit.mode === 'column' && unit.firing) warnings.push(['column', 'Caught in column', 'bad']);
     if (total < unit.startDots * 0.3) warnings.push(['low', 'Close to breaking', 'bad']);
-    else if (total < C.MAX_ARMY * 0.4) warnings.push(['lowMild', 'Low on men', 'mild']);
-    if (unit.roads && unit.roads.length === 0 && sim.roads.length) warnings.push(['cut', 'Cut off', 'bad']);
-    else if (unit.roads && unit.roads.length < sim.roads.length) warnings.push(['roads', 'Supply ' + unit.roads.length + ' of ' + sim.roads.length + ' roads', 'mild']);
+    else if (total < Sim.capOf(unit) * 0.4) warnings.push(['lowMild', 'Low on men', 'mild']);
+    if (unit.supplyShare === 0 && sim.roads.length) warnings.push(['cut', 'Cut off', 'bad']);
+    else if (unit.supplyShare != null && unit.supplyShare < 0.999) warnings.push(['roads', 'Supply ' + Math.round(unit.supplyShare * 100) + '%', 'mild']);
     if (unit.entrenched && unit.trench < 0.6) warnings.push(['trench', 'Trench wrecked', 'mild']);
     if (unit.suppression >= 0.4) warnings.push(['pinned', 'Pinned down by shellfire', 'mild']);
     if (unit.stamina < 0.25) warnings.push(['tired', 'Exhausted: fights much worse', 'mild']);
@@ -5057,7 +5859,8 @@ const AI = (() => {
   function refreshRoster() {
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent)],
+      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
       ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)]
     ];
     refreshHangar();
@@ -5084,8 +5887,8 @@ const AI = (() => {
       else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit); }
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
-        amount = men(total); fraction = total / C.MAX_ARMY;
-        status = (detachment ? 'Half charging · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
+        amount = men(total); fraction = total / Sim.capOf(unit);
+        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
         const stops = queue.get(unit.id); if (stops && stops.length) status += ' · ' + stops.length + (stops.length === 1 ? ' stop' : ' stops') + ' to go';
       }
       const warnings = warningsOf(unit), warningHtml = warnings.map(warning => '<span class="' + (warning[2] === 'bad' ? '' : 'mild') + '">' + warning[1] + '</span>').join('');
@@ -5116,10 +5919,11 @@ const AI = (() => {
     const t = Math.floor(sim.time);
     $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
     const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
-    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.roads && army.roads.length < sim.roads.length).length;
-    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army has' : ' armies have') + ' roads cut' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
+    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
+    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army is' : ' armies are') + ' short of supply' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
     const myTowns = sim.towns.filter(t => t.owner === 0).length;
-    $('supply').textContent += (' · rail depots ' + sim.depots.filter(depot => depot.owner === 0).length + ' of ' + sim.depots.length + (sim.rail.held[0] ? ': you run the railway, supplies doubled' : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
+    const held = sim.depots.filter(depot => depot.owner === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
+    $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
     const points = Math.floor(sim.points[0]);
     $('points').textContent = points.toLocaleString('en-US');
@@ -5197,6 +6001,7 @@ const AI = (() => {
       $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
       disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
     }
+    $('eActions').hidden = true;
     if (!armies.length && guns.length) {
       $('panel').classList.remove('enemy');
       if (guns.length === 1) gunPanel(guns[0]);
@@ -5222,7 +6027,7 @@ const AI = (() => {
     if (armies.length === 1) {
       const army = armies[0];
       $('pTitle').textContent = army.name;
-      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(C.MAX_ARMY) + ' troops' + ' · ' + stateText(army) +
+      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(Sim.capOf(army)) + (army.engineer ? ' men · <b>' + jobText(army) + '</b>' : ' troops') + ' · ' + stateText(army) +
         ' · stamina ' + Math.round(Sim.stamina(sim, army) * 100) + '%' + (Sim.stamina(sim, army) < 0.55 ? ' <span class="warn">(' + (Sim.stamina(sim, army) < 0.25 ? 'exhausted' : 'tired') + ')</span>' : '') +
         (army.rear ? ' · <span class="warn">hit from the rear</span>' : army.flanked ? ' · <span class="warn">flanked</span>' : '') +
         (army.charge ? ' · charge morale <b>' + Math.round(army.charge.morale * 100) + '%</b>' : '') +
@@ -5233,7 +6038,7 @@ const AI = (() => {
         (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
         (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
         (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
-        (army.roads && army.roads.length < sim.roads.length ? ' · <span class="warn">supply ' + army.roads.length + ' of ' + sim.roads.length + ' roads</span>' : '') +
+        (army.supplyShare != null && army.supplyShare < 0.999 ? ' · <span class="warn">supply ' + Math.round(army.supplyShare * 100) + '%' + (army.roads && army.roads.length < sim.roads.length ? ' (' + army.roads.length + ' of ' + sim.roads.length + ' roads)' : ' (over a broken road)') + '</span>' : '') +
         (army.hillHeight > 0.25 ? ' · on high ground (' + Math.round(army.hillHeight * 120 / 5) * 5 + ' m): more range and cover against anyone lower' + (army.entrenched ? ', more again dug in' : '') : '') +
         (army.entrenched || army.digging || army.charge ? '' : ' · speed ' + Math.round(Sim.speedOf(army.dots.length) * (army.order ? army.pace || 1 : 1)) + (army.order && army.pace > 1.2 ? ' (on a road)' : army.order && army.pace < 0.85 ? ' (uphill)' : ''));
     } else {
@@ -5250,7 +6055,8 @@ const AI = (() => {
     $('connect').hidden = $('drawShape').hidden = !handleArmy();
     const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
     const canGo = armies.some(army => army.mode === 'line' && army.leaving <= 0 && !army.parent && army.near && army.nearDist < C.CHARGE_RANGE);
-    $('charge').hidden = false;
+    $('charge').hidden = armies.every(army => army.engineer);
+    refreshEngineerButtons(armies);
     const waits = armies.filter(army => army.mode === 'line' && !army.parent).map(army => Sim.chargeWait(sim, army)), wait = waits.length ? Math.min(...waits) : 0;
     $('charge').textContent = charging ? 'Fall back (T)' : wait > 0 && canGo ? 'Reorganising ' + Math.ceil(wait) + ' s' : 'Over the top (T)';
     disableIf($('charge'), charging ? '' : !armies.some(army => army.mode === 'line') ? 'Deploy or dig in first: an army in column cannot charge.'
@@ -5310,6 +6116,7 @@ const AI = (() => {
     let blocked = 0;
     for (const army of armies) {
       queue.delete(army.id);
+      if (army.job) Sim.cancelJob(sim, army, true);         // a march order takes engineers off their job
       // Attacking: every army heads for the enemy itself, not a spot offset like a march in formation.
       const targetX = foe ? wx + (army.x - centreX) * 0.3 : wx + (army.x - centreX), targetY = foe ? wy + (army.y - centreY) * 0.3 : wy + (army.y - centreY);
       const moved = Sim.orderMove(sim, army, targetX, targetY, digIn);
@@ -5380,6 +6187,7 @@ const AI = (() => {
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
+    else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
     else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -5387,6 +6195,7 @@ const AI = (() => {
   }
   function arm(mode) {
     if (mode && mode !== 'plan' && !selectedArmies().length && !selectedGuns().length) mode = null;
+    if (mode && ENG_MODES[mode] && !selectedEngineers().length) mode = null;
     if (armed === 'plan' && mode !== 'plan') planClear();
     if (mode === 'fire' && !selectedGuns().some(g => g.state === 'deployed' || g.state === 'setup')) mode = null;
     if (mode === armed) mode = null;                      // pressing the same button again cancels
@@ -5398,7 +6207,8 @@ const AI = (() => {
     $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
     canvas.style.cursor = armed ? 'cell' : '';
-    $('hint').textContent = armed ? ARM_HINT[armed] : HINT;
+    $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
+    if (!$('eActions').hidden) refreshEngineerButtons(selectedArmies());
     refreshBanner();
   }
   function cmdRetreat() {
@@ -5449,7 +6259,8 @@ const AI = (() => {
     { item: 'gun', name: 'Artillery battery', text: 'Four field guns. Must deploy to fire; deadly to men in the open.' },
     { item: 'scout', name: 'Scout plane', text: 'Sees a wide circle through the fog. Takes pot shots at other aircraft.' },
     { item: 'fighter', name: 'Fighter plane', text: 'Sees half as far. Hunts and shoots down enemy aircraft.' },
-    { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' }
+    { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' },
+    { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, wire, bunkers, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
   ];
   function toggleStore(open) {
     const el = $('store'); el.hidden = open === undefined ? !el.hidden : !open;
@@ -5799,6 +6610,7 @@ const AI = (() => {
       const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
     }
+    if ((armed === 'road' || armed === 'trench') && e.button === 0) { drag.engFrom = toWorld(p.x, p.y); return; }
     const ha = handleArmy();
     if (ha && armed === 'draw' && e.button === 0) { drag.stroke = [toWorld(p.x, p.y)]; drag.army = ha; return; }
     if (ha && e.button === 0) {
@@ -5830,7 +6642,7 @@ const AI = (() => {
     drag.cx = p.x; drag.cy = p.y;
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) > 6) drag.moved = true;
     if (drag.stroke) { drag.stroke.push(toWorld(p.x, p.y)); return; }
-    if (drag.planFrom) return;
+    if (drag.planFrom || drag.engFrom) return;
     if (drag.handle != null) {
       const w = toWorld(p.x, p.y);
       drag.pts[drag.handle] = { x: w.x - drag.off.x, y: w.y - drag.off.y };      // any direction
@@ -5859,6 +6671,8 @@ const AI = (() => {
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
+    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null); if (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job)) arm(null); return; }
+    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null); arm(null); return; }
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
@@ -5983,6 +6797,13 @@ const AI = (() => {
   $('fallback').addEventListener('click', () => arm('fallback'));
   $('wire').addEventListener('click', () => cmdFortify('wire'));
   $('bunker').addEventListener('click', () => cmdFortify('bunker'));
+  $('engRoad').addEventListener('click', () => arm('road'));
+  $('engRoadwork').addEventListener('click', () => arm('roadwork'));
+  $('engTrench').addEventListener('click', () => arm('trench'));
+  $('engWire').addEventListener('click', () => arm('engwire'));
+  $('engBunker').addEventListener('click', () => arm('engbunker'));
+  $('engDepot').addEventListener('click', () => arm('depot'));
+  $('engCancel').addEventListener('click', cmdCancelJob);
   $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
@@ -6062,8 +6883,14 @@ const AI = (() => {
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
     else if (k === 'z') arm('fallback');
+    else if (k === 'w' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engwire');
+    else if (k === 'k' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engbunker');
     else if (k === 'w') cmdFortify('wire');
     else if (k === 'k') cmdFortify('bunker');
+    else if (k === 'n') arm('road');
+    else if (k === 'j') arm('roadwork');
+    else if (k === 'u') arm('trench');
+    else if (k === 'y') arm('depot');
     else if (k === 'c') cmdBend();
     else if (k === 'f') fit();
     else if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
@@ -6119,7 +6946,7 @@ const AI = (() => {
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();
 
 </script>

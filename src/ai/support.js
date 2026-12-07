@@ -69,6 +69,9 @@
       if (best) Sim.setFallback(sim, army, best.x, best.y);
     }
     if (armies < 4 && canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+    // An engineering company once it has a couple of batteries, a second one with a big army.
+    const companies = sim.armies.filter(army => army.alive && army.side === side && army.engineer).length;
+    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { Sim.buy(sim, side, 'engineers'); return; }
     if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { Sim.buy(sim, side, 'scout'); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;

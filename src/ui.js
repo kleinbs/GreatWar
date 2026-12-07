@@ -33,7 +33,7 @@
     sim = Sim.create(seed++);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
@@ -639,6 +639,168 @@
     }
   }
 
+  // FILE ui/engineers.js : drawing side roads, engineer roads, broken stretches, depot state and engineer jobs; the engineer orders.
+  /* ---------- side roads, breaks and engineers ---------- */
+  const laneSeen = new Map();          // enemy engineer road id -> which of its points you have seen
+  const breakSeen = new Set();         // broken stretches you have seen
+  const roadStroke = (points, count) => { ctx.beginPath(); for (let i = 0; i < count; i++) i ? ctx.lineTo(points[i].x, points[i].y) : ctx.moveTo(points[i].x, points[i].y); };
+  // Side roads under the main roads' colours, a little narrower. Engineer roads still being laid show the rest of
+  // their way dashed (your own only); the enemy's show only as far as you have seen them.
+  function drawLanes() {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const lane of sim.lanes) {
+      const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
+      let points = lane.pts, count = built;
+      if (lane.kind === 'engineer' && lane.side !== 0) {
+        let seenAt = laneSeen.get(lane.id); if (!seenAt || seenAt.length !== lane.pts.length) { const fresh = new Uint8Array(lane.pts.length); if (seenAt) fresh.set(seenAt.subarray(0, Math.min(seenAt.length, fresh.length))); seenAt = fresh; laneSeen.set(lane.id, seenAt); }
+        for (let i = 0; i < built; i++) if (!seenAt[i] && canSee(lane.pts[i].x, lane.pts[i].y)) seenAt[i] = 1;
+        // Draw the seen stretches only.
+        for (let i = 0; i < built; i++) {
+          if (!seenAt[i]) continue;
+          let j = i; while (j + 1 < built && seenAt[j + 1]) j++;
+          if (j > i) { const part = points.slice(i, j + 1); roadStroke(part, part.length); ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = 'rgba(214,198,150,0.85)'; ctx.lineWidth = 3.2; ctx.stroke(); }
+          i = j;
+        }
+        continue;
+      }
+      if (count >= 2) {
+        roadStroke(points, count);
+        ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke();
+        ctx.strokeStyle = lane.kind === 'engineer' ? 'rgba(214,198,150,0.9)' : 'rgba(226,214,176,0.85)'; ctx.lineWidth = 3.2; ctx.stroke();
+      }
+      if (lane.kind === 'engineer' && lane.side === 0 && built < lane.pts.length) {
+        const rest = lane.pts.slice(Math.max(0, built - 1));
+        roadStroke(rest, rest.length); ctx.setLineDash([7 / cam.scale, 7 / cam.scale]); ctx.strokeStyle = 'rgba(29,79,145,0.75)'; ctx.lineWidth = 2 / cam.scale; ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  }
+  // Broken stretches: torn-up road, craters and spoil, once you have seen them.
+  function drawBreaks() {
+    for (const roadBreak of sim.breaks) {
+      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === 0 || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
+      let seed = roadBreak.id * 977;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      ctx.fillStyle = 'rgba(86,70,48,0.85)'; ctx.beginPath(); ctx.ellipse(roadBreak.x, roadBreak.y, C.BREAK_LEN / 2, 17, 0, 0, 7); ctx.fill();
+      for (let k = 0; k < 9; k++) {
+        const x = roadBreak.x + (rand() - 0.5) * C.BREAK_LEN * 0.9, y = roadBreak.y + (rand() - 0.5) * 22, r = 4 + rand() * 6;
+        ctx.fillStyle = 'rgba(52,42,30,0.9)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(150,130,100,0.6)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.35, 0, 7); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(40,30,20,0.9)'; ctx.lineWidth = 2.5;
+      for (const offset of [-1, 1]) { ctx.beginPath(); ctx.moveTo(roadBreak.x + offset * C.BREAK_LEN * 0.5, roadBreak.y - 12); ctx.lineTo(roadBreak.x + offset * C.BREAK_LEN * 0.5, roadBreak.y + 12); ctx.stroke(); }
+    }
+  }
+  // Depots that pay nothing say why: wrecked, shut by shelling, or no open road to them. Only those you can see, or hold.
+  function drawDepotState() {
+    const size = 1 / cam.scale;
+    for (const depot of sim.depots) {
+      if (depot.owner !== 0 && !canSee(depot.x, depot.y)) continue;
+      if (depot.wrecked) {
+        // Rubble and smoke over the shed.
+        ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
+        ctx.fillStyle = 'rgba(70,66,62,0.35)'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(depot.x - 10 + k * 12, depot.y - 52 - k * 10, 10 + k * 3, 0, 7); ctx.fill(); }
+      }
+      const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : depot.why ? 'no road home' : 'paying';
+      if (!why || (why === 'paying' && cam.scale < 0.45)) continue;
+      ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+      const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, y = depot.y + 58 + 6 * size, width = ctx.measureText(text).width + 10 * size;
+      ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, y - 12 * size, width, 16 * size);
+      ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
+      ctx.textAlign = 'start';
+    }
+  }
+  // Your engineers' jobs: a line to the work, the outline of a trench being dug, and a progress ring.
+  function drawJobs() {
+    const size = 1 / cam.scale;
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.job) {
+      const job = army.job, site = Sim.jobSite(sim, army, job); if (!site) continue;
+      const isSelected = selected.has(army.id);
+      if (job.kind === 'trench') {
+        const outline = { x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH };
+        ctx.setLineDash([6 * size, 6 * size]); drawTrench(outline, Math.max(0.05, job.progress), 0.85, job.progress > 0 ? COLOURS.trench : 'rgba(29,79,145,0.8)'); ctx.setLineDash([]);
+      }
+      if (isSelected || job.state === 'working') {
+        ctx.strokeStyle = 'rgba(29,79,145,0.7)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]);
+        ctx.beginPath(); ctx.moveTo(army.x, army.y); ctx.lineTo(site.x, site.y); ctx.stroke(); ctx.setLineDash([]);
+      }
+      // Progress ring with a pick at the work site.
+      const r = 13 * size;
+      ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.beginPath(); ctx.arc(site.x, site.y, r + 3 * size, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 3 * size; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.stroke();
+      ctx.strokeStyle = job.state === 'held up' ? '#e0453a' : '#f2c230'; ctx.beginPath(); ctx.arc(site.x, site.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, job.progress)); ctx.stroke();
+      ctx.fillStyle = '#f2e6c0'; ctx.font = '700 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(JOB_ICON[job.kind] || '⛏', site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
+    // Enemy engineers at work, where you can see them, show a small pick.
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && army.job.state === 'working' && spottedIds.has(army.id)) {
+      ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
+    }
+  }
+  const JOB_ICON = { road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
+  // While picking a job: what would happen at the spot under the mouse.
+  function drawJobPreview() {
+    if (!ENG_MODES[armed] || !hover) return;
+    const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
+    const from = drag && drag.engFrom, to = hover;
+    if (armed === 'road') {
+      const start = from ? Sim.roadPointNear(sim, from.x, from.y, C.ENG_SNAP) : Sim.roadPointNear(sim, to.x, to.y, C.ENG_SNAP);
+      if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
+      if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }
+      return;
+    }
+    if (armed === 'trench') {
+      const plan = Sim.planJob(sim, engineer, 'trench', from ? from.x : to.x, from ? from.y : to.y, from ? to.x : null, from ? to.y : null);
+      if (plan.job) drawTrench({ x: plan.job.x, y: plan.job.y, facing: plan.job.facing, width: plan.job.width, bend: null, depth: C.TRENCH_DEPTH }, 1, 0.9, COLOURS.sel);
+      return;
+    }
+    const plan = Sim.planJob(sim, engineer, ENG_MODES[armed], to.x, to.y);
+    ctx.strokeStyle = plan.job ? COLOURS.sel : '#e0453a'; ctx.lineWidth = 2 * size;
+    ctx.beginPath(); ctx.arc(plan.job ? plan.job.x : to.x, plan.job ? plan.job.y : to.y, 16 * size, 0, 7); ctx.stroke();
+  }
+
+  // The engineer orders. Each mode is a job kind: the next click (or drag) on the map gives it.
+  const ENG_MODES = { road: 'road', roadwork: 'roadwork', trench: 'trench', engwire: 'wire', engbunker: 'bunker', depot: 'depot' };
+  const selectedEngineers = () => selectedArmies().filter(army => army.engineer);
+  // The company that takes a job: the one selected (the first, if more are).
+  const jobEngineer = () => selectedEngineers()[0] || null;
+  function cmdEngineer(mode, from, to) {
+    const engineers = selectedEngineers(); if (!engineers.length) return;
+    const kind = ENG_MODES[mode];
+    // With two companies selected, the one nearest the work takes it.
+    const point = from || to, engineer = engineers.slice().sort((first, second) => Sim.dist(first.x, first.y, point.x, point.y) - Sim.dist(second.x, second.y, point.x, point.y))[0];
+    const why = Sim.cantJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
+    if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
+    Sim.engineerJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
+    queue.delete(engineer.id);
+    addMarker('dig', (to || from).x, (to || from).y);
+    toast(engineer.name + ': ' + Sim.jobName(engineer.job) + '.', 'blue');
+    refreshPanel(); refreshBar();
+  }
+  function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
+  const ENG_HINT = {
+    road: 'Drag from a road to where the new road should go · it bends round hills · Esc cancels',
+    roadwork: 'Click a road to break it there, or a broken stretch to repair it · Esc cancels',
+    trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Esc cancels',
+    engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Esc cancels',
+    engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Esc cancels',
+    depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Esc cancels'
+  };
+  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'BREAK OR REPAIR A ROAD', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
+  // What a company is doing, for its card and the panel.
+  function jobText(army) {
+    const job = army.job; if (!job) return 'no job';
+    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' (' + job.state + ')');
+  }
+  function refreshEngineerButtons(armies) {
+    const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
+    $('eActions').hidden = !only;
+    if (!only) return;
+    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
+    disableIf($('engWire'), sim.points[0] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
+    disableIf($('engBunker'), sim.points[0] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
+    $('engCancel').hidden = !engineers.some(army => army.job);
+  }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
   /* ---------- aircraft ---------- */
   const smoke = [];
@@ -748,9 +910,13 @@
       }
     }
     ctx.lineCap = 'butt';
+    drawLanes();
+    drawBreaks();
     drawMarks();
     drawTracks();
     drawWorks();
+    drawJobs();
+    drawDepotState();
     ctx.strokeStyle = COLOURS.edge; ctx.lineWidth = 3 / cam.scale; ctx.strokeRect(0, 0, C.W, C.H);
 
     const dot = Math.max(1.5 / cam.scale, Math.min(3.6, 4.4 / Math.sqrt(cam.scale) * 0.5));
@@ -902,6 +1068,7 @@
       if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel);
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
+    drawJobPreview();
     if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {
@@ -1085,9 +1252,9 @@
     else if (unit.flanked) warnings.push(['flank', 'Flanked', 'bad']);
     if (unit.mode === 'column' && unit.firing) warnings.push(['column', 'Caught in column', 'bad']);
     if (total < unit.startDots * 0.3) warnings.push(['low', 'Close to breaking', 'bad']);
-    else if (total < C.MAX_ARMY * 0.4) warnings.push(['lowMild', 'Low on men', 'mild']);
-    if (unit.roads && unit.roads.length === 0 && sim.roads.length) warnings.push(['cut', 'Cut off', 'bad']);
-    else if (unit.roads && unit.roads.length < sim.roads.length) warnings.push(['roads', 'Supply ' + unit.roads.length + ' of ' + sim.roads.length + ' roads', 'mild']);
+    else if (total < Sim.capOf(unit) * 0.4) warnings.push(['lowMild', 'Low on men', 'mild']);
+    if (unit.supplyShare === 0 && sim.roads.length) warnings.push(['cut', 'Cut off', 'bad']);
+    else if (unit.supplyShare != null && unit.supplyShare < 0.999) warnings.push(['roads', 'Supply ' + Math.round(unit.supplyShare * 100) + '%', 'mild']);
     if (unit.entrenched && unit.trench < 0.6) warnings.push(['trench', 'Trench wrecked', 'mild']);
     if (unit.suppression >= 0.4) warnings.push(['pinned', 'Pinned down by shellfire', 'mild']);
     if (unit.stamina < 0.25) warnings.push(['tired', 'Exhausted: fights much worse', 'mild']);
@@ -1184,7 +1351,8 @@
   function refreshRoster() {
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent)],
+      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
       ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)]
     ];
     refreshHangar();
@@ -1211,8 +1379,8 @@
       else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit); }
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
-        amount = men(total); fraction = total / C.MAX_ARMY;
-        status = (detachment ? 'Half charging · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
+        amount = men(total); fraction = total / Sim.capOf(unit);
+        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
         const stops = queue.get(unit.id); if (stops && stops.length) status += ' · ' + stops.length + (stops.length === 1 ? ' stop' : ' stops') + ' to go';
       }
       const warnings = warningsOf(unit), warningHtml = warnings.map(warning => '<span class="' + (warning[2] === 'bad' ? '' : 'mild') + '">' + warning[1] + '</span>').join('');
@@ -1243,10 +1411,11 @@
     const t = Math.floor(sim.time);
     $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
     const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
-    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.roads && army.roads.length < sim.roads.length).length;
-    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army has' : ' armies have') + ' roads cut' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
+    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
+    $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army is' : ' armies are') + ' short of supply' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
     const myTowns = sim.towns.filter(t => t.owner === 0).length;
-    $('supply').textContent += (' · rail depots ' + sim.depots.filter(depot => depot.owner === 0).length + ' of ' + sim.depots.length + (sim.rail.held[0] ? ': you run the railway, supplies doubled' : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
+    const held = sim.depots.filter(depot => depot.owner === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
+    $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (myTowns ? ' · ' + myTowns + (myTowns === 1 ? ' town' : ' towns') + ' (+' + myTowns * C.TOWN_POINTS + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
     const points = Math.floor(sim.points[0]);
     $('points').textContent = points.toLocaleString('en-US');
@@ -1324,6 +1493,7 @@
       $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
       disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
     }
+    $('eActions').hidden = true;
     if (!armies.length && guns.length) {
       $('panel').classList.remove('enemy');
       if (guns.length === 1) gunPanel(guns[0]);
@@ -1349,7 +1519,7 @@
     if (armies.length === 1) {
       const army = armies[0];
       $('pTitle').textContent = army.name;
-      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(C.MAX_ARMY) + ' troops' + ' · ' + stateText(army) +
+      $('pBody').innerHTML = '<b>' + men(army.dots.length) + '</b> / ' + men(Sim.capOf(army)) + (army.engineer ? ' men · <b>' + jobText(army) + '</b>' : ' troops') + ' · ' + stateText(army) +
         ' · stamina ' + Math.round(Sim.stamina(sim, army) * 100) + '%' + (Sim.stamina(sim, army) < 0.55 ? ' <span class="warn">(' + (Sim.stamina(sim, army) < 0.25 ? 'exhausted' : 'tired') + ')</span>' : '') +
         (army.rear ? ' · <span class="warn">hit from the rear</span>' : army.flanked ? ' · <span class="warn">flanked</span>' : '') +
         (army.charge ? ' · charge morale <b>' + Math.round(army.charge.morale * 100) + '%</b>' : '') +
@@ -1360,7 +1530,7 @@
         (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
         (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
         (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
-        (army.roads && army.roads.length < sim.roads.length ? ' · <span class="warn">supply ' + army.roads.length + ' of ' + sim.roads.length + ' roads</span>' : '') +
+        (army.supplyShare != null && army.supplyShare < 0.999 ? ' · <span class="warn">supply ' + Math.round(army.supplyShare * 100) + '%' + (army.roads && army.roads.length < sim.roads.length ? ' (' + army.roads.length + ' of ' + sim.roads.length + ' roads)' : ' (over a broken road)') + '</span>' : '') +
         (army.hillHeight > 0.25 ? ' · on high ground (' + Math.round(army.hillHeight * 120 / 5) * 5 + ' m): more range and cover against anyone lower' + (army.entrenched ? ', more again dug in' : '') : '') +
         (army.entrenched || army.digging || army.charge ? '' : ' · speed ' + Math.round(Sim.speedOf(army.dots.length) * (army.order ? army.pace || 1 : 1)) + (army.order && army.pace > 1.2 ? ' (on a road)' : army.order && army.pace < 0.85 ? ' (uphill)' : ''));
     } else {
@@ -1377,7 +1547,8 @@
     $('connect').hidden = $('drawShape').hidden = !handleArmy();
     const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
     const canGo = armies.some(army => army.mode === 'line' && army.leaving <= 0 && !army.parent && army.near && army.nearDist < C.CHARGE_RANGE);
-    $('charge').hidden = false;
+    $('charge').hidden = armies.every(army => army.engineer);
+    refreshEngineerButtons(armies);
     const waits = armies.filter(army => army.mode === 'line' && !army.parent).map(army => Sim.chargeWait(sim, army)), wait = waits.length ? Math.min(...waits) : 0;
     $('charge').textContent = charging ? 'Fall back (T)' : wait > 0 && canGo ? 'Reorganising ' + Math.ceil(wait) + ' s' : 'Over the top (T)';
     disableIf($('charge'), charging ? '' : !armies.some(army => army.mode === 'line') ? 'Deploy or dig in first: an army in column cannot charge.'
@@ -1437,6 +1608,7 @@
     let blocked = 0;
     for (const army of armies) {
       queue.delete(army.id);
+      if (army.job) Sim.cancelJob(sim, army, true);         // a march order takes engineers off their job
       // Attacking: every army heads for the enemy itself, not a spot offset like a march in formation.
       const targetX = foe ? wx + (army.x - centreX) * 0.3 : wx + (army.x - centreX), targetY = foe ? wy + (army.y - centreY) * 0.3 : wy + (army.y - centreY);
       const moved = Sim.orderMove(sim, army, targetX, targetY, digIn);
@@ -1507,6 +1679,7 @@
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
+    else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
     else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -1514,6 +1687,7 @@
   }
   function arm(mode) {
     if (mode && mode !== 'plan' && !selectedArmies().length && !selectedGuns().length) mode = null;
+    if (mode && ENG_MODES[mode] && !selectedEngineers().length) mode = null;
     if (armed === 'plan' && mode !== 'plan') planClear();
     if (mode === 'fire' && !selectedGuns().some(g => g.state === 'deployed' || g.state === 'setup')) mode = null;
     if (mode === armed) mode = null;                      // pressing the same button again cancels
@@ -1525,7 +1699,8 @@
     $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
     canvas.style.cursor = armed ? 'cell' : '';
-    $('hint').textContent = armed ? ARM_HINT[armed] : HINT;
+    $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
+    if (!$('eActions').hidden) refreshEngineerButtons(selectedArmies());
     refreshBanner();
   }
   function cmdRetreat() {
@@ -1576,7 +1751,8 @@
     { item: 'gun', name: 'Artillery battery', text: 'Four field guns. Must deploy to fire; deadly to men in the open.' },
     { item: 'scout', name: 'Scout plane', text: 'Sees a wide circle through the fog. Takes pot shots at other aircraft.' },
     { item: 'fighter', name: 'Fighter plane', text: 'Sees half as far. Hunts and shoots down enemy aircraft.' },
-    { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' }
+    { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' },
+    { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, wire, bunkers, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
   ];
   function toggleStore(open) {
     const el = $('store'); el.hidden = open === undefined ? !el.hidden : !open;
@@ -1926,6 +2102,7 @@
       const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
     }
+    if ((armed === 'road' || armed === 'trench') && e.button === 0) { drag.engFrom = toWorld(p.x, p.y); return; }
     const ha = handleArmy();
     if (ha && armed === 'draw' && e.button === 0) { drag.stroke = [toWorld(p.x, p.y)]; drag.army = ha; return; }
     if (ha && e.button === 0) {
@@ -1957,7 +2134,7 @@
     drag.cx = p.x; drag.cy = p.y;
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) > 6) drag.moved = true;
     if (drag.stroke) { drag.stroke.push(toWorld(p.x, p.y)); return; }
-    if (drag.planFrom) return;
+    if (drag.planFrom || drag.engFrom) return;
     if (drag.handle != null) {
       const w = toWorld(p.x, p.y);
       drag.pts[drag.handle] = { x: w.x - drag.off.x, y: w.y - drag.off.y };      // any direction
@@ -1986,6 +2163,8 @@
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
+    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null); if (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job)) arm(null); return; }
+    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null); arm(null); return; }
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
@@ -2110,6 +2289,13 @@
   $('fallback').addEventListener('click', () => arm('fallback'));
   $('wire').addEventListener('click', () => cmdFortify('wire'));
   $('bunker').addEventListener('click', () => cmdFortify('bunker'));
+  $('engRoad').addEventListener('click', () => arm('road'));
+  $('engRoadwork').addEventListener('click', () => arm('roadwork'));
+  $('engTrench').addEventListener('click', () => arm('trench'));
+  $('engWire').addEventListener('click', () => arm('engwire'));
+  $('engBunker').addEventListener('click', () => arm('engbunker'));
+  $('engDepot').addEventListener('click', () => arm('depot'));
+  $('engCancel').addEventListener('click', cmdCancelJob);
   $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
@@ -2189,8 +2375,14 @@
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
     else if (k === 'z') arm('fallback');
+    else if (k === 'w' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engwire');
+    else if (k === 'k' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engbunker');
     else if (k === 'w') cmdFortify('wire');
     else if (k === 'k') cmdFortify('bunker');
+    else if (k === 'n') arm('road');
+    else if (k === 'j') arm('roadwork');
+    else if (k === 'u') arm('trench');
+    else if (k === 'y') arm('depot');
     else if (k === 'c') cmdBend();
     else if (k === 'f') fit();
     else if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
@@ -2246,5 +2438,5 @@
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();

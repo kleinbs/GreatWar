@@ -8,6 +8,7 @@
   "sim/forests.js",
   "sim/routes.js",
   "sim/supply.js",
+  "sim/roads.js",
   "sim/formations.js",
   "sim/commands.js",
   "sim/trench-shape.js",
@@ -19,6 +20,7 @@
   "sim/convoys.js",
   "sim/offensives.js",
   "sim/store.js",
+  "sim/engineers.js",
   "sim/aircraft.js",
   "sim/fog.js",
   "sim/step.js",
@@ -29,6 +31,7 @@
   "ai/tactics.js",
   "ai/support.js",
   "ai/intel-offensive.js",
+  "ai/engineers.js",
   "ai/update.js"
  ],
  "ui": [
@@ -41,6 +44,7 @@
   "ui/artillery.js",
   "ui/fog.js",
   "ui/rail-towns.js",
+  "ui/engineers.js",
   "ui/aircraft.js",
   "ui/draw-frame.js",
   "ui/markers.js",

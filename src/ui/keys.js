@@ -67,6 +67,13 @@
   $('fallback').addEventListener('click', () => arm('fallback'));
   $('wire').addEventListener('click', () => cmdFortify('wire'));
   $('bunker').addEventListener('click', () => cmdFortify('bunker'));
+  $('engRoad').addEventListener('click', () => arm('road'));
+  $('engRoadwork').addEventListener('click', () => arm('roadwork'));
+  $('engTrench').addEventListener('click', () => arm('trench'));
+  $('engWire').addEventListener('click', () => arm('engwire'));
+  $('engBunker').addEventListener('click', () => arm('engbunker'));
+  $('engDepot').addEventListener('click', () => arm('depot'));
+  $('engCancel').addEventListener('click', cmdCancelJob);
   $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
@@ -146,8 +153,14 @@
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
     else if (k === 'z') arm('fallback');
+    else if (k === 'w' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engwire');
+    else if (k === 'k' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engbunker');
     else if (k === 'w') cmdFortify('wire');
     else if (k === 'k') cmdFortify('bunker');
+    else if (k === 'n') arm('road');
+    else if (k === 'j') arm('roadwork');
+    else if (k === 'u') arm('trench');
+    else if (k === 'y') arm('depot');
     else if (k === 'c') cmdBend();
     else if (k === 'f') fit();
     else if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }

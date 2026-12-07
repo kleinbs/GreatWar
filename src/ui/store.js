@@ -4,7 +4,8 @@
     { item: 'gun', name: 'Artillery battery', text: 'Four field guns. Must deploy to fire; deadly to men in the open.' },
     { item: 'scout', name: 'Scout plane', text: 'Sees a wide circle through the fog. Takes pot shots at other aircraft.' },
     { item: 'fighter', name: 'Fighter plane', text: 'Sees half as far. Hunts and shoots down enemy aircraft.' },
-    { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' }
+    { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' },
+    { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, wire, bunkers, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
   ];
   function toggleStore(open) {
     const el = $('store'); el.hidden = open === undefined ? !el.hidden : !open;

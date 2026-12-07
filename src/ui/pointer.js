@@ -20,6 +20,7 @@
       const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
     }
+    if ((armed === 'road' || armed === 'trench') && e.button === 0) { drag.engFrom = toWorld(p.x, p.y); return; }
     const ha = handleArmy();
     if (ha && armed === 'draw' && e.button === 0) { drag.stroke = [toWorld(p.x, p.y)]; drag.army = ha; return; }
     if (ha && e.button === 0) {
@@ -51,7 +52,7 @@
     drag.cx = p.x; drag.cy = p.y;
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) > 6) drag.moved = true;
     if (drag.stroke) { drag.stroke.push(toWorld(p.x, p.y)); return; }
-    if (drag.planFrom) return;
+    if (drag.planFrom || drag.engFrom) return;
     if (drag.handle != null) {
       const w = toWorld(p.x, p.y);
       drag.pts[drag.handle] = { x: w.x - drag.off.x, y: w.y - drag.off.y };      // any direction
@@ -80,6 +81,8 @@
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
+    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null); if (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job)) arm(null); return; }
+    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null); arm(null); return; }
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();

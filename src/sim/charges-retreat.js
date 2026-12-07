@@ -7,7 +7,7 @@
   // Over the top: half the army leaves the line and charges the nearest enemy as an assault party.
   // The other half stays where it is, so a trench stays held. The party comes back to it afterwards.
   function charge(sim, army, target) {
-    if (!army.alive || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;
+    if (!army.alive || army.engineer || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;   // engineers do not go over the top
     // A planned offensive names the trench to storm; otherwise it is the nearest enemy.
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
     if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
@@ -175,6 +175,12 @@
   function retreat(sim, army) {
     if (!army.alive || army.parent || army.rout) return false;
     if (army.charge) return false;
+    // (Brian 12-07) Wreck it as you leave: a depot the army was holding, with no other friendly army staying there, is blown up.
+    for (const depot of sim.depots) if (depot.owner === army.side && !depot.wrecked && dist(depot.x, depot.y, army.x, army.y) < C.DEPOT_HOLD + 80
+      && !sim.armies.some(other => other !== army && other.alive && other.side === army.side && !other.rout && dist(depot.x, depot.y, other.x, other.y) < C.DEPOT_HOLD + 80)) {
+      depot.wrecked = true; depot.wreckedBy = army.side;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' wrecked the ' + depot.name + ' as it left: it pays nobody until engineers repair it', big: true, x: depot.x, y: depot.y });
+    }
     if (!rout(sim, army)) return false;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is retreating' + (army.rout.line ? ' to its fall-back line' : ' toward its road end') });
     return true;

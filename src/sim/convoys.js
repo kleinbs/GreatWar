@@ -8,14 +8,13 @@
     const coming = sim.convoys.filter(convoy => convoy.gun === gun.id).reduce((total, convoy) => total + convoy.load, 0);
     if (gun.ammo + coming >= C.GUN_AMMO - 1) return;
     gun.convoyAt = sim.time + C.CONVOY_EVERY;
-    const openRoads = sim.roads.filter(road => !roadBlocked(sim, road, gun));
-    if (!openRoads.length) return;                                  // every road cut: nothing gets through
-    const load = Math.max(1, Math.round(C.CONVOY_LOAD * openRoads.length / sim.roads.length * railBonus(sim, gun.side)));
-    const x0 = gun.side === 0 ? 8 : C.W - 8;
-    // The open road whose head is nearest the battery.
-    const road = openRoads.slice().sort((roadA, roadB) => Math.abs(roadY(roadA, gun.x) - gun.y) - Math.abs(roadY(roadB, gun.x) - gun.y))[0];
-    const y0 = roadY(road, x0);
-    sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: x0, y: y0, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path: route(sim, x0, y0, gun.x, gun.y), cell: -1, t0: sim.time });
+    const supply = supplyAt(sim, gun.side, gun.x, gun.y);
+    if (!supply.share || !supply.best) return;                    // every road cut: nothing gets through
+    const load = Math.max(1, Math.round(C.CONVOY_LOAD * supply.share * railBonus(sim, gun.side)));
+    // Up the roads that reach the battery, side roads included, then across country to it.
+    const roadPath = supplyPath(sim, gun.side, supply.best), start = roadPath[0], end = roadPath[roadPath.length - 1];
+    const path = roadPath.slice(1).concat(route(sim, end.x, end.y, gun.x, gun.y));
+    sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: start.x, y: start.y, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path, cell: -1, t0: sim.time });
   }
   function updateConvoys(sim, dt) {
     const track = sim.track;
@@ -75,7 +74,7 @@
         continue;
       }
       // Shells come up the supply roads like reinforcements: a road an enemy army sits on brings none.
-      if (!gun.supplyAt || sim.time - gun.supplyAt > 1) { gun.supplyAt = sim.time; gun.supply = sim.roads.filter(r => !roadBlocked(sim, r, gun)).length / sim.roads.length; }
+      if (!gun.supplyAt || sim.time - gun.supplyAt > 1) { gun.supplyAt = sim.time; gun.supply = supplyAt(sim, gun.side, gun.x, gun.y).share; }
       sendConvoy(sim, gun);
       if (gun.state === 'setup' || gun.state === 'packing') {
         gun.t -= dt;

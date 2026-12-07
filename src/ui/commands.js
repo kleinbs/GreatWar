@@ -18,6 +18,7 @@
     let blocked = 0;
     for (const army of armies) {
       queue.delete(army.id);
+      if (army.job) Sim.cancelJob(sim, army, true);         // a march order takes engineers off their job
       // Attacking: every army heads for the enemy itself, not a spot offset like a march in formation.
       const targetX = foe ? wx + (army.x - centreX) * 0.3 : wx + (army.x - centreX), targetY = foe ? wy + (army.y - centreY) * 0.3 : wy + (army.y - centreY);
       const moved = Sim.orderMove(sim, army, targetX, targetY, digIn);
@@ -88,6 +89,7 @@
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
+    else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
     else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -95,6 +97,7 @@
   }
   function arm(mode) {
     if (mode && mode !== 'plan' && !selectedArmies().length && !selectedGuns().length) mode = null;
+    if (mode && ENG_MODES[mode] && !selectedEngineers().length) mode = null;
     if (armed === 'plan' && mode !== 'plan') planClear();
     if (mode === 'fire' && !selectedGuns().some(g => g.state === 'deployed' || g.state === 'setup')) mode = null;
     if (mode === armed) mode = null;                      // pressing the same button again cancels
@@ -106,7 +109,8 @@
     $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
     canvas.style.cursor = armed ? 'cell' : '';
-    $('hint').textContent = armed ? ARM_HINT[armed] : HINT;
+    $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
+    if (!$('eActions').hidden) refreshEngineerButtons(selectedArmies());
     refreshBanner();
   }
   function cmdRetreat() {

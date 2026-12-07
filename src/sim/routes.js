@@ -1,7 +1,12 @@
   // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood) and the quickest-route search.
   /* ---------- pace and routes ---------- */
 
-  const onRoad = (sim, x, y) => sim.roads.some(road => Math.abs(y - roadY(road, x)) < C.ROAD_WIDTH);
+  // On any road, main or side, that is not broken there (see rebuildRoadGrids in roads.js).
+  const onRoad = (sim, x, y) => {
+    const mask = sim.roadMask; if (!mask) return sim.roads.some(road => Math.abs(y - roadY(road, x)) < C.ROAD_WIDTH);
+    const i = Math.floor(x / sim.roadMaskCell), j = Math.floor(y / sim.roadMaskCell);
+    return i >= 0 && j >= 0 && i < sim.roadMaskCols && mask[j * sim.roadMaskCols + i] === 1;
+  };
   // How fast the ground lets an army move in direction (ux, uy): quick along a road (columns only),
   // slow up a slope, normal on the flat and downhill.
   function paceAt(sim, x, y, ux, uy, column) {
@@ -62,12 +67,12 @@
     if (prev[goal] < 0) return [{ x: x1, y: y1 }];
     const cells = []; for (let square = goal; square >= 0; square = prev[square]) cells.push(square); cells.reverse();
     // Squares on a road become points exactly on it, so the column really marches along the road.
-    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
+    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
     points[0] = { x: x0, y: y0, c: 0, road: false }; points[points.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
     // Straighten: skip ahead to the furthest point that can be reached directly at no real loss of time.
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
-      if (roadYs[square] >= 0 && Math.abs(y - roadYs[square]) < C.ROAD_WIDTH) return C.ROAD_PLAN;
+      if (roadYs[square] >= 0 && onRoad(sim, x, y)) return C.ROAD_PLAN;
       return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y));
     };
     const direct = (from, to) => {
