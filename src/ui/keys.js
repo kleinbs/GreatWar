@@ -10,11 +10,11 @@
     const tip = $('tip'); tipEl = el;
     if (!el) { tip.hidden = true; return; }
     tip.innerHTML = ''; tip.appendChild(document.createTextNode(el.dataset.tip));
-    if (el.dataset.why) { const w = document.createElement('span'); w.className = 'why'; w.textContent = el.dataset.why; tip.appendChild(w); }
+    if (el.dataset.why) { const reason = document.createElement('span'); reason.className = 'why'; reason.textContent = el.dataset.why; tip.appendChild(reason); }
     tip.hidden = false;
-    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
-    let x = Math.max(6, Math.min(window.innerWidth - t.width - 6, r.left + r.width / 2 - t.width / 2));
-    let y = r.top - t.height - 8; if (y < 6) y = r.bottom + 8;
+    const box = el.getBoundingClientRect(), tipBox = tip.getBoundingClientRect();
+    let x = Math.max(6, Math.min(window.innerWidth - tipBox.width - 6, box.left + box.width / 2 - tipBox.width / 2));
+    let y = box.top - tipBox.height - 8; if (y < 6) y = box.bottom + 8;
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
   document.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const el = e.target.closest && e.target.closest('[data-tip]'); if (el !== tipEl) showTip(el); });
@@ -42,7 +42,7 @@
     selected.add(p.id); inspected = null;
     refreshPanel(); refreshRoster(); el.blur();
   });
-  $('log').addEventListener('click', e => { const li = e.target.closest('li[data-x]'); if (li) { centreOn(Number(li.dataset.x), Number(li.dataset.y)); mark('way', Number(li.dataset.x), Number(li.dataset.y)); } });
+  $('log').addEventListener('click', e => { const li = e.target.closest('li[data-x]'); if (li) { centreOn(Number(li.dataset.x), Number(li.dataset.y)); addMarker('way', Number(li.dataset.x), Number(li.dataset.y)); } });
   function toggleKeys(open) {
     const el = $('keys'); el.hidden = open === undefined ? !el.hidden : !open;
     $('keysBtn').setAttribute('aria-expanded', !el.hidden);
@@ -50,13 +50,13 @@
   }
   $('keysBtn').addEventListener('click', () => toggleKeys());
   $('keysClose').addEventListener('click', () => toggleKeys(false));
-  function setSpeed(i) { speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, i)); refreshBar(); }
-  function setPaused(v) { paused = v; refreshBar(); refreshBanner(); }
+  function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
+  function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
-  function start() { const first = !started; started = true; $('intro').hidden = true; setPaused(first ? true : false); canvas.focus(); }
+  function start() { const firstTime = !started; started = true; $('intro').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
   $('pause').addEventListener('click', () => { if (started) setPaused(!paused); });
-  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIdx = Number(el.dataset.speed); refreshBar(); }));
+  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
   $('marchDig').addEventListener('click', () => arm('dig'));
@@ -88,7 +88,7 @@
   $('planReport').addEventListener('click', e => {
     const el = $('planReport');
     if (e.target.closest('.x')) { el.hidden = true; reportHide = 0; return; }
-    centreOn(Number(el.dataset.x), Number(el.dataset.y)); mark('way', Number(el.dataset.x), Number(el.dataset.y));
+    centreOn(Number(el.dataset.x), Number(el.dataset.y)); addMarker('way', Number(el.dataset.x), Number(el.dataset.y));
   });
   $('fit').addEventListener('click', fit);
   $('help').addEventListener('click', () => { $('intro').hidden = false; $('start').textContent = started ? 'Back to the battle' : 'Begin'; setPaused(true); });
@@ -96,14 +96,14 @@
   $('restart').addEventListener('click', () => { newGame(); setPaused(true); });
   $('enemyNumbers').addEventListener('change', e => { showEnemyNumbers = e.target.checked; });
 
-  const keys = new Set();
+  const heldKeys = new Set();
   window.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
     const k = e.key.toLowerCase();
     if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;
-    if (armed === 'plan' && draft && digit >= 1 && digit <= 3 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { planBarrage(BKEY[digit - 1]); return; }
+    if (armed === 'plan' && draft && digit >= 1 && digit <= 3 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { planBarrage(BARRAGE_KEYS[digit - 1]); return; }
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (armed === 'plan' && draft) { e.preventDefault(); planConfirm(); return; }
       const p0 = Sim.plansOf(sim, 0)[0];
@@ -131,8 +131,8 @@
     }
     if (e.key === '?' || (k === '/' && e.shiftKey)) { toggleKeys(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;         // browser shortcuts (Ctrl+R, Ctrl+F...) are not game orders
-    if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') setSpeed(speedIdx + 1);
-    else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setSpeed(speedIdx - 1);
+    if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') setSpeed(speedIndex + 1);
+    else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setSpeed(speedIndex - 1);
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
     else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }
@@ -157,8 +157,8 @@
       const cur = own.findIndex(a => selected.has(a.id));
       selected.clear(); selected.add(own[(cur + 1) % own.length].id); refreshPanel(); refreshRoster();
     }
-    else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { keys.add(k); e.preventDefault(); }
+    else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { heldKeys.add(k); e.preventDefault(); }
   });
-  window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('keyup', e => heldKeys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => heldKeys.clear());
 

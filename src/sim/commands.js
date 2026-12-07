@@ -2,93 +2,93 @@
   /* ---------- commands (used by both the player and the computer) ---------- */
 
   // digIn: entrench on arrival. Meeting the enemy on the way cancels it.
-  function orderMove(sim, a, x, y, digIn) {
-    if (a.rout) return false;                                     // running: it takes no orders
-    if (a.alive && a.charge) { fallBack(sim, a); return true; }   // any move order calls the charge off
-    if (!a.alive || a.entrenched || a.leaving > 0) return false;
+  function orderMove(sim, army, x, y, digIn) {
+    if (army.rout) return false;                                     // running: it takes no orders
+    if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
+    if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    a.order = { x, y, entrench: !!digIn, path: route(sim, a.x, a.y, x, y) }; a.noAutoDig = false; a.chase = null;
-    if (a.digging) { a.digging = false; a.dig = 0; unTrench(a); }
-    const e = a.near;
-    if (e && a.nearDist < C.RELEASE) {
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null;
+    if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
+    const enemy = army.near;
+    if (enemy && army.nearDist < C.RELEASE) {
       // Marching away from an enemy in contact = withdrawing in column. Towards = advancing.
-      const p = aimPoint(a, e);
-      a.withdraw = dist(x, y, p.x, p.y) > dist(a.x, a.y, p.x, p.y);
-    } else a.withdraw = false;
+      const point = aimPoint(army, enemy);
+      army.withdraw = dist(x, y, point.x, point.y) > dist(army.x, army.y, point.x, point.y);
+    } else army.withdraw = false;
     return true;
   }
 
-  function halt(sim, a) { if (a.rout) return; a.order = null; a.withdraw = false; }
+  function halt(sim, army) { if (army.rout) return; army.order = null; army.withdraw = false; }
 
   // Toggles: dig in, or climb out of the trenches.
-  function entrench(sim, a, exact) {
-    if (!a.alive || a.leaving > 0 || a.charge || a.rout) return false;
-    if (a.entrenched) { a.leaving = C.UNDIG_TIME; a.noAutoDig = true; return true; }
-    if (a.digging) { a.digging = false; a.dig = 0; unTrench(a); a.noAutoDig = true; return true; }
-    a.order = null;
-    let e = a.near;
-    if (!e) e = nearestEnemyAnywhere(sim, a);
-    if (a.mode === 'column') deploy(sim, a, e);
+  function entrench(sim, army, exact) {
+    if (!army.alive || army.leaving > 0 || army.charge || army.rout) return false;
+    if (army.entrenched) { army.leaving = C.UNDIG_TIME; army.noAutoDig = true; return true; }
+    if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); army.noAutoDig = true; return true; }
+    army.order = null;
+    let enemy = army.near;
+    if (!enemy) enemy = nearestEnemyAnywhere(sim, army);
+    if (army.mode === 'column') deploy(sim, army, enemy);
     // A trench fronts the enemy the army is in touch with, taken from the nearest point of the enemy's
     // formation. With no enemy near it fronts the enemy's side of the map.
-    const facesEnemy = !!(a.near && a.nearDist < 700);
-    if (facesEnemy) { const p = a.near.mode === 'line' ? segClosest(a.near, a.x, a.y) : (a.nearPt || a.near); a.facing = Math.atan2(p.y - a.y, p.x - a.x); }
-    else a.facing = a.side === 0 ? 0 : Math.PI;
-    a.order = null; a.withdraw = false; a.digging = true; a.dig = 0; a.trench = 1;
-    a.depth = C.TRENCH_DEPTH; a.bend = null; a.pin = null;
-    const w = a.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
-    const ox = a.x, oy = a.y;
+    const facesEnemy = !!(army.near && army.nearDist < 700);
+    if (facesEnemy) { const point = army.near.mode === 'line' ? closestOnLine(army.near, army.x, army.y) : (army.nearPt || army.near); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
+    else army.facing = army.side === 0 ? 0 : Math.PI;
+    army.order = null; army.withdraw = false; army.digging = true; army.dig = 0; army.trench = 1;
+    army.depth = C.TRENCH_DEPTH; army.bend = null; army.pin = null;
+    const width = army.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
+    const startX = army.x, startY = army.y;
     // In contact the army digs where it stands. Out of contact it extends a friendly trench whose open
     // end is close (very close for a march-and-dig order, so it digs where the player clicked).
     // Either way it never digs on top of a friendly trench: then it takes the nearest free end.
-    const inTouch = a.near && a.nearDist < 450;
-    let onTop = friendTrenchDist(sim, a, a.x, a.y) < C.TRENCH_GAP;
+    const inTouch = army.near && army.nearDist < 450;
+    let onTop = friendTrenchDist(sim, army, army.x, army.y) < C.TRENCH_GAP;
     // An old trench close by: move into it. Most of the digging is done already.
-    const old = onTop ? null : workAt(sim, a.x, a.y);
-    if (old) {
-      takeWork(sim, a, old, w, a.facing);
-      a.dig = C.REOCCUPY_DIG; a.how = 'old@' + (sim.time | 0); a.reoccupied = sim.time;
-      trimFriendly(sim, a); trimEnemy(sim, a); computeBody(a);
-      if (dist(ox, oy, a.x, a.y) > 30) { a.laidBody = a.body.slice(); a.body = []; a.digAt = { x: a.x, y: a.y }; a.x = ox; a.y = oy; computeBody(a); }
-      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is moving into an old trench' });
+    const oldWork = onTop ? null : workAt(sim, army.x, army.y);
+    if (oldWork) {
+      takeWork(sim, army, oldWork, width, army.facing);
+      army.dig = C.REOCCUPY_DIG; army.how = 'old@' + (sim.time | 0); army.reoccupied = sim.time;
+      trimFriendly(sim, army); trimEnemy(sim, army); computeBody(army);
+      if (dist(startX, startY, army.x, army.y) > 30) { army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is moving into an old trench' });
       return true;
     }
     // A march-and-dig order digs where the player clicked. If a friendly trench already holds that
     // stretch, the new one goes in as a second line just behind it, not somewhere far along the front.
     const stepBehind = () => {
       for (let k = 0; k < 4; k++) {
-        let t = null, bd = C.TRENCH_GAP + 10, q = null;
-        for (const o of friendTrenches(sim, a)) { const c = segClosest(o, a.x, a.y), d = dist(c.x, c.y, a.x, a.y); if (d < bd) { bd = d; t = o; q = c; } }
-        if (!t) break;
-        a.x = clamp(q.x - Math.cos(t.facing) * (C.TRENCH_GAP + 25), 30, C.W - 30); a.y = clamp(q.y - Math.sin(t.facing) * (C.TRENCH_GAP + 25), 30, C.H - 30);
-        if (!facesEnemy) a.facing = t.facing;
+        let trench = null, bestDist = C.TRENCH_GAP + 10, bestPoint = null;
+        for (const other of friendTrenches(sim, army)) { const point = closestOnLine(other, army.x, army.y), distance = dist(point.x, point.y, army.x, army.y); if (distance < bestDist) { bestDist = distance; trench = other; bestPoint = point; } }
+        if (!trench) break;
+        army.x = clamp(bestPoint.x - Math.cos(trench.facing) * (C.TRENCH_GAP + 25), 30, C.W - 30); army.y = clamp(bestPoint.y - Math.sin(trench.facing) * (C.TRENCH_GAP + 25), 30, C.H - 30);
+        if (!facesEnemy) army.facing = trench.facing;
       }
     };
     if (exact && onTop && !inTouch) { stepBehind(); onTop = false; }
     // Standing on a friendly trench: extend it only from an end close by. Never walk the length of the
     // line to its far end, leaving this stretch open; if the near end has no room, dig a second line here.
-    const range = exact ? 110 : onTop ? Math.max(C.JOIN_RANGE, w * 0.6) : C.JOIN_RANGE;
-    a.how = 'join';
-    if ((inTouch && !onTop) || !joinTrench(sim, a, w, facesEnemy, range)) {
-      if (onTop && !inTouch && friendTrenchDist(sim, a, a.x, a.y) < C.TRENCH_GAP) stepBehind();
-      layRoomy(sim, a, w); a.how = 'place';
+    const range = exact ? 110 : onTop ? Math.max(C.JOIN_RANGE, width * 0.6) : C.JOIN_RANGE;
+    army.how = 'join';
+    if ((inTouch && !onTop) || !joinTrench(sim, army, width, facesEnemy, range)) {
+      if (onTop && !inTouch && friendTrenchDist(sim, army, army.x, army.y) < C.TRENCH_GAP) stepBehind();
+      layRoomy(sim, army, width); army.how = 'place';
     }
-    a.how += (onTop ? '+onTop' : '') + (inTouch ? '+touch' : '') + '@' + (sim.time | 0);
-    autoBend(sim, a);
-    trimFriendly(sim, a); trimEnemy(sim, a);
-    computeBody(a);      // so anyone else laying a trench this same moment sees this one
+    army.how += (onTop ? '+onTop' : '') + (inTouch ? '+touch' : '') + '@' + (sim.time | 0);
+    autoBend(sim, army);
+    trimFriendly(sim, army); trimEnemy(sim, army);
+    computeBody(army);      // so anyone else laying a trench this same moment sees this one
     // If the trench is to be dug somewhere else, the army walks there first.
-    if (dist(ox, oy, a.x, a.y) > 30) { computeBody(a); a.laidBody = a.body.slice(); a.body = []; a.digAt = { x: a.x, y: a.y }; a.x = ox; a.y = oy; computeBody(a); }
+    if (dist(startX, startY, army.x, army.y) > 30) { computeBody(army); army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }
     return true;
   }
 
   // A trench as it will be once dug: an army still walking to its dig site counts at the site.
-  const laid = o => o.digAt ? Object.assign({}, o, { x: o.digAt.x, y: o.digAt.y }) : o;
-  const friendTrenches = (sim, a) => sim.armies.filter(o => o.alive && o.id !== a.id && o.side === a.side && o.mode === 'line' && (o.entrenched || o.digging) && o.leaving <= 0 && !o.charge).map(laid);
+  const asDug = army => army.digAt ? Object.assign({}, army, { x: army.digAt.x, y: army.digAt.y }) : army;
+  const friendTrenches = (sim, army) => sim.armies.filter(friend => friend.alive && friend.id !== army.id && friend.side === army.side && friend.mode === 'line' && (friend.entrenched || friend.digging) && friend.leaving <= 0 && !friend.charge).map(asDug);
   // Distance from a point to the nearest friendly trench.
-  function friendTrenchDist(sim, a, x, y) {
+  function friendTrenchDist(sim, army, x, y) {
     let best = Infinity;
-    for (const o of friendTrenches(sim, a)) { const q = segClosest(o, x, y); best = Math.min(best, dist(q.x, q.y, x, y)); }
+    for (const friend of friendTrenches(sim, army)) { const closest = closestOnLine(friend, x, y); best = Math.min(best, dist(closest.x, closest.y, x, y)); }
     return best;
   }
 

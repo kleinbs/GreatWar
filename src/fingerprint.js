@@ -7,14 +7,22 @@ const dir = process.argv[2] || __dirname, seeds = +process.argv[3] || 3, secs = 
 const src = fs.readFileSync(dir + '/sim.js', 'utf8') + '\n' + fs.readFileSync(dir + '/ai.js', 'utf8') + '\nthis.Sim=Sim;this.AI=AI;';
 const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
 const { Sim, AI } = ctx;
+// Hashes values only, in creation order, so renaming a field or variable keeps the same hash.
 const hash = sim => {
-  const seen = new WeakSet();
-  const json = JSON.stringify(sim, (k, v) => {
-    if (typeof v === 'function') return undefined;
-    if (v && typeof v === 'object') { if (seen.has(v)) return '#'; seen.add(v); }
-    return v;
-  });
-  return crypto.createHash('sha1').update(json).digest('hex').slice(0, 12);
+  const seen = new WeakSet(), out = [];
+  const walk = v => {
+    if (typeof v === 'function' || v === undefined) return;
+    if (v === null || typeof v !== 'object') { out.push(typeof v === 'number' ? v.toPrecision(15) : String(v)); return; }
+    if (seen.has(v)) { out.push('#'); return; }
+    seen.add(v);
+    if (v instanceof Map) { out.push('M'); for (const [k, x] of v) { walk(k); walk(x); } return; }
+    if (v instanceof Set) { out.push('S'); for (const x of v) walk(x); return; }
+    out.push(Array.isArray(v) || ArrayBuffer.isView(v) ? '[' : '{');
+    for (const k of Object.keys(v)) walk(v[k]);
+    out.push(']');
+  };
+  walk(sim);
+  return crypto.createHash('sha1').update(out.join(',')).digest('hex').slice(0, 12);
 };
 for (let seed = 1; seed <= seeds; seed++) {
   const sim = Sim.create(seed), ais = [AI.create(sim, 0), AI.create(sim, 1)];

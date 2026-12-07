@@ -1,26 +1,26 @@
   // FILE ui/main-loop.js : the frame loop, the end screen, and start-up.
   /* ---------- main loop ---------- */
   const DT = 1 / 30;
-  let last = performance.now(), acc = 0, hudClock = 0;
+  let lastFrameTime = performance.now(), pendingTime = 0, hudClock = 0;
   function frame(now) {
-    const real = Math.min(0.1, (now - last) / 1000); last = now;
-    const pan = 700 * real / cam.scale * 0.5;
-    if (keys.has('arrowleft') || keys.has('a')) cam.x -= pan;
-    if (keys.has('arrowright') || keys.has('d')) cam.x += pan;
-    if (keys.has('arrowup') || keys.has('w')) cam.y -= pan;
-    if (keys.has('arrowdown') || keys.has('s')) cam.y += pan;
-    if (keys.size) clampCam();
+    const elapsed = Math.min(0.1, (now - lastFrameTime) / 1000); lastFrameTime = now;
+    const panStep = 700 * elapsed / cam.scale * 0.5;
+    if (heldKeys.has('arrowleft') || heldKeys.has('a')) cam.x -= panStep;
+    if (heldKeys.has('arrowright') || heldKeys.has('d')) cam.x += panStep;
+    if (heldKeys.has('arrowup') || heldKeys.has('w')) cam.y -= panStep;
+    if (heldKeys.has('arrowdown') || heldKeys.has('s')) cam.y += panStep;
+    if (heldKeys.size) clampCam();
 
     if (!paused && sim.winner === null) {
-      acc += real * SPEEDS[speedIdx];
+      pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
-      while (acc >= DT && steps < 16) { AI.update(ai, DT); Sim.step(sim, DT); runQueues(); acc -= DT; steps++; }
-      if (steps === 16) acc = 0;
+      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(sim, DT); runQueues(); pendingTime -= DT; steps++; }
+      if (steps === 16) pendingTime = 0;
       if (sim.winner !== null) endGame();
     }
     while (eventCursor < sim.events.length) logEvent(sim.events[eventCursor++]);   // also while paused: orders given then report at once
     draw(now);
-    hudClock += real;
+    hudClock += elapsed;
     if (hudClock > 0.2) { hudClock = 0; refreshBar(); refreshPanel(); renderToasts(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); if (!paused && sim.winner === null) checkAlerts(); }
     requestAnimationFrame(frame);
   }
@@ -28,11 +28,11 @@
   function endGame() {
     const won = sim.winner === 0;
     $('endTitle').textContent = won ? 'Victory' : sim.winner === 1 ? 'Defeat' : 'Mutual ruin';
-    const t = Math.floor(sim.time);
+    const seconds = Math.floor(sim.time);
     $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, 0)) + ' troops left standing'
       : sim.winner !== 1 ? 'Both armies are destroyed. Nobody is left standing'
       : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, 1)) + ' troops left standing') +
-      ' after ' + Math.floor(t / 60) + ' min ' + (t % 60) + ' s.';
+      ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
     $('end').hidden = false; refreshBar(); refreshBanner();
   }
 

@@ -1,69 +1,69 @@
   // FILE ui/draw-units.js : army status text, trenches, wire and bunkers.
   /* ---------- drawing ---------- */
-  function stateText(a) {
-    if (a.rout) return 'Retreating, out of control for ' + Math.max(1, Math.ceil(a.rout.until - sim.time)) + ' s';
-    if (a.mode === 'column') return a.withdraw ? 'Withdrawing' : a.order && a.order.entrench ? 'Marching to entrench' : a.order ? 'Marching in column' : 'Halted in column';
-    if (a.charge) return a.charge.phase === 'advance' ? 'Charging over open ground' : a.charge.phase === 'melee' ? 'Fighting at the enemy line' : a.charge.phase === 'take' ? 'Holding the trench it has taken' : 'Falling back to its own line';
-    if (a.leaving > 0) return 'Leaving trenches';
-    if (a.entrenched) return a.firing ? 'Entrenched, under attack' : 'Entrenched';
-    if (a.digging && a.digAt) return 'Moving up to dig in';
-    if (a.digging) return 'Digging in ' + Math.round(a.dig * 100) + '%';
-    if (a.formed < 0.9) return 'Deploying ' + Math.round(a.formed * 100) + '%';
-    if (a.firing) return a.order ? 'Advancing in line' : 'Engaged';
+  function stateText(army) {
+    if (army.rout) return 'Retreating, out of control for ' + Math.max(1, Math.ceil(army.rout.until - sim.time)) + ' s';
+    if (army.mode === 'column') return army.withdraw ? 'Withdrawing' : army.order && army.order.entrench ? 'Marching to entrench' : army.order ? 'Marching in column' : 'Halted in column';
+    if (army.charge) return army.charge.phase === 'advance' ? 'Charging over open ground' : army.charge.phase === 'melee' ? 'Fighting at the enemy line' : army.charge.phase === 'take' ? 'Holding the trench it has taken' : 'Falling back to its own line';
+    if (army.leaving > 0) return 'Leaving trenches';
+    if (army.entrenched) return army.firing ? 'Entrenched, under attack' : 'Entrenched';
+    if (army.digging && army.digAt) return 'Moving up to dig in';
+    if (army.digging) return 'Digging in ' + Math.round(army.dig * 100) + '%';
+    if (army.formed < 0.9) return 'Deploying ' + Math.round(army.formed * 100) + '%';
+    if (army.firing) return army.order ? 'Advancing in line' : 'Engaged';
     return 'Deployed in line';
   }
-  const shortState = a => a.mode === 'column' ? '' : a.charge ? (a.charge.phase === 'retreat' ? 'falling back' : a.charge.phase === 'take' ? 'trench taken' : 'charging') : a.entrenched ? (a.trench < 0.95 ? 'trench ' + Math.round(a.trench * 100) + '%' : 'dug in') + (a.supp >= 0.4 ? ' · pinned down' : '') : a.digging ? 'digging' : a.formed < 0.9 ? 'deploying' : '';
-  const men = n => (n * C.MEN_PER_DOT).toLocaleString('en-US');
+  const shortState = army => army.mode === 'column' ? '' : army.charge ? (army.charge.phase === 'retreat' ? 'falling back' : army.charge.phase === 'take' ? 'trench taken' : 'charging') : army.entrenched ? (army.trench < 0.95 ? 'trench ' + Math.round(army.trench * 100) + '%' : 'dug in') + (army.suppression >= 0.4 ? ' · pinned down' : '') : army.digging ? 'digging' : army.formed < 0.9 ? 'deploying' : '';
+  const men = dotCount => (dotCount * C.MEN_PER_DOT).toLocaleString('en-US');
 
   // Zigzag trench along the front of a line, growing from the centre while digging.
-  function trenchPts(g, p) {
-    const fx = Math.cos(g.facing), fy = Math.sin(g.facing), rx = -fy, ry = fx, front = g.depth / 2 + 7;
-    const cx = g.x + fx * front, cy = g.y + fy * front, half = g.width / 2 * p + 4, pts = [];
-    let k = 0;
-    for (let s = -half; s <= half; s += 9, k++) {
-      const z = (k % 2 ? 3.2 : -3.2), o = Sim.bendAt(g, s);
-      pts.push({ x: cx + rx * s + fx * (z + o), y: cy + ry * s + fy * (z + o) });
+  function trenchPoints(line, progress) {
+    const faceX = Math.cos(line.facing), faceY = Math.sin(line.facing), acrossX = -faceY, acrossY = faceX, front = line.depth / 2 + 7;
+    const centreX = line.x + faceX * front, centreY = line.y + faceY * front, halfWidth = line.width / 2 * progress + 4, points = [];
+    let step = 0;
+    for (let along = -halfWidth; along <= halfWidth; along += 9, step++) {
+      const zigzag = (step % 2 ? 3.2 : -3.2), bend = Sim.bendAt(line, along);
+      points.push({ x: centreX + acrossX * along + faceX * (zigzag + bend), y: centreY + acrossY * along + faceY * (zigzag + bend) });
     }
-    return pts;
+    return points;
   }
   // Green, yellow or red for how well a trench is manned for its length.
-  const holdColour = h => h >= C.THIN_OK ? '#58d06a' : h >= C.THIN_WEAK ? '#f2c230' : '#ef4b3a';
-  const holdWord = h => h >= C.THIN_OK ? 'well manned' : h >= C.THIN_WEAK ? 'stretched' : 'very thin';
-  function holdTag(g, h) {
-    const u = 1 / cam.scale, text = 'trench ' + Math.round(h * 100) + '% · ' + holdWord(h);
-    ctx.font = '600 ' + 11 * u + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
-    const q = Sim.segClosest(g, g.x, g.y), w = ctx.measureText(text).width + 10 * u, x = q.x, y = q.y - 26 * u;
-    ctx.fillStyle = 'rgba(22,27,23,0.85)'; ctx.fillRect(x - w / 2, y - 11 * u, w, 15 * u);
-    ctx.fillStyle = holdColour(h); ctx.fillText(text, x, y); ctx.textAlign = 'start';
+  const holdColour = manning => manning >= C.THIN_OK ? '#58d06a' : manning >= C.THIN_WEAK ? '#f2c230' : '#ef4b3a';
+  const holdWord = manning => manning >= C.THIN_OK ? 'well manned' : manning >= C.THIN_WEAK ? 'stretched' : 'very thin';
+  function holdTag(line, manning) {
+    const onePixel = 1 / cam.scale, text = 'trench ' + Math.round(manning * 100) + '% · ' + holdWord(manning);
+    ctx.font = '600 ' + 11 * onePixel + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+    const point = Sim.closestOnLine(line, line.x, line.y), width = ctx.measureText(text).width + 10 * onePixel, x = point.x, y = point.y - 26 * onePixel;
+    ctx.fillStyle = 'rgba(22,27,23,0.85)'; ctx.fillRect(x - width / 2, y - 11 * onePixel, width, 15 * onePixel);
+    ctx.fillStyle = holdColour(manning); ctx.fillText(text, x, y); ctx.textAlign = 'start';
   }
-  function drawTrench(g, p, alpha, colour) {
-    if (p <= 0) return;
-    ctx.strokeStyle = colour || COL.trench; ctx.lineWidth = Math.max(2.4, 1.6 / cam.scale); ctx.lineJoin = 'round'; ctx.globalAlpha = alpha;
+  function drawTrench(line, progress, alpha, colour) {
+    if (progress <= 0) return;
+    ctx.strokeStyle = colour || COLOURS.trench; ctx.lineWidth = Math.max(2.4, 1.6 / cam.scale); ctx.lineJoin = 'round'; ctx.globalAlpha = alpha;
     ctx.beginPath();
-    trenchPts(g, p).forEach((q, k) => k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y));
+    trenchPoints(line, progress).forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.stroke(); ctx.globalAlpha = 1;
   }
   // Barbed wire in front of a trench (a belt of crosses, thinner as it is cut) and bunkers along it.
-  function drawFort(g, wire, bunker, alpha) {
+  function drawFort(line, wire, bunker, alpha) {
     if (!(wire > 0.03) && !bunker) return;
-    const fx = Math.cos(g.facing), fy = Math.sin(g.facing), rx = -fy, ry = fx, front = (g.depth || C.TRENCH_DEPTH) / 2 + 7, half = g.width / 2;
+    const faceX = Math.cos(line.facing), faceY = Math.sin(line.facing), acrossX = -faceY, acrossY = faceX, front = (line.depth || C.TRENCH_DEPTH) / 2 + 7, halfWidth = line.width / 2;
     ctx.globalAlpha = alpha;
     if (wire > 0.03) {
       ctx.strokeStyle = 'rgba(28,28,30,0.9)'; ctx.lineWidth = Math.max(1, 0.9 / cam.scale); ctx.beginPath();
       let k = 0;
-      for (const row of [22, 34]) for (let s = -half + (row === 34 ? 9 : 2); s <= half; s += 18, k++) {
+      for (const row of [22, 34]) for (let along = -halfWidth + (row === 34 ? 9 : 2); along <= halfWidth; along += 18, k++) {
         if (((k * 7919) % 100) / 100 > wire) continue;                     // gaps where it has been cut
-        const o = Sim.bendAt(g, s) + front + row, x = g.x + rx * s + fx * o, y = g.y + ry * s + fy * o;
+        const forward = Sim.bendAt(line, along) + front + row, x = line.x + acrossX * along + faceX * forward, y = line.y + acrossY * along + faceY * forward;
         ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x - 4, y + 4); ctx.lineTo(x + 4, y - 4);
-        ctx.moveTo(x - rx * 9, y - ry * 9); ctx.lineTo(x + rx * 9, y + ry * 9);
+        ctx.moveTo(x - acrossX * 9, y - acrossY * 9); ctx.lineTo(x + acrossX * 9, y + acrossY * 9);
       }
       ctx.stroke();
     }
     if (bunker) {
-      const n = Math.max(2, Math.round(g.width / 110));
-      for (let i = 0; i < n; i++) {
-        const s = (i + 0.5) / n * g.width - half, o = Sim.bendAt(g, s) + front - 9, x = g.x + rx * s + fx * o, y = g.y + ry * s + fy * o;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(g.facing);
+      const bunkerCount = Math.max(2, Math.round(line.width / 110));
+      for (let i = 0; i < bunkerCount; i++) {
+        const along = (i + 0.5) / bunkerCount * line.width - halfWidth, forward = Sim.bendAt(line, along) + front - 9, x = line.x + acrossX * along + faceX * forward, y = line.y + acrossY * along + faceY * forward;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(line.facing);
         ctx.fillStyle = 'rgba(20,18,16,0.5)'; ctx.fillRect(-6, -7, 14, 16);
         ctx.fillStyle = '#8d8a80'; ctx.fillRect(-7, -8, 14, 16);
         ctx.fillStyle = '#5f5d56'; ctx.fillRect(3, -8, 4, 16);
@@ -76,17 +76,17 @@
   // Old trenches nobody is in: shown once you have seen them, darker and empty, with whatever wire and bunkers are left.
   const workSeen = new Set();
   function drawWorks() {
-    for (const w of sim.works) {
-      if (!workSeen.has(w.id)) { if (w.side === 0 || canSee(w.x, w.y) || [-0.4, 0.4].some(f => { const q = Sim.segClosest(w, w.x - Math.sin(w.facing) * w.width * f, w.y + Math.cos(w.facing) * w.width * f); return canSee(q.x, q.y); })) workSeen.add(w.id); else continue; }
-      ctx.setLineDash([10, 5]); drawTrench(w, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
-      drawFort(w, w.wire, w.bunker, 0.8);
+    for (const work of sim.works) {
+      if (!workSeen.has(work.id)) { if (work.side === 0 || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
+      ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
+      drawFort(work, work.wire, work.bunker, 0.8);
     }
   }
   // Closest point on an army's line (or its column head) to a world point.
-  function nearOn(a, x, y) {
-    if (a.mode !== 'line') return { x: a.x, y: a.y };
-    const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
-    const s = Math.max(-a.width / 2, Math.min(a.width / 2, (x - a.x) * rx + (y - a.y) * ry)), o = Sim.bendAt(a, s);
-    return { x: a.x + rx * s + Math.cos(a.facing) * o, y: a.y + ry * s + Math.sin(a.facing) * o };
+  function nearestOnLine(army, x, y) {
+    if (army.mode !== 'line') return { x: army.x, y: army.y };
+    const acrossX = -Math.sin(army.facing), acrossY = Math.cos(army.facing);
+    const along = Math.max(-army.width / 2, Math.min(army.width / 2, (x - army.x) * acrossX + (y - army.y) * acrossY)), bend = Sim.bendAt(army, along);
+    return { x: army.x + acrossX * along + Math.cos(army.facing) * bend, y: army.y + acrossY * along + Math.sin(army.facing) * bend };
   }
 

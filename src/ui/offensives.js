@@ -3,9 +3,9 @@
   // Planning is a mode (armed === 'plan') with its own draft. The draft becomes a plan in the rules on Confirm.
   let draft = null;              // { target, stretch, assault [], follow, followTo, guns [], scout, barrage }
   const PHASES = [['moving', 'Moving up'], ['barrage', 'Barrage'], ['zero', 'Zero hour'], ['assault', 'Assault'], ['exploit', 'Exploitation']];
-  const BKEY = ['hurricane', 'standard', 'long'];
-  const unitById = id => sim.armies.find(a => a.id === id && a.alive) || sim.guns.find(g => g.id === id && g.alive) || sim.planes.find(p => p.id === id && p.alive);
-  const planTarget = () => draft && draft.target != null ? sim.armies.find(a => a.id === draft.target && a.alive) : null;
+  const BARRAGE_KEYS = ['hurricane', 'standard', 'long'];
+  const unitById = id => sim.armies.find(army => army.id === id && army.alive) || sim.guns.find(gun => gun.id === id && gun.alive) || sim.planes.find(plane => plane.id === id && plane.alive);
+  const planTarget = () => draft && draft.target != null ? sim.armies.find(army => army.id === draft.target && army.alive) : null;
   function planStart() {
     if (!started) return;
     const block = Sim.planBlock(sim, 0);
@@ -16,215 +16,215 @@
   }
   function planClear() { draft = null; refreshPlanPanel(); }
   // Choose the target: a stretch of an enemy trench you can see. A drag along it sets how much of it.
-  function planPickTarget(f, a, b) {
-    if (!f.entrenched && !f.digging) { toast('Pick a trench: that enemy army is not dug in.'); return; }
-    const fresh = draft.target !== f.id;
-    const pr = fresh ? Sim.planPropose(sim, 0, f.id) : null;
-    if (fresh && !pr) { toast('Pick an enemy trench you can see.'); return; }
-    if (pr) Object.assign(draft, { target: f.id, assault: pr.assault, guns: pr.guns, scout: pr.scout, follow: null, followTo: null });
-    draft.stretch = Sim.makeStretch(f, a.x, a.y, b && b.x, b && b.y);
+  function planPickTarget(foe, from, to) {
+    if (!foe.entrenched && !foe.digging) { toast('Pick a trench: that enemy army is not dug in.'); return; }
+    const fresh = draft.target !== foe.id;
+    const proposal = fresh ? Sim.planPropose(sim, 0, foe.id) : null;
+    if (fresh && !proposal) { toast('Pick an enemy trench you can see.'); return; }
+    if (proposal) Object.assign(draft, { target: foe.id, assault: proposal.assault, guns: proposal.guns, scout: proposal.scout, follow: null, followTo: null });
+    draft.stretch = Sim.makeStretch(foe, from.x, from.y, to && to.x, to && to.y);
     if (fresh && !draft.assault.length) toast('None of your armies can go over the top at that trench yet: they must be dug in within ' + C.CHARGE_RANGE + ' of it and at least half rested.');
     refreshPlanPanel(); refreshBanner();
   }
   // A click on one of your own units while planning: add it or take it out. Shift + click an army: the follow-up.
-  function planToggle(u, shift) {
-    const t = planTarget(); if (!t) { toast('Pick the target first: click an enemy trench.'); return; }
-    if ((u.gun || u.plane) && Sim.unitPlan(sim, u)) { toast(u.name + ' is in your other offensive.'); return; }
-    if (u.gun) { draft.guns = draft.guns.includes(u.id) ? draft.guns.filter(i => i !== u.id) : draft.guns.concat(u.id); }
-    else if (u.plane) {
-      if (u.kind !== 'scout') { toast('Only a scout can spot for the barrage.'); return; }
-      draft.scout = draft.scout === u.id ? null : u.id;
+  function planToggle(unit, shift) {
+    const target = planTarget(); if (!target) { toast('Pick the target first: click an enemy trench.'); return; }
+    if ((unit.gun || unit.plane) && Sim.unitPlan(sim, unit)) { toast(unit.name + ' is in your other offensive.'); return; }
+    if (unit.gun) { draft.guns = draft.guns.includes(unit.id) ? draft.guns.filter(unitId => unitId !== unit.id) : draft.guns.concat(unit.id); }
+    else if (unit.plane) {
+      if (unit.kind !== 'scout') { toast('Only a scout can spot for the barrage.'); return; }
+      draft.scout = draft.scout === unit.id ? null : unit.id;
     } else if (shift) {
-      if (draft.follow === u.id) { draft.follow = null; draft.followTo = null; }
-      else { const why = Sim.planWhy(sim, 0, t, u, 'follow'); if (why) { toast(u.name + ' cannot be the follow-up: ' + why + ' (it must be within ' + C.PLAN_FOLLOW + ' of the target).'); return; } draft.follow = u.id; draft.assault = draft.assault.filter(i => i !== u.id); draft.followTo = null; }
-    } else if (draft.assault.includes(u.id)) draft.assault = draft.assault.filter(i => i !== u.id);
+      if (draft.follow === unit.id) { draft.follow = null; draft.followTo = null; }
+      else { const why = Sim.planWhy(sim, 0, target, unit, 'follow'); if (why) { toast(unit.name + ' cannot be the follow-up: ' + why + ' (it must be within ' + C.PLAN_FOLLOW + ' of the target).'); return; } draft.follow = unit.id; draft.assault = draft.assault.filter(unitId => unitId !== unit.id); draft.followTo = null; }
+    } else if (draft.assault.includes(unit.id)) draft.assault = draft.assault.filter(unitId => unitId !== unit.id);
     else {
-      const why = Sim.planWhy(sim, 0, t, u, 'assault');
-      if (why) { toast(u.name + ' cannot go over the top in this offensive: ' + why + '.'); return; }
+      const why = Sim.planWhy(sim, 0, target, unit, 'assault');
+      if (why) { toast(unit.name + ' cannot go over the top in this offensive: ' + why + '.'); return; }
       if (draft.assault.length >= C.PLAN_ASSAULT_MAX) { toast('At most ' + C.PLAN_ASSAULT_MAX + ' assault armies in one offensive.'); return; }
-      draft.assault = draft.assault.concat(u.id); if (draft.follow === u.id) draft.follow = null;
+      draft.assault = draft.assault.concat(unit.id); if (draft.follow === unit.id) draft.follow = null;
     }
     refreshPlanPanel();
   }
-  function planBarrage(k) { if (!draft) return; draft.barrage = k; refreshPlanPanel(); }
+  function planBarrage(barrageKey) { if (!draft) return; draft.barrage = barrageKey; refreshPlanPanel(); }
   function planConfirm() {
     if (!draft) return;
-    const t = planTarget(); if (!t) { toast('Pick the target first: click an enemy trench.'); return; }
-    const r = Sim.planOffensive(sim, 0, draft);
-    if (!r.ok) { toast(r.why + '.'); return; }
+    const target = planTarget(); if (!target) { toast('Pick the target first: click an enemy trench.'); return; }
+    const result = Sim.planOffensive(sim, 0, draft);
+    if (!result.ok) { toast(result.why + '.'); return; }
     $('planReport').hidden = true; reportHide = 0;
     draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
   }
   // Each unit of the draft with its role, and why it cannot take part if it cannot.
   function draftRows() {
-    const t = planTarget(), rows = [];
-    if (!t) return rows;
-    const own = sim.armies.filter(a => a.alive && a.side === 0 && !a.parent);
-    for (const a of own) {
-      const role = draft.assault.includes(a.id) ? 'assault' : draft.follow === a.id ? 'follow' : null;
-      const why = role ? Sim.planWhy(sim, 0, t, a, role) : Sim.planWhy(sim, 0, t, a, 'assault');
-      rows.push({ u: a, role, why });
+    const target = planTarget(), rows = [];
+    if (!target) return rows;
+    const ownArmies = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
+    for (const army of ownArmies) {
+      const role = draft.assault.includes(army.id) ? 'assault' : draft.follow === army.id ? 'follow' : null;
+      const why = role ? Sim.planWhy(sim, 0, target, army, role) : Sim.planWhy(sim, 0, target, army, 'assault');
+      rows.push({ u: army, role, why });
     }
-    for (const g of sim.guns.filter(g => g.alive && g.side === 0)) {
-      const s = draft.stretch, ok = s && Sim.gunReach(g, s.x, s.y);
-      rows.push({ u: g, role: draft.guns.includes(g.id) ? 'gun' : null, why: Sim.unitPlan(sim, g) ? 'in another offensive' : '', note: ok ? (g.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
+    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === 0)) {
+      const stretch = draft.stretch, inReach = stretch && Sim.gunReach(gun, stretch.x, stretch.y);
+      rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
-    for (const p of sim.planes.filter(p => p.alive && p.side === 0 && p.kind === 'scout')) rows.push({ u: p, role: draft.scout === p.id ? 'scout' : null, why: Sim.unitPlan(sim, p) ? 'in another offensive' : '' });
+    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === 0 && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
     return rows;
   }
-  const ROLE = { assault: 'Assault', follow: 'Follow-up', gun: 'Barrage', scout: 'Spotting' };
+  const ROLE_LABEL = { assault: 'Assault', follow: 'Follow-up', gun: 'Barrage', scout: 'Spotting' };
   function refreshPlanPanel() {
     const el = $('planPanel'); if (!el) return;
     el.hidden = !draft;
     if (!draft) return;
     $('planReport').hidden = true; reportHide = 0;
-    const t = planTarget();
-    if (draft.target != null && !t) { draft.target = null; draft.stretch = null; }
-    const fc = t ? Sim.planForecast(sim, 0, draft) : null;
+    const target = planTarget();
+    if (draft.target != null && !target) { draft.target = null; draft.stretch = null; }
+    const forecast = target ? Sim.planForecast(sim, 0, draft) : null;
     let html = '<div class="head"><h2>Plan an offensive</h2></div>';
-    if (!t) html += '<p class="step">Click an enemy trench you can see. Drag along it to choose how much of it (up to ' + C.PLAN_STRETCH + ').</p>';
+    if (!target) html += '<p class="step">Click an enemy trench you can see. Drag along it to choose how much of it (up to ' + C.PLAN_STRETCH + ').</p>';
     else {
-      html += '<p class="tgt">Target: enemy <b>' + t.name + '</b>, ' + Math.round(draft.stretch.half * 2) + ' of its trench' + (t.bunker ? ' · bunkers' : '') + ((t.wire || 0) > 0.03 ? ' · wire ' + Math.round(t.wire * 100) + '%' : ' · no wire') + ' · trench ' + Math.round(t.trench * 100) + '%</p>';
-      html += '<ul class="units">' + draftRows().map(r => {
-        const nm = r.u.name.replace(' Army', '').replace(' Battery', ' Bty');
-        const tag = r.role ? '<span class="role ' + r.role + '">' + ROLE[r.role] + '</span>' : r.why ? '<span class="why">' + r.why + '</span>' : '<span class="why">not in</span>';
-        return '<li data-id="' + r.u.id + '" class="' + (r.role ? 'in' : r.why ? 'off' : '') + '"><span class="nm">' + nm + '</span>' + tag + (r.note && r.role ? '<span class="note">' + r.note + '</span>' : '') + '</li>';
+      html += '<p class="tgt">Target: enemy <b>' + target.name + '</b>, ' + Math.round(draft.stretch.half * 2) + ' of its trench' + (target.bunker ? ' · bunkers' : '') + ((target.wire || 0) > 0.03 ? ' · wire ' + Math.round(target.wire * 100) + '%' : ' · no wire') + ' · trench ' + Math.round(target.trench * 100) + '%</p>';
+      html += '<ul class="units">' + draftRows().map(row => {
+        const shortName = row.u.name.replace(' Army', '').replace(' Battery', ' Bty');
+        const tag = row.role ? '<span class="role ' + row.role + '">' + ROLE_LABEL[row.role] + '</span>' : row.why ? '<span class="why">' + row.why + '</span>' : '<span class="why">not in</span>';
+        return '<li data-id="' + row.u.id + '" class="' + (row.role ? 'in' : row.why ? 'off' : '') + '"><span class="nm">' + shortName + '</span>' + tag + (row.note && row.role ? '<span class="note">' + row.note + '</span>' : '') + '</li>';
       }).join('') + '</ul>';
       html += '<p class="small">Click a unit (here or on the map) to add or remove it. Shift + click an army to make it the follow-up' + (draft.follow != null ? ', then Shift + click a spot, town or depot to send it there (now: ' + (draft.followTo ? 'that spot' : 'after the beaten defenders') + ')' : '') + '.</p>';
-      html += '<div class="barr">' + BKEY.map((k, i) => '<button type="button" data-barrage="' + k + '" aria-pressed="' + (draft.barrage === k) + '" data-tip="' + Sim.BARRAGES[k].name + ' barrage: ' + Sim.BARRAGES[k].len + ' s of drumfire.">' + (i + 1) + ' · ' + Sim.BARRAGES[k].name + ' ' + Sim.BARRAGES[k].len + ' s</button>').join('') + '</div>';
-      if (fc) html += '<div class="fc"><span>Wire at zero hour <b>' + (fc.wire0 < 0.03 ? 'none' : Math.round(fc.wire * 100) + '%') + '</b></span><span>Trench at zero hour <b>' + Math.round(fc.trench * 100) + '%</b></span><span>Pinned <b>' + Math.round(fc.pin * 100) + '%</b></span><span>Shells <b>' + fc.shells + '</b></span><span>Going over <b>' + men(fc.attackers) + '</b></span>'
-        + '<span class="odds ' + fc.word + '">Odds <b>' + fc.word + '</b></span></div>'
-        + (!fc.guns ? '<p class="small warn">No guns: the defenders will be in a whole trench and not pinned down.</p>' : fc.late ? '<p class="small warn">' + fc.late + ' of ' + fc.guns + ' batteries will not be up for the whole barrage: the forecast counts only the shells they can fire.</p>' : '');
+      html += '<div class="barr">' + BARRAGE_KEYS.map((barrageKey, i) => '<button type="button" data-barrage="' + barrageKey + '" aria-pressed="' + (draft.barrage === barrageKey) + '" data-tip="' + Sim.BARRAGES[barrageKey].name + ' barrage: ' + Sim.BARRAGES[barrageKey].len + ' s of drumfire.">' + (i + 1) + ' · ' + Sim.BARRAGES[barrageKey].name + ' ' + Sim.BARRAGES[barrageKey].len + ' s</button>').join('') + '</div>';
+      if (forecast) html += '<div class="fc"><span>Wire at zero hour <b>' + (forecast.wire0 < 0.03 ? 'none' : Math.round(forecast.wire * 100) + '%') + '</b></span><span>Trench at zero hour <b>' + Math.round(forecast.trench * 100) + '%</b></span><span>Pinned <b>' + Math.round(forecast.pin * 100) + '%</b></span><span>Shells <b>' + forecast.shells + '</b></span><span>Going over <b>' + men(forecast.attackers) + '</b></span>'
+        + '<span class="odds ' + forecast.word + '">Odds <b>' + forecast.word + '</b></span></div>'
+        + (!forecast.guns ? '<p class="small warn">No guns: the defenders will be in a whole trench and not pinned down.</p>' : forecast.late ? '<p class="small warn">' + forecast.late + ' of ' + forecast.guns + ' batteries will not be up for the whole barrage: the forecast counts only the shells they can fire.</p>' : '');
     }
-    html += '<div class="row"><button type="button" id="planGo" class="primary"' + (t && draft.assault.length ? '' : ' aria-disabled="true" data-why="Pick a target and at least one assault army first."') + '>Confirm (Enter)</button><button type="button" id="planCancelDraft">Cancel (Esc)</button></div>';
+    html += '<div class="row"><button type="button" id="planGo" class="primary"' + (target && draft.assault.length ? '' : ' aria-disabled="true" data-why="Pick a target and at least one assault army first."') + '>Confirm (Enter)</button><button type="button" id="planCancelDraft">Cancel (Esc)</button></div>';
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   // The countdown bar across the top of the map while your offensive runs.
   function refreshPlanBar() {
     const el = $('planBar'); if (!el) return;
-    const ps = Sim.plansOf(sim, 0), block = Sim.planBlock(sim, 0);
-    el.hidden = !ps.length;
-    $('planBtn').textContent = ps.length && block ? (ps.length > 1 ? 'Two offensives under way' : 'Offensive under way') : ps.length ? 'Plan a second offensive (O)' : 'Plan offensive (O)';
-    offIf($('planBtn'), block ? block + '.' : '');
-    const bn = $('banner'), bt = ps.length ? (el.offsetHeight + 18) + 'px' : '';
-    if (bn && bn.style.top !== bt) bn.style.top = bt;
-    if (!ps.length) return;
-    const html = ps.map(planBarRow).join('');
+    const plans = Sim.plansOf(sim, 0), block = Sim.planBlock(sim, 0);
+    el.hidden = !plans.length;
+    $('planBtn').textContent = plans.length && block ? (plans.length > 1 ? 'Two offensives under way' : 'Offensive under way') : plans.length ? 'Plan a second offensive (O)' : 'Plan offensive (O)';
+    disableIf($('planBtn'), block ? block + '.' : '');
+    const banner = $('banner'), bannerTop = plans.length ? (el.offsetHeight + 18) + 'px' : '';
+    if (banner && banner.style.top !== bannerTop) banner.style.top = bannerTop;
+    if (!plans.length) return;
+    const html = plans.map(planBarRow).join('');
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }
-  function planBarRow(p) {
-    const cur = p.phase === 'assault' && sim.time - p.zeroAt < 3 ? 'zero' : p.phase;
-    let left = '';
-    if (p.phase === 'moving') left = 'guns moving up · ' + p.guns.filter(id => { const g = unitById(id); return g && g.state === 'deployed' && Sim.gunReach(g, (p.seen || p.stretch).x, (p.seen || p.stretch).y); }).length + ' of ' + p.guns.length + ' ready';
-    else if (p.phase === 'barrage') left = 'zero hour in ' + Math.max(0, Math.ceil(p.zero - sim.time)) + ' s';
-    else if (p.phase === 'assault') left = p.sent.length + ' going over';
-    else if (p.phase === 'exploit') left = Math.max(0, Math.ceil(C.PLAN_EXPLOIT - (sim.time - p.exploitAt))) + ' s left';
-    const steps = PHASES.map(([k, n]) => '<span class="ph' + (k === cur ? ' on' : '') + '">' + n + '</span>').join('<i>›</i>');
-    const first = Sim.plansOf(sim, 0)[0] === p, key = s => first ? ' (' + s + ')' : '';
-    return '<div class="pbrow' + (p.held ? ' held' : '') + '"><span class="nm">Offensive on ' + p.targetName.replace(' Army', '') + (p.held ? ' · <b>held</b>' : '') + '</span>' + steps + '<span class="left">' + left + '</span>'
-      + (p.phase === 'moving' || p.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + p.id + '">' + (p.held ? 'Resume' : 'Hold') + key('P') + '</button><button type="button" data-plan="go" data-id="' + p.id + '">Go now' + key('Enter') + '</button>' : '')
-      + '<button type="button" data-plan="off" data-id="' + p.id + '">Call off</button></div>';
+  function planBarRow(plan) {
+    const currentPhase = plan.phase === 'assault' && sim.time - plan.zeroAt < 3 ? 'zero' : plan.phase;
+    let status = '';
+    if (plan.phase === 'moving') status = 'guns moving up · ' + plan.guns.filter(id => { const gun = unitById(id); return gun && gun.state === 'deployed' && Sim.gunReach(gun, (plan.seen || plan.stretch).x, (plan.seen || plan.stretch).y); }).length + ' of ' + plan.guns.length + ' ready';
+    else if (plan.phase === 'barrage') status = 'zero hour in ' + Math.max(0, Math.ceil(plan.zero - sim.time)) + ' s';
+    else if (plan.phase === 'assault') status = plan.sent.length + ' going over';
+    else if (plan.phase === 'exploit') status = Math.max(0, Math.ceil(C.PLAN_EXPLOIT - (sim.time - plan.exploitAt))) + ' s left';
+    const steps = PHASES.map(([phaseKey, phaseName]) => '<span class="ph' + (phaseKey === currentPhase ? ' on' : '') + '">' + phaseName + '</span>').join('<i>›</i>');
+    const isFirst = Sim.plansOf(sim, 0)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
+    return '<div class="pbrow' + (plan.held ? ' held' : '') + '"><span class="nm">Offensive on ' + plan.targetName.replace(' Army', '') + (plan.held ? ' · <b>held</b>' : '') + '</span>' + steps + '<span class="left">' + status + '</span>'
+      + (plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
+      + '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button></div>';
   }
   // id: which offensive; without it the first one (the keys act on that).
-  function planCmd(k, id) {
-    const p = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, 0)[0]; if (!p || p.side !== 0) return;
-    if (k === 'hold') { Sim.planHold(sim, 0, undefined, p.id); toast(p.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
-    else if (k === 'go') { if (Sim.planGo(sim, 0, p.id)) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
-    else if (k === 'off') Sim.planCancel(sim, 0, undefined, p.id);
+  function planCmd(command, id) {
+    const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, 0)[0]; if (!plan || plan.side !== 0) return;
+    if (command === 'hold') { Sim.planHold(sim, 0, undefined, plan.id); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
+    else if (command === 'go') { if (Sim.planGo(sim, 0, plan.id)) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
+    else if (command === 'off') Sim.planCancel(sim, 0, undefined, plan.id);
     refreshPlanBar();
   }
   // Your units in the live plan, or in the draft, for the gold flag on their cards.
-  function planRole(u) {
-    if (draft) return draft.assault.includes(u.id) ? 'assault' : draft.follow === u.id ? 'follow-up' : draft.guns.includes(u.id) ? 'barrage' : draft.scout === u.id ? 'spotting' : '';
-    const p = Sim.unitPlan(sim, u); if (!p) return '';
-    return p.assault.includes(u.id) ? 'assault' : p.follow === u.id ? 'follow-up' : p.guns.includes(u.id) ? 'barrage' : p.scout === u.id ? 'spotting' : '';
+  function planRole(unit) {
+    if (draft) return draft.assault.includes(unit.id) ? 'assault' : draft.follow === unit.id ? 'follow-up' : draft.guns.includes(unit.id) ? 'barrage' : draft.scout === unit.id ? 'spotting' : '';
+    const plan = Sim.unitPlan(sim, unit); if (!plan) return '';
+    return plan.assault.includes(unit.id) ? 'assault' : plan.follow === unit.id ? 'follow-up' : plan.guns.includes(unit.id) ? 'barrage' : plan.scout === unit.id ? 'spotting' : '';
   }
   // Orders given by hand to a unit in the live plan take it out of the plan.
   function leavePlan(units) {
-    const out = units.filter(u => { const p = Sim.unitPlan(sim, u); return p && !(u.dots && p.sent.length && p.assault.includes(u.id)); });
-    for (const u of out) Sim.planDrop(sim, u.id);
-    if (out.length) toast(out.map(u => u.name).join(', ') + (out.length === 1 ? ' has' : ' have') + ' left the offensive.');
+    const leaving = units.filter(unit => { const plan = Sim.unitPlan(sim, unit); return plan && !(unit.dots && plan.sent.length && plan.assault.includes(unit.id)); });
+    for (const unit of leaving) Sim.planDrop(sim, unit.id);
+    if (leaving.length) toast(leaving.map(unit => unit.name).join(', ') + (leaving.length === 1 ? ' has' : ' have') + ' left the offensive.');
   }
   // The report card after an offensive ends, yours or (if you saw it) the enemy's.
   let reportsSeen = 0, reportHide = 0;
   function showReports() {
     while (reportsSeen < sim.reports.length) {
-      const r = sim.reports[reportsSeen++];
-      if (r.side !== 0) continue;
+      const report = sim.reports[reportsSeen++];
+      if (report.side !== 0) continue;
       const el = $('planReport');
-      const why = r.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
-      const head = r.won ? (/barrage/.test(r.result) ? 'Barrage won it' : 'Trench taken') : r.kind === 'ended' ? 'Offensive ended early' : /^called off/.test(r.result) ? 'Offensive called off' : 'Trench not taken';
-      el.innerHTML = '<b class="' + (r.won ? 'won' : r.kind === 'ended' ? 'ended' : 'lost') + '">' + head + '</b> · offensive on enemy ' + r.target + (r.won && !/barrage/.test(r.result) ? '' : ': ' + why) +
-        '<br>Men lost by the armies in it: yours ' + r.mine.toLocaleString('en-US') + ', the defenders ' + r.theirs.toLocaleString('en-US') + ' · shells ' + r.shells + ' · ' + Math.floor(r.time / 60) + ' min ' + (r.time % 60) + ' s' +
-        (r.tired.length ? '<br>Stamina after: ' + r.tired.join(', ') : '') + '<br><span class="small">Forecast was ' + r.forecast + ' · click to show the place · the next offensive can be planned in ' + (r.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s</span><button type="button" class="x" aria-label="Close">×</button>';
-      el.dataset.x = r.x; el.dataset.y = r.y; el.dataset.t = r.t; el.hidden = false; reportHide = performance.now() + 25000;
+      const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
+      const head = report.won ? (/barrage/.test(report.result) ? 'Barrage won it' : 'Trench taken') : report.kind === 'ended' ? 'Offensive ended early' : /^called off/.test(report.result) ? 'Offensive called off' : 'Trench not taken';
+      el.innerHTML = '<b class="' + (report.won ? 'won' : report.kind === 'ended' ? 'ended' : 'lost') + '">' + head + '</b> · offensive on enemy ' + report.target + (report.won && !/barrage/.test(report.result) ? '' : ': ' + why) +
+        '<br>Men lost by the armies in it: yours ' + report.mine.toLocaleString('en-US') + ', the defenders ' + report.theirs.toLocaleString('en-US') + ' · shells ' + report.shells + ' · ' + Math.floor(report.time / 60) + ' min ' + (report.time % 60) + ' s' +
+        (report.tired.length ? '<br>Stamina after: ' + report.tired.join(', ') : '') + '<br><span class="small">Forecast was ' + report.forecast + ' · click to show the place · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s</span><button type="button" class="x" aria-label="Close">×</button>';
+      el.dataset.x = report.x; el.dataset.y = report.y; el.dataset.t = report.t; el.hidden = false; reportHide = performance.now() + 25000;
     }
     // Gone after 25 s, or as soon as a newer offensive of yours is under way.
-    if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, 0).some(p => p.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
+    if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, 0).some(plan => plan.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
   }
   // On the map: the target stretch in gold, red arrows from the assault armies, a blue one from the follow-up,
   // thin arcs from the batteries and a dotted ring for the scout.
   function drawPlan(now) {
-    for (const p of Sim.plansOf(sim, 0)) drawPlanOne(now, p);
+    for (const plan of Sim.plansOf(sim, 0)) drawPlanOne(now, plan);
     if (draft) drawPlanOne(now, null);
   }
-  function drawPlanOne(now, p) {
-    const d = p || draft; if (!d) return;
-    const t = sim.armies.find(a => a.id === d.target && a.alive);
-    const s = p ? (p.seen || p.stretch) : draft.stretch;
-    const u = 1 / cam.scale;
-    if (!p && armed === 'plan' && !draft.target) {
+  function drawPlanOne(now, plan) {
+    const shown = plan || draft; if (!shown) return;
+    const target = sim.armies.find(army => army.id === shown.target && army.alive);
+    const savedStretch = plan ? (plan.seen || plan.stretch) : draft.stretch;
+    const pixel = 1 / cam.scale;
+    if (!plan && armed === 'plan' && !draft.target) {
       // Every enemy trench you can see glows, to show what can be picked.
-      for (const f of sim.armies) if (f.alive && f.side === 1 && f.entrenched && spot.has(f.id)) drawTrench(f, 1, 0.5 + 0.3 * Math.sin(now / 250), COL.sel);
-      if (hover) { const f = armyAt(hover.x, hover.y, 1); if (f && f.entrenched) drawTrench(f, 1, 1, '#fff2b0'); }
+      for (const foe of sim.armies) if (foe.alive && foe.side === 1 && foe.entrenched && spottedIds.has(foe.id)) drawTrench(foe, 1, 0.5 + 0.3 * Math.sin(now / 250), COLOURS.sel);
+      if (hover) { const foe = armyAt(hover.x, hover.y, 1); if (foe && foe.entrenched) drawTrench(foe, 1, 1, '#fff2b0'); }
       return;
     }
-    if (!s) return;
-    let st = s;
-    if (!p && drag && drag.planFrom && drag.moved && t) { const w = toWorld(drag.cx, drag.cy); st = Sim.makeStretch(t, drag.planFrom.x, drag.planFrom.y, w.x, w.y); }
-    const fx = t ? Math.cos(t.facing) : (s.fx || 1), fy = t ? Math.sin(t.facing) : (s.fy || 0), rx = -fy, ry = fx;
-    const live = !!p;
+    if (!savedStretch) return;
+    let stretch = savedStretch;
+    if (!plan && drag && drag.planFrom && drag.moved && target) { const dragEnd = toWorld(drag.cx, drag.cy); stretch = Sim.makeStretch(target, drag.planFrom.x, drag.planFrom.y, dragEnd.x, dragEnd.y); }
+    const faceX = target ? Math.cos(target.facing) : (savedStretch.fx || 1), faceY = target ? Math.sin(target.facing) : (savedStretch.fy || 0), alongX = -faceY, alongY = faceX;
+    const live = !!plan;
     // The stretch: a gold band along the trench.
     ctx.lineCap = 'round';
-    ctx.strokeStyle = live && p.phase === 'barrage' ? 'rgba(242,120,48,' + (0.45 + 0.2 * Math.sin(now / 120)) + ')' : 'rgba(242,194,48,0.55)';
-    ctx.lineWidth = 34 * Math.max(1, u * 0.6);
+    ctx.strokeStyle = live && plan.phase === 'barrage' ? 'rgba(242,120,48,' + (0.45 + 0.2 * Math.sin(now / 120)) + ')' : 'rgba(242,194,48,0.55)';
+    ctx.lineWidth = 34 * Math.max(1, pixel * 0.6);
     ctx.beginPath();
     for (let k = 0; k <= 12; k++) {
-      const l = (k / 12 * 2 - 1) * st.half;
-      let x = st.x + rx * l, y = st.y + ry * l;
-      if (t && t.mode === 'line') { const c = Sim.segClosest(t, x, y); x = c.x; y = c.y; }
+      const along = (k / 12 * 2 - 1) * stretch.half;
+      let x = stretch.x + alongX * along, y = stretch.y + alongY * along;
+      if (target && target.mode === 'line') { const closest = Sim.closestOnLine(target, x, y); x = closest.x; y = closest.y; }
       k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.stroke(); ctx.lineCap = 'butt';
-    const arrow = (a, x, y, col, w) => {
-      const dx = x - a.x, dy = y - a.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, h = 18 * Math.max(1, u * 0.8);
-      const ex = x - ux * 30, ey = y - uy * 30;
-      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w * Math.max(1, u * 0.7);
-      ctx.beginPath(); ctx.moveTo(a.x + ux * 30, a.y + uy * 30); ctx.lineTo(ex - ux * h * 0.6, ey - uy * h * 0.6); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - ux * h - uy * h * 0.55, ey - uy * h + ux * h * 0.55); ctx.lineTo(ex - ux * h + uy * h * 0.55, ey - uy * h - ux * h * 0.55); ctx.closePath(); ctx.fill();
+    const arrow = (from, x, y, colour, width) => {
+      const dx = x - from.x, dy = y - from.y, length = Math.hypot(dx, dy) || 1, dirX = dx / length, dirY = dy / length, headSize = 18 * Math.max(1, pixel * 0.8);
+      const tipX = x - dirX * 30, tipY = y - dirY * 30;
+      ctx.strokeStyle = colour; ctx.fillStyle = colour; ctx.lineWidth = width * Math.max(1, pixel * 0.7);
+      ctx.beginPath(); ctx.moveTo(from.x + dirX * 30, from.y + dirY * 30); ctx.lineTo(tipX - dirX * headSize * 0.6, tipY - dirY * headSize * 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.lineTo(tipX - dirX * headSize - dirY * headSize * 0.55, tipY - dirY * headSize + dirX * headSize * 0.55); ctx.lineTo(tipX - dirX * headSize + dirY * headSize * 0.55, tipY - dirY * headSize - dirX * headSize * 0.55); ctx.closePath(); ctx.fill();
     };
-    for (const id of d.assault) {
-      const a = sim.armies.find(o => o.id === id && o.alive); if (!a) continue;
-      const c = t && t.mode === 'line' ? Sim.segClosest(t, a.x, a.y) : st;
-      arrow(a, c.x, c.y, 'rgba(200,48,36,0.85)', 5);
+    for (const id of shown.assault) {
+      const army = sim.armies.find(unit => unit.id === id && unit.alive); if (!army) continue;
+      const closest = target && target.mode === 'line' ? Sim.closestOnLine(target, army.x, army.y) : stretch;
+      arrow(army, closest.x, closest.y, 'rgba(200,48,36,0.85)', 5);
     }
-    if (d.follow != null) {
-      const a = sim.armies.find(o => o.id === d.follow && o.alive);
-      if (a) {
-        const g = d.followTo || { x: st.x - fx * 260, y: st.y - fy * 260 };
-        ctx.setLineDash([12 * u, 8 * u]); arrow(a, g.x, g.y, 'rgba(60,110,200,0.9)', 4); ctx.setLineDash([]);
-        if (d.followTo) { ctx.strokeStyle = 'rgba(60,110,200,0.9)'; ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.arc(g.x, g.y, 16 * u, 0, 7); ctx.stroke(); }
+    if (shown.follow != null) {
+      const army = sim.armies.find(unit => unit.id === shown.follow && unit.alive);
+      if (army) {
+        const g = shown.followTo || { x: stretch.x - faceX * 260, y: stretch.y - faceY * 260 };
+        ctx.setLineDash([12 * pixel, 8 * pixel]); arrow(army, g.x, g.y, 'rgba(60,110,200,0.9)', 4); ctx.setLineDash([]);
+        if (shown.followTo) { ctx.strokeStyle = 'rgba(60,110,200,0.9)'; ctx.lineWidth = 2 * pixel; ctx.beginPath(); ctx.arc(g.x, g.y, 16 * pixel, 0, 7); ctx.stroke(); }
       }
     }
-    for (const id of d.guns) {
-      const g = sim.guns.find(o => o.id === id && o.alive); if (!g) continue;
-      const mx = (g.x + st.x) / 2 - (st.y - g.y) * 0.18, my = (g.y + st.y) / 2 + (st.x - g.x) * 0.18;
-      ctx.strokeStyle = 'rgba(242,194,48,0.75)'; ctx.lineWidth = 1.6 * u; ctx.setLineDash([3 * u, 5 * u]);
-      ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.quadraticCurveTo(mx, my, st.x, st.y); ctx.stroke(); ctx.setLineDash([]);
+    for (const id of shown.guns) {
+      const g = sim.guns.find(unit => unit.id === id && unit.alive); if (!g) continue;
+      const curveX = (g.x + stretch.x) / 2 - (stretch.y - g.y) * 0.18, curveY = (g.y + stretch.y) / 2 + (stretch.x - g.x) * 0.18;
+      ctx.strokeStyle = 'rgba(242,194,48,0.75)'; ctx.lineWidth = 1.6 * pixel; ctx.setLineDash([3 * pixel, 5 * pixel]);
+      ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.quadraticCurveTo(curveX, curveY, stretch.x, stretch.y); ctx.stroke(); ctx.setLineDash([]);
     }
-    if (d.scout != null) {
-      ctx.strokeStyle = 'rgba(242,194,48,0.7)'; ctx.lineWidth = 1.6 * u; ctx.setLineDash([2 * u, 6 * u]);
-      ctx.beginPath(); ctx.arc(st.x, st.y, C.SPOT_RADIUS, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    if (shown.scout != null) {
+      ctx.strokeStyle = 'rgba(242,194,48,0.7)'; ctx.lineWidth = 1.6 * pixel; ctx.setLineDash([2 * pixel, 6 * pixel]);
+      ctx.beginPath(); ctx.arc(stretch.x, stretch.y, C.SPOT_RADIUS, 0, 7); ctx.stroke(); ctx.setLineDash([]);
     }
   }
 

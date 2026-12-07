@@ -46,4 +46,10 @@ Every file starts with a `// FILE` line that says what it holds.
 - `node review-checks.js`, `checks3/`, `checks4/`, `checks5/` — targeted rule checks.
 - `node fingerprint.js [dir] [seeds] [seconds]` — hashes the battle state every 60 s for fixed
   seeds. Run it before and after a change that should not alter play (a refactor); the outputs
-  must match exactly.
+  must match exactly. It hashes values only, so renaming a field or variable keeps the hash.
+
+## Naming
+
+Use plain English names: `army`, `enemy`, `gun`, `plan`, `bestDist`, `score`, not `a`, `e`, `g`,
+`p`, `bd`, `sc`. Short names are fine only for coordinates and loop indices (`x`, `y`, `dx`,
+`dy`, `i`, `j`, `k`), `dt`, `sim`, `C`, `ctx` and `cam`.

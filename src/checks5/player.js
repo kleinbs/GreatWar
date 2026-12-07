@@ -40,7 +40,7 @@ while (sim.winner === null && sim.time < T) {
   if (!mine.length) continue;
   if (!tgt || !tgt.alive || !tgt.entrenched || sim.time - tgtAt > 120) { const a = mine.sort((p, q) => q.dots.length / q.near.dots.length * (2 - q.near.trench) - p.dots.length / p.near.dots.length * (2 - p.near.trench))[0]; tgt = a.near; tgtAt = sim.time; }
   for (const g of sim.guns.filter(g => g.alive && g.side === 0 && g.state === 'deployed')) Sim.gunTarget(sim, g, { army: tgt.id });
-  const ready = (tgt.supp || 0) >= 0.6 && tgt.trench < 0.75;
+  const ready = (tgt.suppression || 0) >= 0.6 && tgt.trench < 0.75;
   if (ready) for (const a of mine) if (a.near === tgt && a.dots.length >= tgt.dots.length * 0.8 && !Sim.detOf(sim, a) && Sim.chargeWait(sim, a) <= 0) Sim.charge(sim, a);
 }
 const rep = sim.reports.map(r => `${r.side ? 'R' : 'B'}:${r.barrage[0]}:${r.forecast}${r.score}:${r.won ? (/barrage/.test(r.result) ? 'WON-barrage' : 'WON') : r.result.slice(0, 18).replace(/ /g, '_')}`);

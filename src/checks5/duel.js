@@ -7,7 +7,7 @@ function setup(seed, nb, nr, tr, wire, bunker, guns, two) {
   sim.armies.forEach(a => { if (!(keepB.map(i => bs[i]).includes(a) || a === rs[0])) { a.alive = false; a.dots.length = 0; } });
   sim.hills = []; if (sim.forest) sim.forest.d.fill(0);
   const B = keepB.map(i => bs[i]), r = rs[0]; sim.armies = sim.armies.filter(a => a.alive);
-  const place = (a, x, y, f, n) => { a.x = x; a.y = y; a.mode = 'line'; a.facing = f; a.heading = f; a.order = null; a.entering = false; a.trail.length = 0; a.dots.length = n; a.n0 = 300; a.width = Sim.naturalWidth(n); };
+  const place = (a, x, y, f, n) => { a.x = x; a.y = y; a.mode = 'line'; a.facing = f; a.heading = f; a.order = null; a.entering = false; a.trail.length = 0; a.dots.length = n; a.startDots = 300; a.width = Sim.naturalWidth(n); };
   place(r, 1700, 1000, Math.PI, nr);
   B.forEach((b, i) => place(b, 1500, 1000 + (two ? (i ? 260 : -260) : 0), 0, nb));
   sim.nextReinf = 1e9;

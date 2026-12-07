@@ -1,87 +1,87 @@
   // FILE ui/fog.js : drawing the fog and the last-seen ghosts.
   /* ---------- fog of war ---------- */
-  let vis = null, visAt = -1, fogCv = null;
-  const spot = new Set();             // enemy units you can see this frame
+  let vision = null, visionAt = -1, fogCanvas = null;
+  const spottedIds = new Set();             // enemy units you can see this frame
   const lastSeen = new Map();         // when each enemy unit was last in sight
-  const canSee = (x, y) => !vis || Sim.seen(vis, x, y);
+  const canSee = (x, y) => !vision || Sim.seen(vision, x, y);
   function updateFog() {
-    if (vis && Math.abs(sim.time - visAt) < 0.2 && visAt <= sim.time) return;
-    visAt = sim.time; vis = Sim.vision(sim, 0, vis);
-    if (!fogCv || fogCv.width !== vis.nx) { fogCv = document.createElement('canvas'); fogCv.width = vis.nx; fogCv.height = vis.ny; }
-    const g = fogCv.getContext('2d'), img = g.createImageData(vis.nx, vis.ny);
+    if (vision && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
+    visionAt = sim.time; vision = Sim.vision(sim, 0, vision);
+    if (!fogCanvas || fogCanvas.width !== vision.nx) { fogCanvas = document.createElement('canvas'); fogCanvas.width = vision.nx; fogCanvas.height = vision.ny; }
+    const sheet = fogCanvas.getContext('2d'), pixels = sheet.createImageData(vision.nx, vision.ny);
     // Soften the edge: each square's fog is the average of the squares round it, twice over.
-    const nx = vis.nx, ny = vis.ny; let A = new Float32Array(vis.v.length);
+    const cols = vision.nx, rows = vision.ny; let fog = new Float32Array(vision.v.length);
     // Thick woods you are not close enough to see into stay half fogged.
-    for (let i = 0; i < A.length; i++) A[i] = vis.v[i] === 2 ? 0 : vis.v[i] === 1 ? (Sim.seen(vis, (i % nx + 0.5) * vis.st, (Math.floor(i / nx) + 0.5) * vis.st) ? 0 : 0.4) : 1;
+    for (let i = 0; i < fog.length; i++) fog[i] = vision.v[i] === 2 ? 0 : vision.v[i] === 1 ? (Sim.seen(vision, (i % cols + 0.5) * vision.st, (Math.floor(i / cols) + 0.5) * vision.st) ? 0 : 0.4) : 1;
     for (let pass = 0; pass < 2; pass++) {
-      const B = new Float32Array(A.length);
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        let t = 0, n = 0;
-        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const x = i + di, y = j + dj; if (x >= 0 && y >= 0 && x < nx && y < ny) { t += A[y * nx + x]; n++; } }
-        B[j * nx + i] = t / n;
+      const blurred = new Float32Array(fog.length);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        let total = 0, count = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const x = i + di, y = j + dj; if (x >= 0 && y >= 0 && x < cols && y < rows) { total += fog[y * cols + x]; count++; } }
+        blurred[j * cols + i] = total / count;
       }
-      A = B;
+      fog = blurred;
     }
-    for (let i = 0; i < A.length; i++) { img.data[i * 4] = 24; img.data[i * 4 + 1] = 30; img.data[i * 4 + 2] = 27; img.data[i * 4 + 3] = Math.round(A[i] * 160); }
-    g.putImageData(img, 0, 0);
+    for (let i = 0; i < fog.length; i++) { pixels.data[i * 4] = 24; pixels.data[i * 4 + 1] = 30; pixels.data[i * 4 + 2] = 27; pixels.data[i * 4 + 3] = Math.round(fog[i] * 160); }
+    sheet.putImageData(pixels, 0, 0);
   }
   // Last known positions: an enemy unit that slips back into the fog leaves a fading ghost where it was last seen.
   // The ghost goes at once when that spot is seen again, or when the unit itself is spotted.
   const GHOST_LIFE = 60;                // seconds of battle time for a ghost to fade away
   const ghosts = new Map();             // unit id -> { name, side, pts, x, y, t, kind }
-  let prevSpot = new Set();
-  function snapshot(u) {
-    const pts = u.dots ? u.dots.filter((_, i) => i % 2 === 0).map(d => ({ x: d.x, y: d.y })) : [{ x: u.x, y: u.y }];
-    let x = 0, y = 0; pts.forEach(p => { x += p.x; y += p.y; });
-    return { name: u.name, side: u.side, pts, x: x / pts.length, y: y / pts.length, t: sim.time, kind: u.plane ? 'plane' : u.gun ? 'gun' : 'army' };
+  let spottedBefore = new Set();
+  function snapshot(unit) {
+    const points = unit.dots ? unit.dots.filter((_, i) => i % 2 === 0).map(dot => ({ x: dot.x, y: dot.y })) : [{ x: unit.x, y: unit.y }];
+    let x = 0, y = 0; points.forEach(point => { x += point.x; y += point.y; });
+    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army' };
   }
   function updateGhosts() {
     const units = [...sim.armies, ...sim.guns, ...sim.planes];
-    for (const id of prevSpot) if (!spot.has(id)) { const u = units.find(o => o.id === id); if (u && u.alive) ghosts.set(id, snapshot(u)); }
-    for (const [id, g] of ghosts) {
-      if (spot.has(id) || sim.time - g.t > GHOST_LIFE || sim.time < g.t) { ghosts.delete(id); continue; }
+    for (const id of spottedBefore) if (!spottedIds.has(id)) { const unit = units.find(candidate => candidate.id === id); if (unit && unit.alive) ghosts.set(id, snapshot(unit)); }
+    for (const [id, ghost] of ghosts) {
+      if (spottedIds.has(id) || sim.time - ghost.t > GHOST_LIFE || sim.time < ghost.t) { ghosts.delete(id); continue; }
       // Seen again: most of the ghost's ground is back in sight.
-      let seen = 0; const step = Math.max(1, Math.floor(g.pts.length / 12)), n = Math.ceil(g.pts.length / step);
-      for (let i = 0; i < g.pts.length; i += step) if (canSee(g.pts[i].x, g.pts[i].y)) seen++;
-      if (seen > n * 0.5) ghosts.delete(id);
+      let seen = 0; const step = Math.max(1, Math.floor(ghost.pts.length / 12)), sampleCount = Math.ceil(ghost.pts.length / step);
+      for (let i = 0; i < ghost.pts.length; i += step) if (canSee(ghost.pts[i].x, ghost.pts[i].y)) seen++;
+      if (seen > sampleCount * 0.5) ghosts.delete(id);
     }
-    prevSpot = new Set(spot);
+    spottedBefore = new Set(spottedIds);
   }
   function drawGhosts(dot) {
-    for (const g of ghosts.values()) {
-      const f = 1 - (sim.time - g.t) / GHOST_LIFE;
-      ctx.globalAlpha = 0.85 * f;
+    for (const ghost of ghosts.values()) {
+      const fade = 1 - (sim.time - ghost.t) / GHOST_LIFE;
+      ctx.globalAlpha = 0.85 * fade;
       ctx.fillStyle = '#e0675a';
-      const d = dot * 1.3;
-      if (g.kind === 'army') for (const p of g.pts) ctx.fillRect(p.x - d / 2, p.y - d / 2, d, d);
-      else { ctx.strokeStyle = COL.side[g.side]; ctx.lineWidth = 2 / cam.scale; ctx.setLineDash([4 / cam.scale, 3 / cam.scale]); ctx.beginPath(); ctx.arc(g.x, g.y, 14 / cam.scale + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+      const size = dot * 1.3;
+      if (ghost.kind === 'army') for (const p of ghost.pts) ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+      else { ctx.strokeStyle = COLOURS.side[ghost.side]; ctx.lineWidth = 2 / cam.scale; ctx.setLineDash([4 / cam.scale, 3 / cam.scale]); ctx.beginPath(); ctx.arc(ghost.x, ghost.y, 14 / cam.scale + 6, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
     }
     ctx.globalAlpha = 1;
   }
   function ghostLabels() {
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    for (const g of ghosts.values()) {
-      const f = 1 - (sim.time - g.t) / GHOST_LIFE, ago = Math.floor(sim.time - g.t);
-      const text = shortName(g) + ' · last seen ' + (ago < 60 ? ago + ' s' : Math.floor(ago / 60) + ' min') + ' ago';
-      const p = toScreen(g.x, g.y), w = ctx.measureText(text).width + 10, by = p.y - 22;
-      ctx.globalAlpha = Math.max(0.25, f);
-      ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(p.x - w / 2, by - 8, w, 16, 3); ctx.fill();
-      ctx.fillStyle = '#e8b4ab'; ctx.font = 'italic 600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText(text, p.x, by + 0.5);
+    for (const ghost of ghosts.values()) {
+      const fade = 1 - (sim.time - ghost.t) / GHOST_LIFE, ago = Math.floor(sim.time - ghost.t);
+      const text = shortName(ghost) + ' · last seen ' + (ago < 60 ? ago + ' s' : Math.floor(ago / 60) + ' min') + ' ago';
+      const point = toScreen(ghost.x, ghost.y), width = ctx.measureText(text).width + 10, labelY = point.y - 22;
+      ctx.globalAlpha = Math.max(0.25, fade);
+      ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
+      ctx.fillStyle = '#e8b4ab'; ctx.font = 'italic 600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText(text, point.x, labelY + 0.5);
       ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
     }
     ctx.globalAlpha = 1;
   }
   function spotEnemies() {
-    spot.clear();
-    for (const a of sim.armies) if (a.alive && a.side !== 0) { for (let i = 0; i < a.dots.length; i += 4) if (canSee(a.dots[i].x, a.dots[i].y)) { spot.add(a.id); break; } }
-    for (const g of sim.guns) if (g.alive && g.side !== 0 && canSee(g.x, g.y)) spot.add(g.id);
-    for (const p of sim.planes) if (p.alive && p.side !== 0 && canSee(p.x, p.y)) spot.add(p.id);
-    for (const id of spot) lastSeen.set(id, sim.time);
+    spottedIds.clear();
+    for (const army of sim.armies) if (army.alive && army.side !== 0) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
+    for (const gun of sim.guns) if (gun.alive && gun.side !== 0 && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
+    for (const plane of sim.planes) if (plane.alive && plane.side !== 0 && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
+    for (const id of spottedIds) lastSeen.set(id, sim.time);
     updateGhosts();
   }
-  const shown = u => u.side === 0 || spot.has(u.id);
+  const shown = unit => unit.side === 0 || spottedIds.has(unit.id);
   function drawFog() {
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(fogCv, 0, 0, vis.nx * vis.st, vis.ny * vis.st); ctx.restore();
+    ctx.drawImage(fogCanvas, 0, 0, vision.nx * vision.st, vision.ny * vision.st); ctx.restore();
   }
 

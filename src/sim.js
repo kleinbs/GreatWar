@@ -246,89 +246,89 @@ const Sim = (() => {
   };
 
   // FILE sim/setup.js : random numbers, small maths helpers, making armies, and create() which lays out a new battle.
-  const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  const ordinal = number => number + (number % 100 >= 11 && number % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][number % 10] || 'th');
 
-  function rng(seed) {
-    let s = seed >>> 0;
+  function seededRandom(seed) {
+    let state = seed >>> 0;
     return () => {
-      s = (s + 0x6D2B79F5) >>> 0;
-      let t = s;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      state = (state + 0x6D2B79F5) >>> 0;
+      let mixed = state;
+      mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
     };
   }
 
   // Bigger armies march slower (logistics), smaller ones faster.
-  const speedOf = n => 14 + 11000 / (n + 100);
-  const naturalWidth = n => n * C.DOT_SP * C.DOT_SP / C.LINE_DEPTH;
-  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const speedOf = count => 14 + 11000 / (count + 100);
+  const naturalWidth = count => count * C.DOT_SP * C.DOT_SP / C.LINE_DEPTH;
+  const clamp = (value, low, high) => value < low ? low : value > high ? high : value;
   const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 
   // Every field an army has, for a formation of n dots (the dots themselves are added by the caller).
-  function blankArmy(sim, side, n, name, x, y, heading) {
+  function blankArmy(sim, side, count, name, x, y, heading) {
     return {
-      id: sim.nextId++, side, n0: n, name,
-      x, y, heading, facing: heading, mode: 'column', width: naturalWidth(n), depth: C.LINE_DEPTH, bend: null, pin: null,
+      id: sim.nextId++, side, startDots: count, name,
+      x, y, heading, facing: heading, mode: 'column', width: naturalWidth(count), depth: C.LINE_DEPTH, bend: null, pin: null,
       order: null, withdraw: false, trail: [],
       dig: 0, digging: false, entrenched: false, leaving: 0,
       near: null, nearDist: Infinity, nearPt: null,
-      charge: null, lost: 0, trench: 1, det: null, parent: null, grindAcc: 0,
-      formed: 1, firing: false, flanked: false, pending: 0, dmgAcc: 0,
+      charge: null, lost: 0, trench: 1, assaultPartyId: null, parent: null, pendingSupplyLoss: 0,
+      formed: 1, firing: false, flanked: false, pending: 0, pendingLosses: 0,
       alive: true, body: [], ranks: [], dots: [], ai: {}
     };
   }
-  function makeArmy(sim, side, n, x, y, heading) {
-    const a = blankArmy(sim, side, n, ordinal(++sim.armyCount[side]) + ' Army', x, y, heading);
+  function makeArmy(sim, side, count, x, y, heading) {
+    const army = blankArmy(sim, side, count, ordinal(++sim.armyCount[side]) + ' Army', x, y, heading);
     // Straight trail behind the head so the column starts fully formed.
-    const len = Math.ceil(n / C.COL_ABREAST) * C.COL_RANK + 20;
-    for (let d = len; d > 0; d -= 5) a.trail.push({ x: x - Math.cos(heading) * d, y: y - Math.sin(heading) * d });
-    for (let i = 0; i < n; i++) a.dots.push({ x: 0, y: 0, jx: sim.rand() - 0.5, jy: sim.rand() - 0.5 });
-    computeRanks(a);
-    for (let i = 0; i < n; i++) { const s = columnSlot(a, i); a.dots[i].x = s.x; a.dots[i].y = s.y; }
-    sim.armies.push(a);
-    return a;
+    const trailLength = Math.ceil(count / C.COL_ABREAST) * C.COL_RANK + 20;
+    for (let back = trailLength; back > 0; back -= 5) army.trail.push({ x: x - Math.cos(heading) * back, y: y - Math.sin(heading) * back });
+    for (let i = 0; i < count; i++) army.dots.push({ x: 0, y: 0, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5 });
+    computeRanks(army);
+    for (let i = 0; i < count; i++) { const slot = columnSlot(army, i); army.dots[i].x = slot.x; army.dots[i].y = slot.y; }
+    sim.armies.push(army);
+    return army;
   }
 
   // Put a column on a road, its head `d` in from its own map edge and its tail strung out back along the road
   // (off the map if need be: it marches on). An army that starts off the map is given a short march in.
-  function putOnRoad(sim, a, r, d) {
-    const sg = a.side === 0 ? 1 : -1, X = v => a.side === 0 ? v : C.W - v;
-    const hx = X(d), len = Math.ceil(a.dots.length / C.COL_ABREAST) * C.COL_RANK + 20;
-    a.x = hx; a.y = roadY(r, hx);
-    a.heading = a.facing = Math.atan2(roadY(r, hx + sg * 10) - roadY(r, hx), sg * 10);
-    a.trail = [];
-    for (let t = len; t > 0; t -= 5) { const x = hx - sg * t; a.trail.push({ x, y: roadY(r, x) }); }
-    computeRanks(a);
-    for (let i = 0; i < a.dots.length; i++) { const p = columnSlot(a, i); if (p) { a.dots[i].x = p.x; a.dots[i].y = p.y; } }
-    if (d < 200) { a.entering = true; const x = X(320); a.order = { x, y: roadY(r, x), entrench: false, path: [{ x, y: roadY(r, x) }] }; }
+  function putOnRoad(sim, army, road, inset) {
+    const forward = army.side === 0 ? 1 : -1, fromOwnEdge = offset => army.side === 0 ? offset : C.W - offset;
+    const headX = fromOwnEdge(inset), trailLength = Math.ceil(army.dots.length / C.COL_ABREAST) * C.COL_RANK + 20;
+    army.x = headX; army.y = roadY(road, headX);
+    army.heading = army.facing = Math.atan2(roadY(road, headX + forward * 10) - roadY(road, headX), forward * 10);
+    army.trail = [];
+    for (let back = trailLength; back > 0; back -= 5) { const x = headX - forward * back; army.trail.push({ x, y: roadY(road, x) }); }
+    computeRanks(army);
+    for (let i = 0; i < army.dots.length; i++) { const slot = columnSlot(army, i); if (slot) { army.dots[i].x = slot.x; army.dots[i].y = slot.y; } }
+    if (inset < 200) { army.entering = true; const x = fromOwnEdge(320); army.order = { x, y: roadY(road, x), entrench: false, path: [{ x, y: roadY(road, x) }] }; }
   }
 
   function create(seed) {
     const sim = {
       C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null,
       roads: [], nextReinf: C.REINF_EVERY, roadsOpen: [C.ROADS, C.ROADS],
-      rand: rng(seed || 1),
+      rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
       planes: [], planesBought: [0, 0], armyCount: [0, 0], armiesBought: [0, 0], works: [], nextWork: 1,
       plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: []
     };
-    const sizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
-    const ys = [0.2, 0.42, 0.62, 0.82];
+    const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
+    const rowShares = [0.2, 0.42, 0.62, 0.82];
     const order = [0, 1, 2, 3];
-    const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(sim.rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
-    const py = shuffle(order.slice()), ey = shuffle(order.slice());
-    sizes.forEach((n, i) => makeArmy(sim, 0, n, 620 + sim.rand() * 120, C.H * ys[py[i]], 0));
-    sizes.forEach((n, i) => makeArmy(sim, 1, n, C.W - 620 - sim.rand() * 120, C.H * ys[ey[i]], Math.PI));
+    const shuffle = list => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(sim.rand() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+    const ourRows = shuffle(order.slice()), theirRows = shuffle(order.slice());
+    armySizes.forEach((size, i) => makeArmy(sim, 0, size, 620 + sim.rand() * 120, C.H * rowShares[ourRows[i]], 0));
+    armySizes.forEach((size, i) => makeArmy(sim, 1, size, C.W - 620 - sim.rand() * 120, C.H * rowShares[theirRows[i]], Math.PI));
     makeHills(sim);
     // One to three supply roads a battle. Each comes on at a random point of the west edge and leaves
     // at a random point of the east edge, kept apart from the other roads at both ends.
-    const nRoads = 1 + Math.floor(sim.rand() * C.ROADS);
-    const spots = () => { for (;;) { const ys = []; for (let i = 0; i < nRoads; i++) ys.push(180 + sim.rand() * (C.H - 360)); ys.sort((p, q) => p - q); if (ys.every((y, i) => !i || y - ys[i - 1] >= 320)) return ys; } };
+    const roadCount = 1 + Math.floor(sim.rand() * C.ROADS);
+    const spots = () => { for (;;) { const roadYs = []; for (let i = 0; i < roadCount; i++) roadYs.push(180 + sim.rand() * (C.H - 360)); roadYs.sort((first, second) => first - second); if (roadYs.every((y, i) => !i || y - roadYs[i - 1] >= 320)) return roadYs; } };
     const west = spots(), east = shuffle(spots());
-    for (let i = 0; i < nRoads; i++) sim.roads.push({ y0: west[i], y1: east[i], cut: [false, false] });
-    sim.roadsOpen = [nRoads, nRoads];
-    for (const r of sim.roads) layRoad(sim, r);                // each one keeps clear of those laid before it
+    for (let i = 0; i < roadCount; i++) sim.roads.push({ y0: west[i], y1: east[i], cut: [false, false] });
+    sim.roadsOpen = [roadCount, roadCount];
+    for (const road of sim.roads) layRoad(sim, road);                // each one keeps clear of those laid before it
     buildNav(sim);
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
@@ -336,12 +336,12 @@ const Sim = (() => {
     makeForests(sim);
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
-      const own = sim.armies.filter(a => a.side === side), per = sim.roads.map(() => 0);
-      own.forEach((a, i) => { a.startRoad = i % sim.roads.length; per[a.startRoad]++; });
-      const k = sim.roads.map(() => 0);
-      for (const a of own) {
-        const r = a.startRoad, n = per[r], base = clamp(360 + (n - 1) * 420, 780, 1200);
-        putOnRoad(sim, a, sim.roads[r], base - k[r]++ * 420);
+      const own = sim.armies.filter(army => army.side === side), perRoad = sim.roads.map(() => 0);
+      own.forEach((army, i) => { army.startRoad = i % sim.roads.length; perRoad[army.startRoad]++; });
+      const placed = sim.roads.map(() => 0);
+      for (const army of own) {
+        const road = army.startRoad, size = perRoad[road], firstInset = clamp(360 + (size - 1) * 420, 780, 1200);
+        putOnRoad(sim, army, sim.roads[road], firstInset - placed[road]++ * 420);
       }
     }
     return sim;
@@ -354,66 +354,66 @@ const Sim = (() => {
   // Towns stand where it crosses each road, and one more on a road in each side's half.
   const TOWN_NAMES = ['Vaucourt', 'Saint-Aubry', 'Kesselhof', 'Morlaix', 'Brunnweiler', 'Les Ormes', 'Altmuhl'];
   function makeRail(sim) {
-    const cx = C.W * (0.46 + sim.rand() * 0.08), amp = 60 + sim.rand() * 90, ph = sim.rand() * 6.28, pts = [];
-    sim.rail = { cx, amp, ph, pts, held: [null, null] };
+    const centerX = C.W * (0.46 + sim.rand() * 0.08), swing = 60 + sim.rand() * 90, phase = sim.rand() * 6.28, points = [];
+    sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
     sim.depots = [];
-    for (let y = 0; y <= C.H; y += 25) pts.push({ x: railX(sim, y), y });
+    for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
     sim.trains = []; sim.towns = [];
-    const names = TOWN_NAMES.slice(), name = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
-    const add = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: name(), x, y, owner: -1, junction: !!junction }); };
-    for (const r of sim.roads) {
+    const names = TOWN_NAMES.slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
+    const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
+    for (const road of sim.roads) {
       // Where this road crosses the track.
-      let y = C.H / 2; for (let k = 0; k < 8; k++) y = roadY(r, railX(sim, y));
-      if (y > 120 && y < C.H - 120) add(railX(sim, y), y, true);
+      let y = C.H / 2; for (let k = 0; k < 8; k++) y = roadY(road, railX(sim, y));
+      if (y > 120 && y < C.H - 120) addTown(railX(sim, y), y, true);
     }
     // A town well inside each side's half, on the road with the most room.
-    const r = sim.roads[Math.floor(sim.rand() * sim.roads.length)], off = C.W * (0.2 + sim.rand() * 0.05);
-    add(cx - off - 250, roadY(r, cx - off - 250)); add(cx + off + 250, roadY(r, cx + off + 250));
+    const road = sim.roads[Math.floor(sim.rand() * sim.roads.length)], offset = C.W * (0.2 + sim.rand() * 0.05);
+    addTown(centerX - offset - 250, roadY(road, centerX - offset - 250)); addTown(centerX + offset + 250, roadY(road, centerX + offset + 250));
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
-    const DN = ['North', 'Central', 'South', 'Upper', 'Lower'];
+    const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
     for (let k = 0; k < C.DEPOTS; k++) {
       let y = C.H * (k + 0.5) / C.DEPOTS + (sim.rand() - 0.5) * 160;
-      const town = sim.towns.find(t => t.junction && Math.abs(t.y - y) < C.H / C.DEPOTS / 2 && !sim.depots.some(d => d.town === t.id));
+      const town = sim.towns.find(candidate => candidate.junction && Math.abs(candidate.y - y) < C.H / C.DEPOTS / 2 && !sim.depots.some(depot => depot.town === candidate.id));
       if (town) y = town.y + 46;
-      sim.depots.push({ id: k, name: (town ? town.name : DN[C.DEPOTS === 3 ? k : k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
+      sim.depots.push({ id: k, name: (town ? town.name : DEPOT_NAMES[C.DEPOTS === 3 ? k : k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
     }
   }
-  function railX(sim, y) { const r = sim.rail; return r.cx + r.amp * Math.sin(y / C.H * Math.PI * 1.5 + r.ph); }
+  function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // Who runs the railway: the side that holds more rail depots than the other. Level, nobody does.
   // A depot, like a town, belongs to the side with an army beside it when the enemy has none there,
   // and stays theirs until it is taken.
   function updateRail(sim) {
-    const n = [0, 0];
-    for (const d of sim.depots) if (d.owner >= 0) n[d.owner]++;
-    const was = sim.rail.owner === undefined ? -1 : sim.rail.owner;
-    const now = n[0] > n[1] ? 0 : n[1] > n[0] ? 1 : -1;
-    for (const side of [0, 1]) sim.rail.held[side] = now === side ? { depots: sim.depots.filter(d => d.owner === side).length } : null;
-    if (now !== was) {
-      sim.rail.owner = now;
-      if (was >= 0) sim.events.push({ t: sim.time, side: was, text: 'side has lost the railway: reinforcements and shells back to normal', big: true, rail: true });
-      if (now >= 0) sim.events.push({ t: sim.time, side: now, text: 'side now runs the railway: reinforcements and shells doubled', big: true, rail: true });
+    const depotCount = [0, 0];
+    for (const depot of sim.depots) if (depot.owner >= 0) depotCount[depot.owner]++;
+    const oldOwner = sim.rail.owner === undefined ? -1 : sim.rail.owner;
+    const newOwner = depotCount[0] > depotCount[1] ? 0 : depotCount[1] > depotCount[0] ? 1 : -1;
+    for (const side of [0, 1]) sim.rail.held[side] = newOwner === side ? { depots: sim.depots.filter(depot => depot.owner === side).length } : null;
+    if (newOwner !== oldOwner) {
+      sim.rail.owner = newOwner;
+      if (oldOwner >= 0) sim.events.push({ t: sim.time, side: oldOwner, text: 'side has lost the railway: reinforcements and shells back to normal', big: true, rail: true });
+      if (newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now runs the railway: reinforcements and shells doubled', big: true, rail: true });
     }
     // Towns change hands when one side has an army there and the other has none.
-    for (const t of sim.towns) {
-      const near = [false, false];
-      for (const a of sim.armies) if (a.alive && !near[a.side]) for (const p of a.body) if (dist(p.x, p.y, t.x, t.y) < C.TOWN_HOLD) { near[a.side] = true; break; }
-      const to = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : t.owner;
-      if (to !== t.owner) {
-        if (t.owner >= 0) sim.events.push({ t: sim.time, side: t.owner, text: 'town of ' + t.name + ' has been lost to the enemy', big: true, x: t.x, y: t.y, town: t.id });
-        t.owner = to;
-        sim.events.push({ t: sim.time, side: to, text: 'troops have taken the town of ' + t.name, big: true, x: t.x, y: t.y, town: t.id });
+    for (const place of sim.towns) {
+      const sideNear = [false, false];
+      for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.TOWN_HOLD) { sideNear[army.side] = true; break; }
+      const newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
+      if (newHolder !== place.owner) {
+        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: 'town of ' + place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
+        place.owner = newHolder;
+        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the town of ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
       }
     }
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
-    for (const t of sim.depots) {
-      const near = [false, false];
-      if (t.town == null) for (const a of sim.armies) if (a.alive && !near[a.side]) for (const p of a.body) if (dist(p.x, p.y, t.x, t.y) < C.DEPOT_HOLD) { near[a.side] = true; break; }
-      let to = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : t.owner;
-      if (t.town != null) { to = sim.towns.find(o => o.id === t.town).owner; if (to !== t.owner) { t.owner = to; } continue; }
-      if (to !== t.owner) {
-        if (t.owner >= 0) sim.events.push({ t: sim.time, side: t.owner, text: t.name + ' has been lost to the enemy', big: true, x: t.x, y: t.y, town: t.id });
-        t.owner = to;
-        sim.events.push({ t: sim.time, side: to, text: 'troops have taken the ' + t.name, big: true, x: t.x, y: t.y, town: t.id });
+    for (const place of sim.depots) {
+      const sideNear = [false, false];
+      if (place.town == null) for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.DEPOT_HOLD) { sideNear[army.side] = true; break; }
+      let newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
+      if (place.town != null) { newHolder = sim.towns.find(town => town.id === place.town).owner; if (newHolder !== place.owner) { place.owner = newHolder; } continue; }
+      if (newHolder !== place.owner) {
+        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
+        place.owner = newHolder;
+        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
       }
     }
   }
@@ -426,28 +426,28 @@ const Sim = (() => {
   function makeHills(sim) {
     sim.hills = [];
     for (let i = 0; i < C.HILLS; i++) {
-      const h = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: 0.65 + sim.rand() * 0.4 };
-      h.c = Math.cos(h.rot); h.s = Math.sin(h.rot);
-      sim.hills.push(h, Object.assign({}, h, { x: C.W - h.x, y: C.H - h.y }));
+      const hill = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: 0.65 + sim.rand() * 0.4 };
+      hill.c = Math.cos(hill.rot); hill.s = Math.sin(hill.rot);
+      sim.hills.push(hill, Object.assign({}, hill, { x: C.W - hill.x, y: C.H - hill.y }));
     }
   }
   function heightAt(sim, x, y) {
-    let v = 0;
-    for (const h of sim.hills) {
-      const dx = x - h.x, dy = y - h.y, u = (dx * h.c + dy * h.s) / h.rx, w = (-dx * h.s + dy * h.c) / h.ry, d2 = u * u + w * w;
-      if (d2 < 9) v += h.h * Math.exp(-d2);
+    let height = 0;
+    for (const hill of sim.hills) {
+      const dx = x - hill.x, dy = y - hill.y, along = (dx * hill.c + dy * hill.s) / hill.rx, across = (-dx * hill.s + dy * hill.c) / hill.ry, distSq = along * along + across * across;
+      if (distSq < 9) height += hill.h * Math.exp(-distSq);
     }
-    return v;
+    return height;
   }
   // How high an army stands: the average along its line, capped at one full hill.
-  function armyHeight(sim, a) {
-    if (!a.body.length) return 0;
-    let v = 0; for (const p of a.body) v += heightAt(sim, p.x, p.y);
-    return Math.min(1, v / a.body.length);
+  function armyHeight(sim, army) {
+    if (!army.body.length) return 0;
+    let total = 0; for (const point of army.body) total += heightAt(sim, point.x, point.y);
+    return Math.min(1, total / army.body.length);
   }
   // Height advantage of `a` over `e` (0 to 1), counted for more when `a` is dug in up there.
-  const highGround = (a, e) => clamp((a.hgt || 0) - (e.hgt || 0), 0, 1) * (a.entrenched ? C.HILL_DUG : 1);
-  const rangeOf = (a, e) => C.FIRE * (1 + C.HILL_RANGE * (e ? highGround(a, e) : 0));
+  const highGround = (army, enemy) => clamp((army.hillHeight || 0) - (enemy.hillHeight || 0), 0, 1) * (army.entrenched ? C.HILL_DUG : 1);
+  const rangeOf = (army, enemy) => C.FIRE * (1 + C.HILL_RANGE * (enemy ? highGround(army, enemy) : 0));
 
   // FILE sim/forests.js : forests: where the woods are, the cover they give, and shellfire stripping them.
   /* ---------- forests ---------- */
@@ -455,150 +455,150 @@ const Sim = (() => {
   // The forest is a grid of squares, each with a thickness from 0 (open or shot to stumps) to 1.
   // f.d0 is how thick it grew, f.d how thick it is now; shellfire only ever takes thickness away.
   function makeForests(sim) {
-    const st = C.FOREST_ST, nx = Math.ceil(C.W / st), ny = Math.ceil(C.H / st);
-    const d = new Float32Array(nx * ny), blobs = [];
+    const cellSize = C.FOREST_ST, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
+    const thickness = new Float32Array(cols * rows), clumps = [];
     for (let i = 0; i < C.FORESTS; i++) {
       // A few overlapping round clumps make one ragged wood.
-      const cx = 380 + sim.rand() * 1100, cy = 160 + sim.rand() * (C.H - 320), n = 3 + Math.floor(sim.rand() * 4), size = 0.7 + sim.rand() * 0.7;
-      for (let k = 0; k < n; k++) {
-        const b = { x: cx + (sim.rand() - 0.5) * 380 * size, y: cy + (sim.rand() - 0.5) * 260 * size, r: (100 + sim.rand() * 80) * size };
-        blobs.push(b, { x: C.W - b.x, y: C.H - b.y, r: b.r });
+      const centerX = 380 + sim.rand() * 1100, centerY = 160 + sim.rand() * (C.H - 320), clumpCount = 3 + Math.floor(sim.rand() * 4), size = 0.7 + sim.rand() * 0.7;
+      for (let k = 0; k < clumpCount; k++) {
+        const clump = { x: centerX + (sim.rand() - 0.5) * 380 * size, y: centerY + (sim.rand() - 0.5) * 260 * size, r: (100 + sim.rand() * 80) * size };
+        clumps.push(clump, { x: C.W - clump.x, y: C.H - clump.y, r: clump.r });
       }
     }
-    const clear = (x, y) => {
-      for (const r of sim.roads) if (Math.abs(y - roadY(r, x)) < C.FOREST_CLEAR) return true;
+    const isCleared = (x, y) => {
+      for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
-      for (const t of sim.towns || []) if (dist(x, y, t.x, t.y) < C.FOREST_CLEAR + 130) return true;
-      for (const t of sim.depots || []) if (dist(x, y, t.x, t.y) < C.FOREST_CLEAR + 40) return true;
+      for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 130) return true;
+      for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 40) return true;
       return false;
     };
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const x = (i + 0.5) * st, y = (j + 0.5) * st;
-      let v = 0;
-      for (const b of blobs) { const q = dist(x, y, b.x, b.y) / b.r; if (q < 1.25) v = Math.max(v, 1.25 - q); }
-      if (v <= 0 || clear(x, y)) continue;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = (i + 0.5) * cellSize, y = (j + 0.5) * cellSize;
+      let value = 0;
+      for (const clump of clumps) { const ratio = dist(x, y, clump.x, clump.y) / clump.r; if (ratio < 1.25) value = Math.max(value, 1.25 - ratio); }
+      if (value <= 0 || isCleared(x, y)) continue;
       // Ragged edges: a little noise, then the thick of the wood.
-      v = clamp(v * 2.2 + (Math.sin(x * 0.031 + y * 0.017) * Math.sin(y * 0.027 - x * 0.011)) * 0.35 - 0.15, 0, 1);
-      if (v > 0.12) d[j * nx + i] = v;
+      value = clamp(value * 2.2 + (Math.sin(x * 0.031 + y * 0.017) * Math.sin(y * 0.027 - x * 0.011)) * 0.35 - 0.15, 0, 1);
+      if (value > 0.12) thickness[j * cols + i] = value;
     }
-    sim.forest = { st, nx, ny, d, d0: Float32Array.from(d), ver: 0 };
+    sim.forest = { st: cellSize, nx: cols, ny: rows, d: thickness, startDensity: Float32Array.from(thickness), ver: 0 };
   }
   // How thick the forest is at (x, y), 0 to 1.
   function forestAt(sim, x, y) {
-    const f = sim.forest; if (!f) return 0;
-    const i = Math.floor(x / f.st), j = Math.floor(y / f.st);
-    return i >= 0 && j >= 0 && i < f.nx && j < f.ny ? f.d[j * f.nx + i] : 0;
+    const forest = sim.forest; if (!forest) return 0;
+    const i = Math.floor(x / forest.st), j = Math.floor(y / forest.st);
+    return i >= 0 && j >= 0 && i < forest.nx && j < forest.ny ? forest.d[j * forest.nx + i] : 0;
   }
   // How deep in the woods an army stands: the average thickness along its line.
-  function armyWood(sim, a) {
-    if (!a.body.length || !sim.forest) return 0;
-    let v = 0; for (const p of a.body) v += forestAt(sim, p.x, p.y);
-    return v / a.body.length;
+  function armyWood(sim, army) {
+    if (!army.body.length || !sim.forest) return 0;
+    let total = 0; for (const point of army.body) total += forestAt(sim, point.x, point.y);
+    return total / army.body.length;
   }
   // Losses an army takes from rifle fire are multiplied by this: trees shelter it, much more when dug in.
-  function forestCover(sim, e) {
-    const w = e.wood || 0; if (!w) return 1;
-    if (e.mode === 'column') return 1 - C.FOREST_COLUMN * w;
-    return 1 - (e.entrenched ? C.FOREST_DUG : e.digging && !e.digAt ? C.FOREST_COVER + (C.FOREST_DUG - C.FOREST_COVER) * e.dig * 0.5 : C.FOREST_COVER) * w;
+  function forestCover(sim, army) {
+    const wood = army.wood || 0; if (!wood) return 1;
+    if (army.mode === 'column') return 1 - C.FOREST_COLUMN * wood;
+    return 1 - (army.entrenched ? C.FOREST_DUG : army.digging && !army.digAt ? C.FOREST_COVER + (C.FOREST_DUG - C.FOREST_COVER) * army.dig * 0.5 : C.FOREST_COVER) * wood;
   }
   // A shell burst splinters the trees round it.
-  function shellForest(sim, x, y, r) {
-    const f = sim.forest; if (!f) return;
-    const i0 = Math.max(0, Math.floor((x - r) / f.st)), i1 = Math.min(f.nx - 1, Math.floor((x + r) / f.st));
-    const j0 = Math.max(0, Math.floor((y - r) / f.st)), j1 = Math.min(f.ny - 1, Math.floor((y + r) / f.st));
+  function shellForest(sim, x, y, radius) {
+    const forest = sim.forest; if (!forest) return;
+    const i0 = Math.max(0, Math.floor((x - radius) / forest.st)), i1 = Math.min(forest.nx - 1, Math.floor((x + radius) / forest.st));
+    const j0 = Math.max(0, Math.floor((y - radius) / forest.st)), j1 = Math.min(forest.ny - 1, Math.floor((y + radius) / forest.st));
     let hit = false;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = j * f.nx + i; if (f.d[k] <= 0) continue;
-      const q = dist(x, y, (i + 0.5) * f.st, (j + 0.5) * f.st) / r; if (q >= 1) continue;
-      f.d[k] = Math.max(0, f.d[k] - C.FOREST_SHELL * (1 - 0.6 * q)); hit = true;
+      const cell = j * forest.nx + i; if (forest.d[cell] <= 0) continue;
+      const ratio = dist(x, y, (i + 0.5) * forest.st, (j + 0.5) * forest.st) / radius; if (ratio >= 1) continue;
+      forest.d[cell] = Math.max(0, forest.d[cell] - C.FOREST_SHELL * (1 - 0.6 * ratio)); hit = true;
     }
-    if (hit) f.ver++;
+    if (hit) forest.ver++;
   }
 
   // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood) and the quickest-route search.
   /* ---------- pace and routes ---------- */
 
-  const onRoad = (sim, x, y) => sim.roads.some(r => Math.abs(y - roadY(r, x)) < C.ROAD_WIDTH);
+  const onRoad = (sim, x, y) => sim.roads.some(road => Math.abs(y - roadY(road, x)) < C.ROAD_WIDTH);
   // How fast the ground lets an army move in direction (ux, uy): quick along a road (columns only),
   // slow up a slope, normal on the flat and downhill.
   function paceAt(sim, x, y, ux, uy, column) {
     if (column && onRoad(sim, x, y)) return C.ROAD_SPEED;
-    const tr = trackPace(sim, x, y);
+    const trackSpeed = trackPace(sim, x, y);
     const rise = (heightAt(sim, x + ux * 24, y + uy * 24) - heightAt(sim, x, y)) / 24;
-    return tr / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12));
+    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12));
   }
   // How much a dirt track worn in by convoys speeds things up here: 1 where there is none.
   function trackWear(sim, x, y) {
-    const t = sim.track; if (!t) return 0;
-    const i = Math.floor(x / t.st), j = Math.floor(y / t.st);
-    return i >= 0 && j >= 0 && i < t.nx && j < t.ny ? t.w[j * t.nx + i] : 0;
+    const track = sim.track; if (!track) return 0;
+    const i = Math.floor(x / track.st), j = Math.floor(y / track.st);
+    return i >= 0 && j >= 0 && i < track.nx && j < track.ny ? track.w[j * track.nx + i] : 0;
   }
-  const trackPace = (sim, x, y) => { const w = trackWear(sim, x, y); return w < C.TRACK_WEAR ? 1 : 1 + (C.TRACK_SPEED - 1) * Math.min(1, 0.5 + 0.5 * (w - C.TRACK_WEAR) / (C.TRACK_FULL - C.TRACK_WEAR)); };
+  const trackPace = (sim, x, y) => { const wear = trackWear(sim, x, y); return wear < C.TRACK_WEAR ? 1 : 1 + (C.TRACK_SPEED - 1) * Math.min(1, 0.5 + 0.5 * (wear - C.TRACK_WEAR) / (C.TRACK_FULL - C.TRACK_WEAR)); };
   // The map as squares, each with its height and whether a road runs through it.
   function buildNav(sim) {
-    const st = C.NAV, nx = Math.ceil(C.W / st), ny = Math.ceil(C.H / st);
-    const H = new Float32Array(nx * ny), road = new Float32Array(nx * ny).fill(-1);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) H[j * nx + i] = heightAt(sim, (i + 0.5) * st, (j + 0.5) * st);
-    for (const r of sim.roads) for (let i = 0; i < nx; i++) {
-      const y = roadY(r, (i + 0.5) * st), j = clamp(Math.floor(y / st), 0, ny - 1);
-      road[j * nx + i] = y;                                   // the exact height of the road in this square
+    const cellSize = C.NAV, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
+    const heights = new Float32Array(cols * rows), roadYs = new Float32Array(cols * rows).fill(-1);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) heights[j * cols + i] = heightAt(sim, (i + 0.5) * cellSize, (j + 0.5) * cellSize);
+    for (const roadLine of sim.roads) for (let i = 0; i < cols; i++) {
+      const y = roadY(roadLine, (i + 0.5) * cellSize), j = clamp(Math.floor(y / cellSize), 0, rows - 1);
+      roadYs[j * cols + i] = y;                                   // the exact height of the road in this square
     }
-    sim.nav = { st, nx, ny, H, road };
+    sim.nav = { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs };
   }
   // Quickest way from (x0, y0) to (x1, y1) over that grid, as a short list of points to march through.
   function route(sim, x0, y0, x1, y1) {
-    const { st, nx, ny, H, road } = sim.nav, n = nx * ny;
-    const cell = (x, y) => clamp(Math.floor(y / st), 0, ny - 1) * nx + clamp(Math.floor(x / st), 0, nx - 1);
-    const s = cell(x0, y0), g = cell(x1, y1);
-    if (s === g) return [{ x: x1, y: y1 }];
+    const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
+    const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
+    const start = cell(x0, y0), goal = cell(x1, y1);
+    if (start === goal) return [{ x: x1, y: y1 }];
     // Forest thickness of a route square: the mean of the forest squares inside it.
-    const f = sim.forest, woodCell = (i, j) => {
-      if (!f) return 0;
-      const k = st / f.st; let v = 0;
-      for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) { const fi = i * k + a, fj = j * k + b; if (fi < f.nx && fj < f.ny) v += f.d[fj * f.nx + fi]; }
-      return v / (k * k);
+    const forest = sim.forest, woodCell = (i, j) => {
+      if (!forest) return 0;
+      const perSide = cellSize / forest.st; let total = 0;
+      for (let row = 0; row < perSide; row++) for (let col = 0; col < perSide; col++) { const forestCol = i * perSide + col, forestRow = j * perSide + row; if (forestCol < forest.nx && forestRow < forest.ny) total += forest.d[forestRow * forest.nx + forestCol]; }
+      return total / (perSide * perSide);
     };
-    const cost = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), heap = [[0, s]];
-    cost[s] = 0;
-    const push = e => { let i = heap.length; heap.push(e); while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let m = i; const l = 2 * i + 1, r = l + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    const cost = new Float64Array(cellCount).fill(Infinity), prev = new Int32Array(cellCount).fill(-1), heap = [[0, start]];
+    cost[start] = 0;
+    const push = entry => { let i = heap.length; heap.push(entry); while (i > 0) { const parent = (i - 1) >> 1; if (heap[parent][0] <= heap[i][0]) break; [heap[parent], heap[i]] = [heap[i], heap[parent]]; i = parent; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let smallest = i; const left = 2 * i + 1, right = left + 1; if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left; if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right; if (smallest === i) break; [heap[smallest], heap[i]] = [heap[i], heap[smallest]]; i = smallest; } } return top; };
     while (heap.length) {
-      const [c, u] = pop();
-      if (u === g) break;
-      if (c > cost[u]) continue;
-      const ui = u % nx, uj = (u / nx) | 0;
+      const [soFar, square] = pop();
+      if (square === goal) break;
+      if (soFar > cost[square]) continue;
+      const squareCol = square % cols, squareRow = (square / cols) | 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         if (!di && !dj) continue;
-        const vi = ui + di, vj = uj + dj; if (vi < 0 || vj < 0 || vi >= nx || vj >= ny) continue;
-        const v = vj * nx + vi, len = st * (di && dj ? 1.414 : 1);
-        const pace = road[u] >= 0 && road[v] >= 0 ? C.ROAD_PLAN : trackPace(sim, (vi + 0.5) * st, (vj + 0.5) * st) / (1 + Math.max(0, (H[v] - H[u]) / len) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(vi, vj));
-        const nc = c + len / pace;
-        if (nc < cost[v]) { cost[v] = nc; prev[v] = u; push([nc, v]); }
+        const nextCol = squareCol + di, nextRow = squareRow + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
+        const neighbor = nextRow * cols + nextCol, stepLength = cellSize * (di && dj ? 1.414 : 1);
+        const pace = roadYs[square] >= 0 && roadYs[neighbor] >= 0 ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow));
+        const newCost = soFar + stepLength / pace;
+        if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
-    if (prev[g] < 0) return [{ x: x1, y: y1 }];
-    const cells = []; for (let u = g; u >= 0; u = prev[u]) cells.push(u); cells.reverse();
+    if (prev[goal] < 0) return [{ x: x1, y: y1 }];
+    const cells = []; for (let square = goal; square >= 0; square = prev[square]) cells.push(square); cells.reverse();
     // Squares on a road become points exactly on it, so the column really marches along the road.
-    const pts = cells.map(u => { const i = u % nx, j = (u / nx) | 0; return { x: (i + 0.5) * st, y: road[u] >= 0 ? road[u] : (j + 0.5) * st, c: cost[u], road: road[u] >= 0 }; });
-    pts[0] = { x: x0, y: y0, c: 0, road: false }; pts[pts.length - 1] = { x: x1, y: y1, c: cost[g], road: false };
+    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
+    points[0] = { x: x0, y: y0, c: 0, road: false }; points[points.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
     // Straighten: skip ahead to the furthest point that can be reached directly at no real loss of time.
     const paceGrid = (x, y, ux, uy) => {
-      const u = cell(x, y);
-      if (road[u] >= 0 && Math.abs(y - road[u]) < C.ROAD_WIDTH) return C.ROAD_PLAN;
-      return trackPace(sim, x, y) / (1 + Math.max(0, (H[cell(x + ux * st, y + uy * st)] - H[u]) / st) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y));
+      const square = cell(x, y);
+      if (roadYs[square] >= 0 && Math.abs(y - roadYs[square]) < C.ROAD_WIDTH) return C.ROAD_PLAN;
+      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y));
     };
-    const direct = (p, q) => {
-      const L = dist(p.x, p.y, q.x, q.y), ux = (q.x - p.x) / L, uy = (q.y - p.y) / L; let t = 0;
-      for (let d = 0; d < L; d += 30) t += Math.min(30, L - d) / paceGrid(p.x + ux * d, p.y + uy * d, ux, uy);
-      return t;
+    const direct = (from, to) => {
+      const span = dist(from.x, from.y, to.x, to.y), ux = (to.x - from.x) / span, uy = (to.y - from.y) / span; let time = 0;
+      for (let along = 0; along < span; along += 30) time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy);
+      return time;
     };
-    const out = []; let i = 0;
-    while (i < pts.length - 1) {
+    const path = []; let i = 0;
+    while (i < points.length - 1) {
       let j = i + 1;
-      for (const hop of [64, 32, 16, 8, 4, 2]) { const k = Math.min(pts.length - 1, i + hop); if (k > j && direct(pts[i], pts[k]) <= (pts[k].c - pts[i].c) * 1.03 + 2) { j = k; break; } }
-      out.push({ x: pts[j].x, y: pts[j].y }); i = j;
+      for (const hop of [64, 32, 16, 8, 4, 2]) { const ahead = Math.min(points.length - 1, i + hop); if (ahead > j && direct(points[i], points[ahead]) <= (points[ahead].c - points[i].c) * 1.03 + 2) { j = ahead; break; } }
+      path.push({ x: points[j].x, y: points[j].y }); i = j;
     }
-    return out;
+    return path;
   }
 
   // FILE sim/supply.js : supply roads, cutting them, reinforcement convoys and intercepting them.
@@ -606,97 +606,97 @@ const Sim = (() => {
 
   // A road runs straight from edge to edge and only bends to go round a hill. It is laid as a row of
   // points: each one that lands on a slope slides downhill, sideways, until the road is back on low ground.
-  function layRoad(sim, r) {
+  function layRoad(sim, road) {
     // Cheapest way across, column by column: climbing costs dearly, straying from the straight line a little.
-    const N = Math.round(C.W / 40) + 1, M = Math.round(C.H / 20) + 1, j0 = Math.round(r.y0 / 20), j1 = Math.round(r.y1 / 20);
-    let cost = new Array(M).fill(Infinity); cost[j0] = 0;
-    const from = [];
-    for (let i = 1; i < N; i++) {
-      const next = new Array(M).fill(Infinity), back = new Array(M).fill(-1);
-      for (let j = 3; j < M - 3; j++) {
-        const up = Math.max(0, heightAt(sim, i * 40, j * 20) - C.ROAD_HILL);
-        let here = 1 + up * 25 + Math.abs(j - (j0 + (j1 - j0) * i / (N - 1))) * 0.03;
+    const colCount = Math.round(C.W / 40) + 1, rowCount = Math.round(C.H / 20) + 1, startRow = Math.round(road.y0 / 20), endRow = Math.round(road.y1 / 20);
+    let cost = new Array(rowCount).fill(Infinity); cost[startRow] = 0;
+    const backLinks = [];
+    for (let i = 1; i < colCount; i++) {
+      const nextCost = new Array(rowCount).fill(Infinity), back = new Array(rowCount).fill(-1);
+      for (let j = 3; j < rowCount - 3; j++) {
+        const climb = Math.max(0, heightAt(sim, i * 40, j * 20) - C.ROAD_HILL);
+        let stepCost = 1 + climb * 25 + Math.abs(j - (startRow + (endRow - startRow) * i / (colCount - 1))) * 0.03;
         // Two roads may cross, but they do not run side by side as one track.
-        for (const o of sim.roads) if (o !== r && o.ys) { const d = Math.abs(j * 20 - o.ys[i]); if (d < C.ROAD_APART) here += 4 * (1 - d / C.ROAD_APART); }
-        for (let d = -3; d <= 3; d++) {
-          const k = j + d; if (k < 0 || k >= M || cost[k] === Infinity) continue;
-          const c = cost[k] + Math.hypot(40, d * 20) / 40 * here;
-          if (c < next[j]) { next[j] = c; back[j] = k; }
+        for (const other of sim.roads) if (other !== road && other.pointYs) { const offset = Math.abs(j * 20 - other.pointYs[i]); if (offset < C.ROAD_APART) stepCost += 4 * (1 - offset / C.ROAD_APART); }
+        for (let offset = -3; offset <= 3; offset++) {
+          const fromRow = j + offset; if (fromRow < 0 || fromRow >= rowCount || cost[fromRow] === Infinity) continue;
+          const viaCost = cost[fromRow] + Math.hypot(40, offset * 20) / 40 * stepCost;
+          if (viaCost < nextCost[j]) { nextCost[j] = viaCost; back[j] = fromRow; }
         }
       }
-      from.push(back); cost = next;
+      backLinks.push(back); cost = nextCost;
     }
-    const ys = new Array(N); let j = j1;
-    for (let i = N - 1; i >= 0; i--) { ys[i] = j * 20; if (i > 0) j = from[i - 1][j]; }
-    for (let pass = 0; pass < 6; pass++) for (let i = 1; i < N - 1; i++) ys[i] = ys[i] * 0.5 + (ys[i - 1] + ys[i + 1]) * 0.25;
-    r.ys = ys;
+    const ys = new Array(colCount); let j = endRow;
+    for (let i = colCount - 1; i >= 0; i--) { ys[i] = j * 20; if (i > 0) j = backLinks[i - 1][j]; }
+    for (let pass = 0; pass < 6; pass++) for (let i = 1; i < colCount - 1; i++) ys[i] = ys[i] * 0.5 + (ys[i - 1] + ys[i + 1]) * 0.25;
+    road.pointYs = ys;
   }
-  function roadY(r, x) {
-    if (!r.ys) return r.y0;
-    const t = clamp(x / 40, 0, r.ys.length - 1), i = Math.min(r.ys.length - 2, Math.floor(t));
-    return r.ys[i] + (r.ys[i + 1] - r.ys[i]) * (t - i);
+  function roadY(road, x) {
+    if (!road.pointYs) return road.y0;
+    const along = clamp(x / 40, 0, road.pointYs.length - 1), i = Math.min(road.pointYs.length - 2, Math.floor(along));
+    return road.pointYs[i] + (road.pointYs[i + 1] - road.pointYs[i]) * (along - i);
   }
 
   // Is this road blocked for this army? Yes when an enemy formation sits on the road
   // between the army and its side's map edge, where the off-map supply base is.
-  function roadBlocked(sim, r, a) {
-    for (const e of sim.armies) if (e.alive && e.side !== a.side && !e.charge) for (const p of e.body) {
-      if (Math.abs(p.y - roadY(r, p.x)) < C.ROAD_BLOCK && (a.side === 0 ? p.x < a.x : p.x > a.x)) return true;
+  function roadBlocked(sim, road, army) {
+    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== army.side && !enemy.charge) for (const point of enemy.body) {
+      if (Math.abs(point.y - roadY(road, point.x)) < C.ROAD_BLOCK && (army.side === 0 ? point.x < army.x : point.x > army.x)) return true;
     }
     return false;
   }
   // Each army keeps its own list of open roads. A road shows as cut for the side when any army has lost it.
   function updateRoads(sim) {
-    for (const r of sim.roads) { r.cut[0] = false; r.cut[1] = false; }
-    for (const a of sim.armies) if (a.alive) {
-      a.roads = sim.roads.filter(r => { const b = roadBlocked(sim, r, a); if (b) r.cut[a.side] = true; return !b; });
+    for (const road of sim.roads) { road.cut[0] = false; road.cut[1] = false; }
+    for (const army of sim.armies) if (army.alive) {
+      army.roads = sim.roads.filter(road => { const blocked = roadBlocked(sim, road, army); if (blocked) road.cut[army.side] = true; return !blocked; });
     }
-    for (const side of [0, 1]) sim.roadsOpen[side] = sim.roads.filter(r => !r.cut[side]).length;
+    for (const side of [0, 1]) sim.roadsOpen[side] = sim.roads.filter(road => !road.cut[side]).length;
   }
 
   // Each convoy brings every army up to REINF_DOTS, scaled down by the share of its roads that are cut.
   function reinforce(sim, side) {
-    let total = 0, short = 0;
-    for (const a of sim.armies) if (a.alive && a.side === side && !a.parent) {
-      const open = a.roads || sim.roads;
-      if (open.length < sim.roads.length) short++;
-      const per = Math.round(C.REINF_DOTS * railBonus(sim, side) * open.length / sim.roads.length);
-      const out = detOf(sim, a);
-      const add = Math.min(per, C.MAX_ARMY - a.dots.length - (out ? out.dots.length : 0));
-      if (add <= 0) continue;
-      let road = open[0];
-      for (const r of open) if (Math.abs(roadY(r, a.x) - a.y) < Math.abs(roadY(road, a.x) - a.y)) road = r;
-      for (let k = 0; k < add; k++) {
+    let total = 0, cutArmies = 0;
+    for (const army of sim.armies) if (army.alive && army.side === side && !army.parent) {
+      const openRoads = army.roads || sim.roads;
+      if (openRoads.length < sim.roads.length) cutArmies++;
+      const quota = Math.round(C.REINF_DOTS * railBonus(sim, side) * openRoads.length / sim.roads.length);
+      const detached = detOf(sim, army);
+      const arriving = Math.min(quota, C.MAX_ARMY - army.dots.length - (detached ? detached.dots.length : 0));
+      if (arriving <= 0) continue;
+      let road = openRoads[0];
+      for (const option of openRoads) if (Math.abs(roadY(option, army.x) - army.y) < Math.abs(roadY(road, army.x) - army.y)) road = option;
+      for (let k = 0; k < arriving; k++) {
         const x = side === 0 ? 4 - k * 5 : C.W - 4 + k * 5;   // they come up the road in a file
-        a.dots.push({ x, y: roadY(road, x), jx: sim.rand() - 0.5, jy: sim.rand() - 0.5, via: road, reinf: true });
+        army.dots.push({ x, y: roadY(road, x), jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, via: road, reinf: true });
       }
-      total += add;
+      total += arriving;
     }
     // Towns pay their holder with every convoy.
-    const towns = sim.towns.filter(t => t.owner === side).length;
-    sim.points[side] += towns * C.TOWN_POINTS;
-    if (total || short) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (railBonus(sim, side) > 1 ? ' (doubled by the railway)' : '') + (short ? ' (' + short + (short === 1 ? ' army has' : ' armies have') + ' roads cut)' : '') });
+    const townsHeld = sim.towns.filter(t => t.owner === side).length;
+    sim.points[side] += townsHeld * C.TOWN_POINTS;
+    if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (railBonus(sim, side) > 1 ? ' (doubled by the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army has' : ' armies have') + ' roads cut)' : '') });
   }
 
-  function nearOwnLine(a, x, y) {
-    const b = a.body;
-    for (let i = 0; i < b.length; i++) if (pointSeg(x, y, b[i], b[Math.min(i + 1, b.length - 1)]) < C.OWN_LINE) return true;
+  function nearOwnLine(army, x, y) {
+    const body = army.body;
+    for (let i = 0; i < body.length; i++) if (distToSegment(x, y, body[i], body[Math.min(i + 1, body.length - 1)]) < C.OWN_LINE) return true;
     return false;
   }
   // Reinforcements still on their way are helpless: any that run into an enemy formation are destroyed.
   function interceptReinforcements(sim) {
-    for (const a of sim.armies) if (a.alive) {
+    for (const army of sim.armies) if (army.alive) {
       let lost = 0;
-      for (let i = a.dots.length - 1; i >= 0; i--) {
-        const d = a.dots[i];
-        if (d.reinf && enemyClear(sim, a.side, d.x, d.y, true) < C.INTERCEPT && !nearOwnLine(a, d.x, d.y)) {
-          a.dots.splice(i, 1); lost++;
-          sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+      for (let i = army.dots.length - 1; i >= 0; i--) {
+        const dot = army.dots[i];
+        if (dot.reinf && enemyClear(sim, army.side, dot.x, dot.y, true) < C.INTERCEPT && !nearOwnLine(army, dot.x, dot.y)) {
+          army.dots.splice(i, 1); lost++;
+          sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
         }
       }
       if (lost) {
-        a.cutOff = (a.cutOff || 0) + lost;
-        if (!a.cutOffAt || sim.time - a.cutOffAt > 8) { a.cutOffAt = sim.time; sim.events.push({ t: sim.time, side: a.side, text: 'reinforcements for ' + a.name + ' ran into the enemy and were destroyed' }); }
+        army.cutOff = (army.cutOff || 0) + lost;
+        if (!army.cutOffAt || sim.time - army.cutOffAt > 8) { army.cutOffAt = sim.time; sim.events.push({ t: sim.time, side: army.side, text: 'reinforcements for ' + army.name + ' ran into the enemy and were destroyed' }); }
       }
     }
   }
@@ -705,1258 +705,1258 @@ const Sim = (() => {
   /* ---------- formations ---------- */
 
   // Position of every rank of a column, walking back along the trail the head has travelled.
-  function computeRanks(a) {
-    const nRanks = Math.ceil(a.dots.length / C.COL_ABREAST);
-    const ranks = a.ranks; ranks.length = 0;
-    let px = a.x, py = a.y, acc = 0, next = 0;
-    let dx = Math.cos(a.heading), dy = Math.sin(a.heading);
+  function computeRanks(army) {
+    const nRanks = Math.ceil(army.dots.length / C.COL_ABREAST);
+    const ranks = army.ranks; ranks.length = 0;
+    let px = army.x, py = army.y, walked = 0, nextAt = 0;
+    let dx = Math.cos(army.heading), dy = Math.sin(army.heading);
     ranks.push({ x: px, y: py, dx, dy });
-    next = C.COL_RANK;
-    for (let i = a.trail.length - 1; i >= 0 && ranks.length < nRanks; i--) {
-      const q = a.trail[i];
-      const seg = Math.hypot(px - q.x, py - q.y);
-      if (seg < 1e-6) continue;
-      const ux = (px - q.x) / seg, uy = (py - q.y) / seg;
-      while (acc + seg >= next && ranks.length < nRanks) {
-        const t = next - acc;
-        ranks.push({ x: px - ux * t, y: py - uy * t, dx: ux, dy: uy });
-        next += C.COL_RANK;
+    nextAt = C.COL_RANK;
+    for (let i = army.trail.length - 1; i >= 0 && ranks.length < nRanks; i--) {
+      const trailPoint = army.trail[i];
+      const segLength = Math.hypot(px - trailPoint.x, py - trailPoint.y);
+      if (segLength < 1e-6) continue;
+      const ux = (px - trailPoint.x) / segLength, uy = (py - trailPoint.y) / segLength;
+      while (walked + segLength >= nextAt && ranks.length < nRanks) {
+        const back = nextAt - walked;
+        ranks.push({ x: px - ux * back, y: py - uy * back, dx: ux, dy: uy });
+        nextAt += C.COL_RANK;
       }
-      acc += seg; px = q.x; py = q.y;
+      walked += segLength; px = trailPoint.x; py = trailPoint.y;
     }
   }
 
-  function columnSlot(a, i) {
-    const r = a.ranks[Math.floor(i / C.COL_ABREAST)];
-    if (!r) return null;                       // column has not marched far enough yet: wait
-    const d = a.dots[i];
-    const lat = ((i % C.COL_ABREAST) - (C.COL_ABREAST - 1) / 2) * C.COL_LAT + d.jx * 2;
-    return { x: r.x - r.dy * lat + r.dx * d.jy * 2, y: r.y + r.dx * lat + r.dy * d.jy * 2 };
+  function columnSlot(army, i) {
+    const rank = army.ranks[Math.floor(i / C.COL_ABREAST)];
+    if (!rank) return null;                       // column has not marched far enough yet: wait
+    const dot = army.dots[i];
+    const lateral = ((i % C.COL_ABREAST) - (C.COL_ABREAST - 1) / 2) * C.COL_LAT + dot.jitterX * 2;
+    return { x: rank.x - rank.dy * lateral + rank.dx * dot.jitterY * 2, y: rank.y + rank.dx * lateral + rank.dy * dot.jitterY * 2 };
   }
 
   // A battle line is a box `width` wide and LINE_DEPTH deep. The same box with fewer
   // dots gives wider gaps, so a stretched army looks visibly thinner.
-  function lineGeom(a) {
-    const n = Math.max(1, a.dots.length);
-    const s = Math.sqrt(a.width * a.depth / n);
-    const R = Math.max(1, Math.round(a.depth / s));
-    const F = Math.ceil(n / R);
-    return { R, F, lat: a.width / F, dep: a.depth / R, fx: Math.cos(a.facing), fy: Math.sin(a.facing) };
+  function lineGeometry(army) {
+    const count = Math.max(1, army.dots.length);
+    const spacing = Math.sqrt(army.width * army.depth / count);
+    const ranks = Math.max(1, Math.round(army.depth / spacing));
+    const files = Math.ceil(count / ranks);
+    return { R: ranks, F: files, lat: army.width / files, dep: army.depth / ranks, fx: Math.cos(army.facing), fy: Math.sin(army.facing) };
   }
-  function lineSlot(a, i, g) {
-    const d = a.dots[i];
-    const file = Math.floor(i / g.R), rank = i % g.R;
-    const lat = (file + 0.5) * g.lat - a.width / 2 + d.jx * g.lat * 0.5;
-    const dep = (rank + 0.5) * g.dep - a.depth / 2 + d.jy * g.dep * 0.5;
-    const fwd = bendAt(a, lat) - dep;
-    return { x: a.x - g.fy * lat + g.fx * fwd, y: a.y + g.fx * lat + g.fy * fwd };
+  function lineSlot(army, i, geom) {
+    const dot = army.dots[i];
+    const file = Math.floor(i / geom.R), rank = i % geom.R;
+    const lateral = (file + 0.5) * geom.lat - army.width / 2 + dot.jitterX * geom.lat * 0.5;
+    const depthOffset = (rank + 0.5) * geom.dep - army.depth / 2 + dot.jitterY * geom.dep * 0.5;
+    const forward = bendAt(army, lateral) - depthOffset;
+    return { x: army.x - geom.fy * lateral + geom.fx * forward, y: army.y + geom.fx * lateral + geom.fy * forward };
   }
 
-  function unTrench(a) { a.depth = C.LINE_DEPTH; a.bend = null; a.pin = null; a.digAt = null; a.redug = false; a.trench = 1; a.clear = null; }
+  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; }
 
   // Earthworks outlast the men: a trench an army leaves stays on the map, with its wear, wire and bunkers,
   // and either side can move into it later.
-  function leaveTrench(sim, a) {
-    if (!(a.width > 20)) return;
-    sim.works.push({ id: sim.nextWork++, x: a.x, y: a.y, facing: a.facing, width: a.width, bend: a.bend ? a.bend.slice() : null,
-      depth: C.TRENCH_DEPTH, trench: a.trench, wire: a.wire || 0, bunker: !!a.bunker, side: a.side, t: sim.time, from: a.id });
+  function leaveTrench(sim, army) {
+    if (!(army.width > 20)) return;
+    sim.works.push({ id: sim.nextWork++, x: army.x, y: army.y, facing: army.facing, width: army.width, bend: army.bend ? army.bend.slice() : null,
+      depth: C.TRENCH_DEPTH, trench: army.trench, wire: army.wire || 0, bunker: !!army.bunker, side: army.side, t: sim.time, from: army.id });
     if (sim.works.length > C.WORKS_MAX) sim.works.shift();
-    a.wire = 0; a.bunker = false;
+    army.wire = 0; army.bunker = false;
   }
   // The old trench nearest a point, if one is close enough to move into.
   function workAt(sim, x, y, reach) {
-    let best = null, bd = reach === undefined ? C.REOCCUPY : reach;
-    for (const w of sim.works) { const c = segClosest(w, x, y), d = dist(c.x, c.y, x, y); if (d < bd) { bd = d; best = w; } }
+    let best = null, bestDist = reach === undefined ? C.REOCCUPY : reach;
+    for (const work of sim.works) { const closest = closestOnLine(work, x, y), distance = dist(closest.x, closest.y, x, y); if (distance < bestDist) { bestDist = distance; best = work; } }
     return best;
   }
   // Move into an old trench: its line, shape and works become the army's. If it is too long the army
   // takes the stretch nearest it and the rest stays empty. Wire only guards the side it was strung on.
-  function takeWork(sim, a, rec, w, want) {
-    const rx = -Math.sin(rec.facing), ry = Math.cos(rec.facing), lat = (a.x - rec.x) * rx + (a.y - rec.y) * ry;
-    sim.works.splice(sim.works.indexOf(rec), 1);
-    const piece = (from, to) => { const o = { x: rec.x, y: rec.y, facing: rec.facing, width: rec.width, bend: rec.bend ? rec.bend.slice() : null }; cutTrench(o, from, to); return o; };
-    let me = rec; const maxW = w * 1.5, W2 = rec.width / 2;
-    if (rec.width > maxW) {
-      const from = clamp(lat - maxW / 2, -W2, W2 - maxW), to = from + maxW;
-      me = piece(from, to);
-      if (from + W2 > 80) sim.works.push(Object.assign({}, rec, piece(-W2, from), { id: sim.nextWork++ }));
-      if (W2 - to > 80) sim.works.push(Object.assign({}, rec, piece(to, W2), { id: sim.nextWork++ }));
+  function takeWork(sim, army, work, width, wantFacing) {
+    const sideX = -Math.sin(work.facing), sideY = Math.cos(work.facing), lateral = (army.x - work.x) * sideX + (army.y - work.y) * sideY;
+    sim.works.splice(sim.works.indexOf(work), 1);
+    const piece = (from, to) => { const part = { x: work.x, y: work.y, facing: work.facing, width: work.width, bend: work.bend ? work.bend.slice() : null }; cutTrench(part, from, to); return part; };
+    let taken = work; const maxWidth = width * 1.5, halfWidth = work.width / 2;
+    if (work.width > maxWidth) {
+      const from = clamp(lateral - maxWidth / 2, -halfWidth, halfWidth - maxWidth), to = from + maxWidth;
+      taken = piece(from, to);
+      if (from + halfWidth > 80) sim.works.push(Object.assign({}, work, piece(-halfWidth, from), { id: sim.nextWork++ }));
+      if (halfWidth - to > 80) sim.works.push(Object.assign({}, work, piece(to, halfWidth), { id: sim.nextWork++ }));
     }
-    a.x = me.x; a.y = me.y; a.facing = me.facing; a.width = me.width; a.bend = me.bend ? me.bend.slice() : null; a.pin = null;
-    a.trench = rec.trench; a.wire = rec.wire; a.bunker = rec.bunker;
-    if (Math.cos(want - a.facing) < 0) { a.facing += Math.PI; if (a.bend) a.bend = a.bend.map(v => -v).reverse(); a.wire = 0; }
+    army.x = taken.x; army.y = taken.y; army.facing = taken.facing; army.width = taken.width; army.bend = taken.bend ? taken.bend.slice() : null; army.pin = null;
+    army.trench = work.trench; army.wire = work.wire; army.bunker = work.bunker;
+    if (Math.cos(wantFacing - army.facing) < 0) { army.facing += Math.PI; if (army.bend) army.bend = army.bend.map(offset => -offset).reverse(); army.wire = 0; }
   }
 
   // How long a trench really is, following its bends.
-  function trenchLen(g) {
-    let L = 0, px = 0, py = 0;
-    for (let k = 0; k <= 14; k++) { const s = (k / 14 - 0.5) * g.width, o = bendAt(g, s); if (k) L += Math.hypot(s - px, o - py); px = s; py = o; }
-    return L;
+  function trenchLength(trench) {
+    let length = 0, px = 0, py = 0;
+    for (let k = 0; k <= 14; k++) { const lateral = (k / 14 - 0.5) * trench.width, forward = bendAt(trench, lateral); if (k) length += Math.hypot(lateral - px, forward - py); px = lateral; py = forward; }
+    return length;
   }
   // How well a trench is manned: 1 at its proper length for the men in it (with a little slack), falling
   // as it is stretched. Twice the length, about half the strength. `n` = men, for a trench not yet occupied.
-  function trenchHold(g, n) {
-    if (n === undefined) { if (!(g.entrenched || g.digging) || !g.dots) return 1; n = g.dots.length; }
-    const proper = n * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH, L = trenchLen(g);
-    return L > 1 ? clamp(C.THIN_SLACK * proper / L, C.THIN_FLOOR, 1) : 1;
+  function trenchHold(trench, men) {
+    if (men === undefined) { if (!(trench.entrenched || trench.digging) || !trench.dots) return 1; men = trench.dots.length; }
+    const properLength = men * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH, length = trenchLength(trench);
+    return length > 1 ? clamp(C.THIN_SLACK * properLength / length, C.THIN_FLOOR, 1) : 1;
   }
 
   // A trench is not straight: `bend` holds how far forward each control point along the
   // line sits, and the line curves smoothly through them.
-  function bendAt(a, lat) {
-    const b = a.bend; if (!b) return 0;
-    const t = clamp(lat / a.width + 0.5, 0, 1) * (b.length - 1);
-    const i = Math.min(b.length - 2, Math.floor(t)), u = t - i;
-    const p0 = b[Math.max(0, i - 1)], p1 = b[i], p2 = b[i + 1], p3 = b[Math.min(b.length - 1, i + 2)];
-    return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+  function bendAt(line, lat) {
+    const bend = line.bend; if (!bend) return 0;
+    const along = clamp(lat / line.width + 0.5, 0, 1) * (bend.length - 1);
+    const i = Math.min(bend.length - 2, Math.floor(along)), frac = along - i;
+    const p0 = bend[Math.max(0, i - 1)], p1 = bend[i], p2 = bend[i + 1], p3 = bend[Math.min(bend.length - 1, i + 2)];
+    return 0.5 * (2 * p1 + (p2 - p0) * frac + (2 * p0 - 5 * p1 + 4 * p2 - p3) * frac * frac + (3 * p1 - p0 - 3 * p2 + p3) * frac * frac * frac);
   }
 
-  function computeBody(a) {
-    const b = a.body; b.length = 0;
-    if (a.mode === 'line') {
-      const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
-      const N = a.bend ? Math.max(7, a.bend.length) : 7, fx = Math.cos(a.facing), fy = Math.sin(a.facing);
-      for (let k = 0; k < N; k++) {
-        const lat = (k / (N - 1) - 0.5) * a.width, o = bendAt(a, lat);
-        b.push({ x: a.x + rx * lat + fx * o, y: a.y + ry * lat + fy * o });
+  function computeBody(army) {
+    const body = army.body; body.length = 0;
+    if (army.mode === 'line') {
+      const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing);
+      const pointCount = army.bend ? Math.max(7, army.bend.length) : 7, fx = Math.cos(army.facing), fy = Math.sin(army.facing);
+      for (let k = 0; k < pointCount; k++) {
+        const lateral = (k / (pointCount - 1) - 0.5) * army.width, forward = bendAt(army, lateral);
+        body.push({ x: army.x + sideX * lateral + fx * forward, y: army.y + sideY * lateral + fy * forward });
       }
     } else {
-      computeRanks(a);
-      for (let k = 0; k < a.ranks.length; k += 6) b.push(a.ranks[k]);
-      if (a.ranks.length) b.push(a.ranks[a.ranks.length - 1]);
+      computeRanks(army);
+      for (let k = 0; k < army.ranks.length; k += 6) body.push(army.ranks[k]);
+      if (army.ranks.length) body.push(army.ranks[army.ranks.length - 1]);
     }
   }
 
-  function bodyDist(a, b) {
-    let best = Infinity, pt = null;
-    for (const p of a.body) for (const q of b.body) {
-      const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
-      if (d < best) { best = d; pt = q; }
+  function bodyDist(army, other) {
+    let bestSq = Infinity, closest = null;
+    for (const ownPoint of army.body) for (const otherPoint of other.body) {
+      const distSq = (ownPoint.x - otherPoint.x) * (ownPoint.x - otherPoint.x) + (ownPoint.y - otherPoint.y) * (ownPoint.y - otherPoint.y);
+      if (distSq < bestSq) { bestSq = distSq; closest = otherPoint; }
     }
-    return { d: Math.sqrt(best), pt };
+    return { d: Math.sqrt(bestSq), pt: closest };
   }
 
-  const aimPoint = (a, e) => e.mode === 'line' ? e : (a.nearPt || e);
+  const aimPoint = (army, enemy) => enemy.mode === 'line' ? enemy : (army.nearPt || enemy);
 
-  function desiredWidth(a, e) {
-    const nat = naturalWidth(a.dots.length);
-    return clamp(Math.max(nat, e && e.dots ? naturalWidth(e.dots.length) : 0), nat, nat * C.MAX_STRETCH);
+  function desiredWidth(army, enemy) {
+    const natural = naturalWidth(army.dots.length);
+    return clamp(Math.max(natural, enemy && enemy.dots ? naturalWidth(enemy.dots.length) : 0), natural, natural * C.MAX_STRETCH);
   }
 
   /* ---------- changing formation ---------- */
 
-  function deploy(sim, a, e) {
+  function deploy(sim, army, enemy) {
     // Head of the column becomes the centre of the line; the tail fans out to both flanks.
     const left = [], right = [];
-    const nR = Math.ceil(a.dots.length / C.COL_ABREAST);
-    for (let r = 0; r < nR; r++) {
-      const chunk = a.dots.slice(r * C.COL_ABREAST, (r + 1) * C.COL_ABREAST);
-      (r % 2 ? right : left).push(chunk);
+    const rankCount = Math.ceil(army.dots.length / C.COL_ABREAST);
+    for (let rank = 0; rank < rankCount; rank++) {
+      const chunk = army.dots.slice(rank * C.COL_ABREAST, (rank + 1) * C.COL_ABREAST);
+      (rank % 2 ? right : left).push(chunk);
     }
-    a.dots = [].concat(...left.reverse(), ...right);
-    if (a.order && a.order.entrench) sim.events.push({ t: sim.time, side: a.side, text: a.name + ' met the enemy and dropped its order to entrench' });
-    a.mode = 'line';
-    if (e) { const p = aimPoint(a, e); a.facing = Math.atan2(p.y - a.y, p.x - a.x); }
-    else a.facing = a.heading;
-    a.width = desiredWidth(a, e && a.nearDist < C.RELEASE ? e : null);
-    const rally = a.routed != null && sim.time - a.routed < 90 && a.order && a.order.entrench;
-    a.order = null; a.withdraw = false; a.trail.length = 0; a.entering = false;
-    if (rally) entrench(sim, a);               // a beaten army caught on its way back digs in where it stands
+    army.dots = [].concat(...left.reverse(), ...right);
+    if (army.order && army.order.entrench) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' met the enemy and dropped its order to entrench' });
+    army.mode = 'line';
+    if (enemy) { const point = aimPoint(army, enemy); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
+    else army.facing = army.heading;
+    army.width = desiredWidth(army, enemy && army.nearDist < C.RELEASE ? enemy : null);
+    const rally = army.routed != null && sim.time - army.routed < 90 && army.order && army.order.entrench;
+    army.order = null; army.withdraw = false; army.trail.length = 0; army.entering = false;
+    if (rally) entrench(sim, army);               // a beaten army caught on its way back digs in where it stands
   }
 
-  function toColumn(a) {
-    const cx = a.x, cy = a.y;
-    a.dots.sort((p, q) => ((p.x - cx) ** 2 + (p.y - cy) ** 2) - ((q.x - cx) ** 2 + (q.y - cy) ** 2));
-    a.mode = 'column'; a.trail.length = 0;
-    a.digging = false; a.dig = 0; unTrench(a);
-    if (a.order) { const w = a.order.path && a.order.path[0] || a.order; a.heading = Math.atan2(w.y - a.y, w.x - a.x); }
+  function toColumn(army) {
+    const centerX = army.x, centerY = army.y;
+    army.dots.sort((first, second) => ((first.x - centerX) ** 2 + (first.y - centerY) ** 2) - ((second.x - centerX) ** 2 + (second.y - centerY) ** 2));
+    army.mode = 'column'; army.trail.length = 0;
+    army.digging = false; army.dig = 0; unTrench(army);
+    if (army.order) { const waypoint = army.order.path && army.order.path[0] || army.order; army.heading = Math.atan2(waypoint.y - army.y, waypoint.x - army.x); }
   }
 
   // FILE sim/commands.js : orders shared by the player and the computer: move, halt, entrench.
   /* ---------- commands (used by both the player and the computer) ---------- */
 
   // digIn: entrench on arrival. Meeting the enemy on the way cancels it.
-  function orderMove(sim, a, x, y, digIn) {
-    if (a.rout) return false;                                     // running: it takes no orders
-    if (a.alive && a.charge) { fallBack(sim, a); return true; }   // any move order calls the charge off
-    if (!a.alive || a.entrenched || a.leaving > 0) return false;
+  function orderMove(sim, army, x, y, digIn) {
+    if (army.rout) return false;                                     // running: it takes no orders
+    if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
+    if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    a.order = { x, y, entrench: !!digIn, path: route(sim, a.x, a.y, x, y) }; a.noAutoDig = false; a.chase = null;
-    if (a.digging) { a.digging = false; a.dig = 0; unTrench(a); }
-    const e = a.near;
-    if (e && a.nearDist < C.RELEASE) {
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null;
+    if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
+    const enemy = army.near;
+    if (enemy && army.nearDist < C.RELEASE) {
       // Marching away from an enemy in contact = withdrawing in column. Towards = advancing.
-      const p = aimPoint(a, e);
-      a.withdraw = dist(x, y, p.x, p.y) > dist(a.x, a.y, p.x, p.y);
-    } else a.withdraw = false;
+      const point = aimPoint(army, enemy);
+      army.withdraw = dist(x, y, point.x, point.y) > dist(army.x, army.y, point.x, point.y);
+    } else army.withdraw = false;
     return true;
   }
 
-  function halt(sim, a) { if (a.rout) return; a.order = null; a.withdraw = false; }
+  function halt(sim, army) { if (army.rout) return; army.order = null; army.withdraw = false; }
 
   // Toggles: dig in, or climb out of the trenches.
-  function entrench(sim, a, exact) {
-    if (!a.alive || a.leaving > 0 || a.charge || a.rout) return false;
-    if (a.entrenched) { a.leaving = C.UNDIG_TIME; a.noAutoDig = true; return true; }
-    if (a.digging) { a.digging = false; a.dig = 0; unTrench(a); a.noAutoDig = true; return true; }
-    a.order = null;
-    let e = a.near;
-    if (!e) e = nearestEnemyAnywhere(sim, a);
-    if (a.mode === 'column') deploy(sim, a, e);
+  function entrench(sim, army, exact) {
+    if (!army.alive || army.leaving > 0 || army.charge || army.rout) return false;
+    if (army.entrenched) { army.leaving = C.UNDIG_TIME; army.noAutoDig = true; return true; }
+    if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); army.noAutoDig = true; return true; }
+    army.order = null;
+    let enemy = army.near;
+    if (!enemy) enemy = nearestEnemyAnywhere(sim, army);
+    if (army.mode === 'column') deploy(sim, army, enemy);
     // A trench fronts the enemy the army is in touch with, taken from the nearest point of the enemy's
     // formation. With no enemy near it fronts the enemy's side of the map.
-    const facesEnemy = !!(a.near && a.nearDist < 700);
-    if (facesEnemy) { const p = a.near.mode === 'line' ? segClosest(a.near, a.x, a.y) : (a.nearPt || a.near); a.facing = Math.atan2(p.y - a.y, p.x - a.x); }
-    else a.facing = a.side === 0 ? 0 : Math.PI;
-    a.order = null; a.withdraw = false; a.digging = true; a.dig = 0; a.trench = 1;
-    a.depth = C.TRENCH_DEPTH; a.bend = null; a.pin = null;
-    const w = a.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
-    const ox = a.x, oy = a.y;
+    const facesEnemy = !!(army.near && army.nearDist < 700);
+    if (facesEnemy) { const point = army.near.mode === 'line' ? closestOnLine(army.near, army.x, army.y) : (army.nearPt || army.near); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
+    else army.facing = army.side === 0 ? 0 : Math.PI;
+    army.order = null; army.withdraw = false; army.digging = true; army.dig = 0; army.trench = 1;
+    army.depth = C.TRENCH_DEPTH; army.bend = null; army.pin = null;
+    const width = army.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
+    const startX = army.x, startY = army.y;
     // In contact the army digs where it stands. Out of contact it extends a friendly trench whose open
     // end is close (very close for a march-and-dig order, so it digs where the player clicked).
     // Either way it never digs on top of a friendly trench: then it takes the nearest free end.
-    const inTouch = a.near && a.nearDist < 450;
-    let onTop = friendTrenchDist(sim, a, a.x, a.y) < C.TRENCH_GAP;
+    const inTouch = army.near && army.nearDist < 450;
+    let onTop = friendTrenchDist(sim, army, army.x, army.y) < C.TRENCH_GAP;
     // An old trench close by: move into it. Most of the digging is done already.
-    const old = onTop ? null : workAt(sim, a.x, a.y);
-    if (old) {
-      takeWork(sim, a, old, w, a.facing);
-      a.dig = C.REOCCUPY_DIG; a.how = 'old@' + (sim.time | 0); a.reoccupied = sim.time;
-      trimFriendly(sim, a); trimEnemy(sim, a); computeBody(a);
-      if (dist(ox, oy, a.x, a.y) > 30) { a.laidBody = a.body.slice(); a.body = []; a.digAt = { x: a.x, y: a.y }; a.x = ox; a.y = oy; computeBody(a); }
-      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is moving into an old trench' });
+    const oldWork = onTop ? null : workAt(sim, army.x, army.y);
+    if (oldWork) {
+      takeWork(sim, army, oldWork, width, army.facing);
+      army.dig = C.REOCCUPY_DIG; army.how = 'old@' + (sim.time | 0); army.reoccupied = sim.time;
+      trimFriendly(sim, army); trimEnemy(sim, army); computeBody(army);
+      if (dist(startX, startY, army.x, army.y) > 30) { army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is moving into an old trench' });
       return true;
     }
     // A march-and-dig order digs where the player clicked. If a friendly trench already holds that
     // stretch, the new one goes in as a second line just behind it, not somewhere far along the front.
     const stepBehind = () => {
       for (let k = 0; k < 4; k++) {
-        let t = null, bd = C.TRENCH_GAP + 10, q = null;
-        for (const o of friendTrenches(sim, a)) { const c = segClosest(o, a.x, a.y), d = dist(c.x, c.y, a.x, a.y); if (d < bd) { bd = d; t = o; q = c; } }
-        if (!t) break;
-        a.x = clamp(q.x - Math.cos(t.facing) * (C.TRENCH_GAP + 25), 30, C.W - 30); a.y = clamp(q.y - Math.sin(t.facing) * (C.TRENCH_GAP + 25), 30, C.H - 30);
-        if (!facesEnemy) a.facing = t.facing;
+        let trench = null, bestDist = C.TRENCH_GAP + 10, bestPoint = null;
+        for (const other of friendTrenches(sim, army)) { const point = closestOnLine(other, army.x, army.y), distance = dist(point.x, point.y, army.x, army.y); if (distance < bestDist) { bestDist = distance; trench = other; bestPoint = point; } }
+        if (!trench) break;
+        army.x = clamp(bestPoint.x - Math.cos(trench.facing) * (C.TRENCH_GAP + 25), 30, C.W - 30); army.y = clamp(bestPoint.y - Math.sin(trench.facing) * (C.TRENCH_GAP + 25), 30, C.H - 30);
+        if (!facesEnemy) army.facing = trench.facing;
       }
     };
     if (exact && onTop && !inTouch) { stepBehind(); onTop = false; }
     // Standing on a friendly trench: extend it only from an end close by. Never walk the length of the
     // line to its far end, leaving this stretch open; if the near end has no room, dig a second line here.
-    const range = exact ? 110 : onTop ? Math.max(C.JOIN_RANGE, w * 0.6) : C.JOIN_RANGE;
-    a.how = 'join';
-    if ((inTouch && !onTop) || !joinTrench(sim, a, w, facesEnemy, range)) {
-      if (onTop && !inTouch && friendTrenchDist(sim, a, a.x, a.y) < C.TRENCH_GAP) stepBehind();
-      layRoomy(sim, a, w); a.how = 'place';
+    const range = exact ? 110 : onTop ? Math.max(C.JOIN_RANGE, width * 0.6) : C.JOIN_RANGE;
+    army.how = 'join';
+    if ((inTouch && !onTop) || !joinTrench(sim, army, width, facesEnemy, range)) {
+      if (onTop && !inTouch && friendTrenchDist(sim, army, army.x, army.y) < C.TRENCH_GAP) stepBehind();
+      layRoomy(sim, army, width); army.how = 'place';
     }
-    a.how += (onTop ? '+onTop' : '') + (inTouch ? '+touch' : '') + '@' + (sim.time | 0);
-    autoBend(sim, a);
-    trimFriendly(sim, a); trimEnemy(sim, a);
-    computeBody(a);      // so anyone else laying a trench this same moment sees this one
+    army.how += (onTop ? '+onTop' : '') + (inTouch ? '+touch' : '') + '@' + (sim.time | 0);
+    autoBend(sim, army);
+    trimFriendly(sim, army); trimEnemy(sim, army);
+    computeBody(army);      // so anyone else laying a trench this same moment sees this one
     // If the trench is to be dug somewhere else, the army walks there first.
-    if (dist(ox, oy, a.x, a.y) > 30) { computeBody(a); a.laidBody = a.body.slice(); a.body = []; a.digAt = { x: a.x, y: a.y }; a.x = ox; a.y = oy; computeBody(a); }
+    if (dist(startX, startY, army.x, army.y) > 30) { computeBody(army); army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }
     return true;
   }
 
   // A trench as it will be once dug: an army still walking to its dig site counts at the site.
-  const laid = o => o.digAt ? Object.assign({}, o, { x: o.digAt.x, y: o.digAt.y }) : o;
-  const friendTrenches = (sim, a) => sim.armies.filter(o => o.alive && o.id !== a.id && o.side === a.side && o.mode === 'line' && (o.entrenched || o.digging) && o.leaving <= 0 && !o.charge).map(laid);
+  const asDug = army => army.digAt ? Object.assign({}, army, { x: army.digAt.x, y: army.digAt.y }) : army;
+  const friendTrenches = (sim, army) => sim.armies.filter(friend => friend.alive && friend.id !== army.id && friend.side === army.side && friend.mode === 'line' && (friend.entrenched || friend.digging) && friend.leaving <= 0 && !friend.charge).map(asDug);
   // Distance from a point to the nearest friendly trench.
-  function friendTrenchDist(sim, a, x, y) {
+  function friendTrenchDist(sim, army, x, y) {
     let best = Infinity;
-    for (const o of friendTrenches(sim, a)) { const q = segClosest(o, x, y); best = Math.min(best, dist(q.x, q.y, x, y)); }
+    for (const friend of friendTrenches(sim, army)) { const closest = closestOnLine(friend, x, y); best = Math.min(best, dist(closest.x, closest.y, x, y)); }
     return best;
   }
 
   // FILE sim/trench-shape.js : keeping lines and trenches clear of the enemy, digging previews, bending, reshaping and connecting trenches.
   /* ---------- keeping clear of the enemy ---------- */
 
-  function pointSeg(x, y, p, q) {
-    const dx = q.x - p.x, dy = q.y - p.y, l2 = dx * dx + dy * dy;
-    const t = l2 ? clamp(((x - p.x) * dx + (y - p.y) * dy) / l2, 0, 1) : 0;
-    return Math.hypot(x - p.x - dx * t, y - p.y - dy * t);
+  function distToSegment(x, y, start, end) {
+    const dx = end.x - start.x, dy = end.y - start.y, lengthSq = dx * dx + dy * dy;
+    const along = lengthSq ? clamp(((x - start.x) * dx + (y - start.y) * dy) / lengthSq, 0, 1) : 0;
+    return Math.hypot(x - start.x - dx * along, y - start.y - dy * along);
   }
   // Distance from a point to the nearest enemy formation (its centre line, not just its dots).
   function enemyClear(sim, side, x, y, ignoreChargers) {
     let best = Infinity;
-    for (const e of sim.armies) if (e.alive && e.side !== side && !(ignoreChargers && e.charge)) {
-      const b = e.body;
-      for (let i = 0; i < b.length; i++) { const d = pointSeg(x, y, b[i], b[Math.min(i + 1, b.length - 1)]); if (d < best) best = d; }
+    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !(ignoreChargers && enemy.charge)) {
+      const body = enemy.body;
+      for (let i = 0; i < body.length; i++) { const gap = distToSegment(x, y, body[i], body[Math.min(i + 1, body.length - 1)]); if (gap < best) best = gap; }
       // A trench the enemy is on its way to dig counts as already there.
-      if (e.digAt && e.laidBody) { const l = e.laidBody; for (let i = 0; i + 1 < l.length; i++) { const d = pointSeg(x, y, l[i], l[i + 1]); if (d < best) best = d; } }
+      if (enemy.digAt && enemy.laidBody) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
     }
     return best;
   }
   // How far a line can run from (ox, oy) along (ux, uy) before it nears the enemy or leaves the map.
-  function extent(sim, side, ox, oy, ux, uy, maxLen, self) {
-    for (let s = 0; s <= maxLen; s += 15) {
-      const x = ox + ux * s, y = oy + uy * s;
-      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, side, x, y) < C.CLEAR) return Math.max(0, s - 15);
-      if (self && s > 45 && friendTrenchDist(sim, self, x, y) < C.TRENCH_GAP) return Math.max(0, s - 15);   // do not run alongside a friendly trench
+  function extent(sim, side, ox, oy, ux, uy, maxLen, army) {
+    for (let along = 0; along <= maxLen; along += 15) {
+      const x = ox + ux * along, y = oy + uy * along;
+      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, side, x, y) < C.CLEAR) return Math.max(0, along - 15);
+      if (army && along > 45 && friendTrenchDist(sim, army, x, y) < C.TRENCH_GAP) return Math.max(0, along - 15);   // do not run alongside a friendly trench
     }
     return maxLen;
   }
   // Dig where the army stands, shortening or shifting the trench so it never runs through the enemy.
-  function layInPlace(sim, a, w) {
-    const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
-    const lo = extent(sim, a.side, a.x, a.y, -rx, -ry, w, a), hi = extent(sim, a.side, a.x, a.y, rx, ry, w, a);
+  function layInPlace(sim, army, width) {
+    const rightX = -Math.sin(army.facing), rightY = Math.cos(army.facing);
+    const leftRoom = extent(sim, army.side, army.x, army.y, -rightX, -rightY, width, army), rightRoom = extent(sim, army.side, army.x, army.y, rightX, rightY, width, army);
     let from, to;
-    if (lo + hi <= w) { from = -lo; to = hi; }
-    else if (lo < w / 2) { from = -lo; to = from + w; }
-    else if (hi < w / 2) { to = hi; from = to - w; }
-    else { from = -w / 2; to = w / 2; }
+    if (leftRoom + rightRoom <= width) { from = -leftRoom; to = rightRoom; }
+    else if (leftRoom < width / 2) { from = -leftRoom; to = from + width; }
+    else if (rightRoom < width / 2) { to = rightRoom; from = to - width; }
+    else { from = -width / 2; to = width / 2; }
     // Never dig a stub: a trench is at least half the army's proper frontage.
     // Never dig a stub if there is room for more, but never run into the enemy to avoid one either.
-    if (to - from < 80) { const m = (from + to) / 2; from = m - 40; to = m + 40; }
-    a.x += rx * (from + to) / 2; a.y += ry * (from + to) / 2; a.width = to - from;
+    if (to - from < 80) { const middle = (from + to) / 2; from = middle - 40; to = middle + 40; }
+    army.x += rightX * (from + to) / 2; army.y += rightY * (from + to) / 2; army.width = to - from;
   }
   // If the open ground is too cramped for a proper trench, look for room a little further back
   // rather than digging a stub.
-  function layRoomy(sim, a, w) {
-    const sx = a.x, sy = a.y; let best = null;
+  function layRoomy(sim, army, width) {
+    const startX = army.x, startY = army.y; let best = null;
     for (let k = 0; k < 5; k++) {
-      a.x = clamp(sx - Math.cos(a.facing) * k * (C.TRENCH_GAP + 25), 30, C.W - 30); a.y = clamp(sy - Math.sin(a.facing) * k * (C.TRENCH_GAP + 25), 30, C.H - 30);
-      layInPlace(sim, a, w);
-      if (!best || a.width > best.w + 1) best = { x: a.x, y: a.y, w: a.width };
-      if (a.width >= w * 0.5) break;
+      army.x = clamp(startX - Math.cos(army.facing) * k * (C.TRENCH_GAP + 25), 30, C.W - 30); army.y = clamp(startY - Math.sin(army.facing) * k * (C.TRENCH_GAP + 25), 30, C.H - 30);
+      layInPlace(sim, army, width);
+      if (!best || army.width > best.width + 1) best = { x: army.x, y: army.y, width: army.width };
+      if (army.width >= width * 0.5) break;
     }
-    a.x = best.x; a.y = best.y; a.width = best.w;
+    army.x = best.x; army.y = best.y; army.width = best.width;
   }
   // Pull any stretch of trench back until it stands clear of the enemy, of friendly trenches and of the map edge.
-  function limitBend(sim, a, b, clear) {
-    clear = clear || a.clear || C.CLEAR;
-    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), K = b.length;
+  function limitBend(sim, army, bend, clear) {
+    clear = clear || army.clear || C.CLEAR;
+    const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), pointCount = bend.length;
     // (A trench the player shaped by hand is held back by the enemy and the map edge only.)
-    const bad = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, a.side, x, y) < clear ||
-      (!a.clear && k > 0 && k < K - 1 && friendTrenchDist(sim, a, x, y) < 45);
-    for (let k = 0; k < K; k++) {
-      const lat = (k / (K - 1) - 0.5) * a.width, bx = a.x - fy * lat, by = a.y + fx * lat;
-      if (bad(bx, by, k)) {
+    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y) < clear ||
+      (!army.clear && k > 0 && k < pointCount - 1 && friendTrenchDist(sim, army, x, y) < 45);
+    for (let k = 0; k < pointCount; k++) {
+      const lateral = (k / (pointCount - 1) - 0.5) * army.width, baseX = army.x - frontY * lateral, baseY = army.y + frontX * lateral;
+      if (blocked(baseX, baseY, k)) {
         // The straight line itself is too close here: pull the point in until it stands clear.
         let guard = 60;
-        while (Math.abs(b[k]) > 1 && guard-- > 0 && bad(bx + fx * b[k], by + fy * b[k], k))
-          b[k] -= Math.sign(b[k]) * Math.min(15, Math.abs(b[k]));
+        while (Math.abs(bend[k]) > 1 && guard-- > 0 && blocked(baseX + frontX * bend[k], baseY + frontY * bend[k], k))
+          bend[k] -= Math.sign(bend[k]) * Math.min(15, Math.abs(bend[k]));
       } else {
         // Walk out from the straight line and stop at the first thing in the way, so a stretch of
         // trench can never be bowed out past an enemy formation to clear ground on its far side.
-        const want = b[k], sg = Math.sign(want); let ok = 0;
-        for (let s = 15; s < Math.abs(want) + 15; s += 15) {
-          const v = sg * Math.min(s, Math.abs(want));
-          if (bad(bx + fx * v, by + fy * v, k)) break;
-          ok = v;
+        const want = bend[k], direction = Math.sign(want); let reached = 0;
+        for (let out = 15; out < Math.abs(want) + 15; out += 15) {
+          const offset = direction * Math.min(out, Math.abs(want));
+          if (blocked(baseX + frontX * offset, baseY + frontY * offset, k)) break;
+          reached = offset;
         }
-        b[k] = ok;
+        bend[k] = reached;
       }
     }
-    return b;
+    return bend;
   }
   // Where two segments cross: how far along the first one (0 to 1), or null.
-  function segX(p, q, r, s) {
-    const d = (q.x - p.x) * (s.y - r.y) - (q.y - p.y) * (s.x - r.x); if (Math.abs(d) < 1e-9) return null;
-    const t = ((r.x - p.x) * (s.y - r.y) - (r.y - p.y) * (s.x - r.x)) / d, u = ((r.x - p.x) * (q.y - p.y) - (r.y - p.y) * (q.x - p.x)) / d;
-    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+  function crossingAt(aStart, aEnd, bStart, bEnd) {
+    const denom = (aEnd.x - aStart.x) * (bEnd.y - bStart.y) - (aEnd.y - aStart.y) * (bEnd.x - bStart.x); if (Math.abs(denom) < 1e-9) return null;
+    const along = ((bStart.x - aStart.x) * (bEnd.y - bStart.y) - (bStart.y - aStart.y) * (bEnd.x - bStart.x)) / denom, alongOther = ((bStart.x - aStart.x) * (aEnd.y - aStart.y) - (bStart.y - aStart.y) * (aEnd.x - aStart.x)) / denom;
+    return along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1 ? along : null;
   }
   // Keep the stretch of trench between two points along it, and give up the rest.
-  function cutTrench(a, from, to) {
-    if (to - from < 60) { const m = (from + to) / 2; from = m - 30; to = m + 30; }
-    const K = Math.max(3, Math.round((to - from) / 80) + 1), nb = [];
-    if (a.bend) for (let k = 0; k < K; k++) nb.push(bendAt(a, from + k / (K - 1) * (to - from)));
-    a.x += -Math.sin(a.facing) * (from + to) / 2; a.y += Math.cos(a.facing) * (from + to) / 2;
-    a.width = to - from; if (a.bend) a.bend = nb; a.pin = null;
+  function cutTrench(army, from, to) {
+    if (to - from < 60) { const middle = (from + to) / 2; from = middle - 30; to = middle + 30; }
+    const pointCount = Math.max(3, Math.round((to - from) / 80) + 1), newBend = [];
+    if (army.bend) for (let k = 0; k < pointCount; k++) newBend.push(bendAt(army, from + k / (pointCount - 1) * (to - from)));
+    army.x += -Math.sin(army.facing) * (from + to) / 2; army.y += Math.cos(army.facing) * (from + to) / 2;
+    army.width = to - from; if (army.bend) army.bend = newBend; army.pin = null;
   }
   // Two friendly trenches never run through each other: this one gives up the shorter part beyond the crossing.
-  function trimFriendly(sim, a) {
+  function trimFriendly(sim, army) {
     for (let pass = 0; pass < 3; pass++) {
-      computeBody(a);
-      const B = a.body, N = B.length; let cut = null;
-      for (const o of friendTrenches(sim, a)) {
-        const ob = o.digAt && o.laidBody ? o.laidBody : o.body;
-        for (let i = 0; i + 1 < N && cut === null; i++) for (let j = 0; j + 1 < ob.length; j++) {
-          const t = segX(B[i], B[i + 1], ob[j], ob[j + 1]);
-          if (t !== null) { cut = ((i + t) / (N - 1) - 0.5) * a.width; break; }
+      computeBody(army);
+      const body = army.body, pointCount = body.length; let cut = null;
+      for (const friend of friendTrenches(sim, army)) {
+        const friendBody = friend.digAt && friend.laidBody ? friend.laidBody : friend.body;
+        for (let i = 0; i + 1 < pointCount && cut === null; i++) for (let j = 0; j + 1 < friendBody.length; j++) {
+          const along = crossingAt(body[i], body[i + 1], friendBody[j], friendBody[j + 1]);
+          if (along !== null) { cut = ((i + along) / (pointCount - 1) - 0.5) * army.width; break; }
         }
         if (cut !== null) break;
       }
       if (cut === null) return;
-      if (cut > 0) cutTrench(a, -a.width / 2, cut - 35); else cutTrench(a, cut + 35, a.width / 2);
+      if (cut > 0) cutTrench(army, -army.width / 2, cut - 35); else cutTrench(army, cut + 35, army.width / 2);
     }
-    computeBody(a);
+    computeBody(army);
   }
   // Last line of defence for the rule that opposing trenches never cross: if this trench still runs
   // through an enemy one, flatten its curve, and if that is not enough give up the part beyond the crossing.
-  function crossesEnemy(sim, a) {
-    computeBody(a);
-    const B = a.body, N = B.length;
-    for (const o of sim.armies) {
-      if (!o.alive || o.side === a.side || o.mode !== 'line' || !(o.entrenched || o.digging)) continue;
-      const ob = o.digAt && o.laidBody ? o.laidBody : o.body;
-      for (let i = 0; i + 1 < N; i++) for (let j = 0; j + 1 < ob.length; j++) {
-        const t = segX(B[i], B[i + 1], ob[j], ob[j + 1]);
-        if (t !== null) return ((i + t) / (N - 1) - 0.5) * a.width;
+  function crossesEnemy(sim, army) {
+    computeBody(army);
+    const body = army.body, pointCount = body.length;
+    for (const enemy of sim.armies) {
+      if (!enemy.alive || enemy.side === army.side || enemy.mode !== 'line' || !(enemy.entrenched || enemy.digging)) continue;
+      const enemyBody = enemy.digAt && enemy.laidBody ? enemy.laidBody : enemy.body;
+      for (let i = 0; i + 1 < pointCount; i++) for (let j = 0; j + 1 < enemyBody.length; j++) {
+        const along = crossingAt(body[i], body[i + 1], enemyBody[j], enemyBody[j + 1]);
+        if (along !== null) return ((i + along) / (pointCount - 1) - 0.5) * army.width;
       }
     }
     return null;
   }
-  function trimEnemy(sim, a) {
-    for (let pass = 0; pass < 5 && a.bend; pass++) { if (crossesEnemy(sim, a) === null) return; a.bend = a.bend.map(v => v * 0.55); }
+  function trimEnemy(sim, army) {
+    for (let pass = 0; pass < 5 && army.bend; pass++) { if (crossesEnemy(sim, army) === null) return; army.bend = army.bend.map(offset => offset * 0.55); }
     for (let pass = 0; pass < 3; pass++) {
-      const cut = crossesEnemy(sim, a); if (cut === null) return;
-      if (cut > 0) cutTrench(a, -a.width / 2, cut - 60); else cutTrench(a, cut + 60, a.width / 2);
+      const cut = crossesEnemy(sim, army); if (cut === null) return;
+      if (cut > 0) cutTrench(army, -army.width / 2, cut - 60); else cutTrench(army, cut + 60, army.width / 2);
     }
-    computeBody(a);
+    computeBody(army);
   }
   // Where a march-and-dig order to (x, y) would lay this army's trench, for showing before the order is given.
-  function previewDig(sim, a, x, y) {
-    if (!a.alive || a.entrenched || a.leaving > 0 || a.charge) return null;
+  function previewDig(sim, army, x, y) {
+    if (!army.alive || army.entrenched || army.leaving > 0 || army.charge) return null;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    const c = Object.assign({}, a, { x, y, mode: 'line', body: [], order: null, digging: false, bend: null, pin: null, digAt: null, laidBody: null, near: null, nearDist: Infinity, nearPt: null });
-    for (const e of sim.armies) if (e.alive && e.side !== a.side) for (const q of e.body) { const d = dist(q.x, q.y, x, y); if (d < c.nearDist) { c.nearDist = d; c.near = e; c.nearPt = q; } }
+    const trial = Object.assign({}, army, { x, y, mode: 'line', body: [], order: null, digging: false, bend: null, pin: null, digAt: null, laidBody: null, near: null, nearDist: Infinity, nearPt: null });
+    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== army.side) for (const dot of enemy.body) { const distance = dist(dot.x, dot.y, x, y); if (distance < trial.nearDist) { trial.nearDist = distance; trial.near = enemy; trial.nearPt = dot; } }
     // Only a look: an old trench it would move into, and the note saying so, must be left as they are.
-    const rand = sim.rand, works = sim.works, ne = sim.events.length, nw = sim.nextWork; sim.rand = () => 0.5; sim.works = works.slice();
-    try { entrench(sim, c, true); } finally { sim.rand = rand; sim.works = works; sim.events.length = ne; sim.nextWork = nw; }
-    if (c.digAt) { c.x = c.digAt.x; c.y = c.digAt.y; }
-    return { x: c.x, y: c.y, facing: c.facing, width: c.width, depth: c.depth, bend: c.bend };
+    const savedRand = sim.rand, savedWorks = sim.works, eventCount = sim.events.length, savedNextWork = sim.nextWork; sim.rand = () => 0.5; sim.works = savedWorks.slice();
+    try { entrench(sim, trial, true); } finally { sim.rand = savedRand; sim.works = savedWorks; sim.events.length = eventCount; sim.nextWork = savedNextWork; }
+    if (trial.digAt) { trial.x = trial.digAt.x; trial.y = trial.digAt.y; }
+    return { x: trial.x, y: trial.y, facing: trial.facing, width: trial.width, depth: trial.depth, bend: trial.bend };
   }
 
   // Closest point to (x, y) on the centre line of a deployed army.
-  function segClosest(t, x, y) {
-    const rx = -Math.sin(t.facing), ry = Math.cos(t.facing);
-    const s = clamp((x - t.x) * rx + (y - t.y) * ry, -t.width / 2, t.width / 2);
-    const o = bendAt(t, s);
-    return { x: t.x + rx * s + Math.cos(t.facing) * o, y: t.y + ry * s + Math.sin(t.facing) * o };
+  function closestOnLine(army, x, y) {
+    const rightX = -Math.sin(army.facing), rightY = Math.cos(army.facing);
+    const along = clamp((x - army.x) * rightX + (y - army.y) * rightY, -army.width / 2, army.width / 2);
+    const offset = bendAt(army, along);
+    return { x: army.x + rightX * along + Math.cos(army.facing) * offset, y: army.y + rightY * along + Math.sin(army.facing) * offset };
   }
 
   // Shape a trench to the enemy in front of it: each stretch of the line pushes forward
   // (or pulls back) until it stands STANDOFF away, with a little natural waviness.
-  function autoBend(sim, a) {
-    const K = Math.max(3, Math.round(a.width / 80) + 1);
-    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), rx = -fy, ry = fx;
-    const b = new Array(K).fill(null);
-    const foes = sim.armies.filter(o => o.alive && o.side !== a.side);
-    const reach = a.width / (K - 1) * 0.75 + 60;
-    for (let k = 0; k < K; k++) {
-      const lat = (k / (K - 1) - 0.5) * a.width, bx = a.x + rx * lat, by = a.y + ry * lat;
+  function autoBend(sim, army) {
+    const pointCount = Math.max(3, Math.round(army.width / 80) + 1);
+    const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), rightX = -frontY, rightY = frontX;
+    const bend = new Array(pointCount).fill(null);
+    const foes = sim.armies.filter(other => other.alive && other.side !== army.side);
+    const reach = army.width / (pointCount - 1) * 0.75 + 60;
+    for (let k = 0; k < pointCount; k++) {
+      const lateral = (k / (pointCount - 1) - 0.5) * army.width, baseX = army.x + rightX * lateral, baseY = army.y + rightY * lateral;
       let best = Infinity;
-      for (const e of foes) for (const q of e.body) {
-        const f = (q.x - bx) * fx + (q.y - by) * fy, l = (q.x - bx) * rx + (q.y - by) * ry;
-        if (f > 0 && f < 750 && Math.abs(l) < reach && f < best) best = f;
+      for (const enemy of foes) for (const dot of enemy.body) {
+        const ahead = (dot.x - baseX) * frontX + (dot.y - baseY) * frontY, aside = (dot.x - baseX) * rightX + (dot.y - baseY) * rightY;
+        if (ahead > 0 && ahead < 750 && Math.abs(aside) < reach && ahead < best) best = ahead;
       }
-      if (best < Infinity) b[k] = clamp(best - C.STANDOFF, -120, C.MAX_BEND);
+      if (best < Infinity) bend[k] = clamp(best - C.STANDOFF, -120, C.MAX_BEND);
     }
     // Stretches with no enemy in front ease back towards the straight line.
-    for (let k = 1; k < K; k++) if (b[k] === null && b[k - 1] !== null) b[k] = { v: b[k - 1].v !== undefined ? b[k - 1].v * 0.6 : b[k - 1] * 0.6 };
-    for (let k = K - 2; k >= 0; k--) {
-      const nx = b[k + 1] === null ? null : (b[k + 1].v !== undefined ? b[k + 1].v : b[k + 1]);
-      if (b[k] === null && nx !== null) b[k] = { v: nx * 0.6 };
-      else if (b[k] !== null && b[k].v !== undefined && nx !== null && Math.abs(nx * 0.6) > Math.abs(b[k].v)) b[k] = { v: nx * 0.6 };
+    for (let k = 1; k < pointCount; k++) if (bend[k] === null && bend[k - 1] !== null) bend[k] = { v: bend[k - 1].v !== undefined ? bend[k - 1].v * 0.6 : bend[k - 1] * 0.6 };
+    for (let k = pointCount - 2; k >= 0; k--) {
+      const nextOffset = bend[k + 1] === null ? null : (bend[k + 1].v !== undefined ? bend[k + 1].v : bend[k + 1]);
+      if (bend[k] === null && nextOffset !== null) bend[k] = { v: nextOffset * 0.6 };
+      else if (bend[k] !== null && bend[k].v !== undefined && nextOffset !== null && Math.abs(nextOffset * 0.6) > Math.abs(bend[k].v)) bend[k] = { v: nextOffset * 0.6 };
     }
-    for (let k = 0; k < K; k++) b[k] = (b[k] === null ? 0 : b[k].v !== undefined ? b[k].v : b[k]) + (sim.rand() - 0.5) * 26;
+    for (let k = 0; k < pointCount; k++) bend[k] = (bend[k] === null ? 0 : bend[k].v !== undefined ? bend[k].v : bend[k]) + (sim.rand() - 0.5) * 26;
     // A trench on a height holds the height: no stretch of it bows forward down the slope.
-    for (let k = 0; k < K; k++) {
-      const lat = (k / (K - 1) - 0.5) * a.width, bx = a.x + rx * lat, by = a.y + ry * lat, h0 = heightAt(sim, bx, by);
-      if (h0 > C.HILL_HOLD) while (b[k] > 15 && heightAt(sim, bx + fx * b[k], by + fy * b[k]) < h0 * 0.8) b[k] -= 15;
-      if (forestAt(sim, bx, by) > 0.4) while (b[k] > 15 && forestAt(sim, bx + fx * b[k], by + fy * b[k]) < 0.3) b[k] -= 15;   // nor out of a wood
+    for (let k = 0; k < pointCount; k++) {
+      const lateral = (k / (pointCount - 1) - 0.5) * army.width, baseX = army.x + rightX * lateral, baseY = army.y + rightY * lateral, baseHeight = heightAt(sim, baseX, baseY);
+      if (baseHeight > C.HILL_HOLD) while (bend[k] > 15 && heightAt(sim, baseX + frontX * bend[k], baseY + frontY * bend[k]) < baseHeight * 0.8) bend[k] -= 15;
+      if (forestAt(sim, baseX, baseY) > 0.4) while (bend[k] > 15 && forestAt(sim, baseX + frontX * bend[k], baseY + frontY * bend[k]) < 0.3) bend[k] -= 15;   // nor out of a wood
     }
-    const pin = () => { if (a.pin) b[a.pin.end ? K - 1 : 0] = a.pin.v; };
-    const maxStep = a.width / (K - 1) * 0.9;
-    pin();
+    const applyPin = () => { if (army.pin) bend[army.pin.end ? pointCount - 1 : 0] = army.pin.v; };
+    const maxStep = army.width / (pointCount - 1) * 0.9;
+    applyPin();
     for (let pass = 0; pass < 2; pass++) {
-      const from = a.pin && a.pin.end ? 1 : 0;       // sweep away from the pinned end first
+      const startEnd = army.pin && army.pin.end ? 1 : 0;       // sweep away from the pinned end first
       for (let j = 0; j < 2; j++) {
-        if ((j === 0) === (from === 0)) { for (let k = 1; k < K; k++) b[k] = clamp(b[k], b[k - 1] - maxStep, b[k - 1] + maxStep); }
-        else { for (let k = K - 2; k >= 0; k--) b[k] = clamp(b[k], b[k + 1] - maxStep, b[k + 1] + maxStep); }
+        if ((j === 0) === (startEnd === 0)) { for (let k = 1; k < pointCount; k++) bend[k] = clamp(bend[k], bend[k - 1] - maxStep, bend[k - 1] + maxStep); }
+        else { for (let k = pointCount - 2; k >= 0; k--) bend[k] = clamp(bend[k], bend[k + 1] - maxStep, bend[k + 1] + maxStep); }
       }
-      pin();
+      applyPin();
     }
-    a.bend = limitBend(sim, a, b);
+    army.bend = limitBend(sim, army, bend);
   }
 
   // Changing the shape of a trench means digging new stretches: cover drops while that is done.
-  function redig(a) {
-    a.redug = true; a.wire = 0;          // a line that moves leaves its wire behind
-    if (a.entrenched) { a.entrenched = false; a.digging = true; a.dig = 0.4; }
-    else a.dig = Math.min(a.dig, 0.4);
+  function redig(army) {
+    army.redug = true; army.wire = 0;          // a line that moves leaves its wire behind
+    if (army.entrenched) { army.entrenched = false; army.digging = true; army.dig = 0.4; }
+    else army.dig = Math.min(army.dig, 0.4);
   }
-  function reshape(sim, a, bend) {
-    if (!a.alive || a.leaving > 0 || a.charge || !(a.entrenched || a.digging) || !a.bend) return false;
-    const b = bend.map(v => clamp(v, -C.MAX_BEND, C.MAX_BEND)), K = b.length;
+  function reshape(sim, army, bend) {
+    if (!army.alive || army.leaving > 0 || army.charge || !(army.entrenched || army.digging) || !army.bend) return false;
+    const shaped = bend.map(offset => clamp(offset, -C.MAX_BEND, C.MAX_BEND)), pointCount = shaped.length;
     // Keep the trench a smooth line: no stretch may jump further than about its own length.
-    const maxStep = a.width / (K - 1) * 1.4;
+    const maxStep = army.width / (pointCount - 1) * 1.4;
     for (let pass = 0; pass < 2; pass++) {
-      for (let k = 1; k < K; k++) { const m = (b[k] + b[k - 1]) / 2, h = clamp((b[k] - b[k - 1]) / 2, -maxStep / 2, maxStep / 2); b[k - 1] = m - h; b[k] = m + h; }
-      for (let k = K - 2; k >= 0; k--) { const m = (b[k] + b[k + 1]) / 2, h = clamp((b[k] - b[k + 1]) / 2, -maxStep / 2, maxStep / 2); b[k + 1] = m - h; b[k] = m + h; }
+      for (let k = 1; k < pointCount; k++) { const middle = (shaped[k] + shaped[k - 1]) / 2, halfStep = clamp((shaped[k] - shaped[k - 1]) / 2, -maxStep / 2, maxStep / 2); shaped[k - 1] = middle - halfStep; shaped[k] = middle + halfStep; }
+      for (let k = pointCount - 2; k >= 0; k--) { const middle = (shaped[k] + shaped[k + 1]) / 2, halfStep = clamp((shaped[k] - shaped[k + 1]) / 2, -maxStep / 2, maxStep / 2); shaped[k + 1] = middle - halfStep; shaped[k] = middle + halfStep; }
     }
-    a.bend = limitBend(sim, a, b); a.pin = null;
-    trimFriendly(sim, a); trimEnemy(sim, a);
-    redig(a); return true;
+    army.bend = limitBend(sim, army, shaped); army.pin = null;
+    trimFriendly(sim, army); trimEnemy(sim, army);
+    redig(army); return true;
   }
   // Reshape a trench by hand so that it runs through the given points, in order from one end to the other.
   // Any shape, length and direction goes: the ends can be dragged to swing, stretch or shift the whole trench.
   // The one thing that stops it is the enemy: no stretch may come within SHAPE_CLEAR of an enemy formation,
   // so it can never touch or cross their line. With `dry` nothing changes and the outcome is only returned.
-  function shapeTo(sim, a, pts, dry) {
-    if (!a.alive || a.leaving > 0 || a.charge || !(a.entrenched || a.digging) || a.digAt || !pts || pts.length < 2) return null;
-    const p0 = pts[0], p1 = pts[pts.length - 1], L = dist(p0.x, p0.y, p1.x, p1.y);
-    if (L < 20) return null;
-    const rx = (p1.x - p0.x) / L, ry = (p1.y - p0.y) / L, fx = ry, fy = -rx, facing = Math.atan2(fy, fx);
-    if (Math.cos(facing - a.facing) < 0) return null;                       // that would turn its back to where it faces now
-    const nat = a.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
-    const W = clamp(L, Math.min(L, Math.max(80, nat * 0.3)), nat * C.SHAPE_MAX), sc = W / L;
-    const cx = (p0.x + p1.x) / 2, cy = (p0.y + p1.y) / 2;
-    const q = pts.map(p => ({ l: ((p.x - cx) * rx + (p.y - cy) * ry) * sc, f: (p.x - cx) * fx + (p.y - cy) * fy }));
-    const K = Math.max(3, Math.round(W / 80) + 1), b = [];
-    for (let k = 0; k < K; k++) {
-      const lat = (k / (K - 1) - 0.5) * W; let v = 0;
-      for (let i = 0; i + 1 < q.length; i++) if ((q[i].l - lat) * (q[i + 1].l - lat) <= 0 && q[i].l !== q[i + 1].l) { v = q[i].f + (q[i + 1].f - q[i].f) * (lat - q[i].l) / (q[i + 1].l - q[i].l); break; }
-      b.push(clamp(v, -C.MAX_BEND, C.MAX_BEND));
+  function shapeTo(sim, army, points, dry) {
+    if (!army.alive || army.leaving > 0 || army.charge || !(army.entrenched || army.digging) || army.digAt || !points || points.length < 2) return null;
+    const first = points[0], last = points[points.length - 1], length = dist(first.x, first.y, last.x, last.y);
+    if (length < 20) return null;
+    const rightX = (last.x - first.x) / length, rightY = (last.y - first.y) / length, frontX = rightY, frontY = -rightX, facing = Math.atan2(frontY, frontX);
+    if (Math.cos(facing - army.facing) < 0) return null;                       // that would turn its back to where it faces now
+    const natural = army.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
+    const newWidth = clamp(length, Math.min(length, Math.max(80, natural * 0.3)), natural * C.SHAPE_MAX), scale = newWidth / length;
+    const centerX = (first.x + last.x) / 2, centerY = (first.y + last.y) / 2;
+    const marks = points.map(point => ({ lateral: ((point.x - centerX) * rightX + (point.y - centerY) * rightY) * scale, ahead: (point.x - centerX) * frontX + (point.y - centerY) * frontY }));
+    const pointCount = Math.max(3, Math.round(newWidth / 80) + 1), bend = [];
+    for (let k = 0; k < pointCount; k++) {
+      const lateral = (k / (pointCount - 1) - 0.5) * newWidth; let offset = 0;
+      for (let i = 0; i + 1 < marks.length; i++) if ((marks[i].lateral - lateral) * (marks[i + 1].lateral - lateral) <= 0 && marks[i].lateral !== marks[i + 1].lateral) { offset = marks[i].ahead + (marks[i + 1].ahead - marks[i].ahead) * (lateral - marks[i].lateral) / (marks[i + 1].lateral - marks[i].lateral); break; }
+      bend.push(clamp(offset, -C.MAX_BEND, C.MAX_BEND));
     }
-    const c = { id: a.id, side: a.side, x: cx, y: cy, facing, width: W, depth: a.depth, bend: b, pin: null, mode: 'line', body: [], alive: true, clear: C.SHAPE_CLEAR, entrenched: a.entrenched, digging: a.digging, leaving: 0, charge: null };
-    c.bend = limitBend(sim, c, b);
-    trimFriendly(sim, c);
-    const N = Math.max(8, Math.ceil(c.width / 25));
-    for (let k = 0; k <= N; k++) {
-      const lat = (k / N - 0.5) * c.width, o = bendAt(c, lat), x = c.x + rx * lat + fx * o, y = c.y + ry * lat + fy * o;
-      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, a.side, x, y) < C.SHAPE_CLEAR - 8) return null;
+    const candidate = { id: army.id, side: army.side, x: centerX, y: centerY, facing, width: newWidth, depth: army.depth, bend: bend, pin: null, mode: 'line', body: [], alive: true, clear: C.SHAPE_CLEAR, entrenched: army.entrenched, digging: army.digging, leaving: 0, charge: null };
+    candidate.bend = limitBend(sim, candidate, bend);
+    trimFriendly(sim, candidate);
+    const steps = Math.max(8, Math.ceil(candidate.width / 25));
+    for (let k = 0; k <= steps; k++) {
+      const lateral = (k / steps - 0.5) * candidate.width, bendOffset = bendAt(candidate, lateral), x = candidate.x + rightX * lateral + frontX * bendOffset, y = candidate.y + rightY * lateral + frontY * bendOffset;
+      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y) < C.SHAPE_CLEAR - 8) return null;
     }
     // The men walk from the old trench to the new one: that walk may not pass through an enemy formation,
     // so a trench can never be redrawn on the far side of the enemy's line.
     for (let k = 0; k <= 8; k++) {
-      const la = (k / 8 - 0.5) * a.width, oa = bendAt(a, la), lc = (k / 8 - 0.5) * c.width, oc = bendAt(c, lc);
-      const x0 = a.x - Math.sin(a.facing) * la + Math.cos(a.facing) * oa, y0 = a.y + Math.cos(a.facing) * la + Math.sin(a.facing) * oa;
-      const x1 = c.x + rx * lc + fx * oc, y1 = c.y + ry * lc + fy * oc, D = dist(x0, y0, x1, y1);
-      const c0 = enemyClear(sim, a.side, x0, y0, true);                    // (already that close: it may still pull away)
-      for (let d = 25; d < D; d += 25) if (enemyClear(sim, a.side, x0 + (x1 - x0) * d / D, y0 + (y1 - y0) * d / D, true) < Math.min(40, c0 - 1)) return null;
+      const oldLateral = (k / 8 - 0.5) * army.width, oldOffset = bendAt(army, oldLateral), newLateral = (k / 8 - 0.5) * candidate.width, newOffset = bendAt(candidate, newLateral);
+      const x0 = army.x - Math.sin(army.facing) * oldLateral + Math.cos(army.facing) * oldOffset, y0 = army.y + Math.cos(army.facing) * oldLateral + Math.sin(army.facing) * oldOffset;
+      const x1 = candidate.x + rightX * newLateral + frontX * newOffset, y1 = candidate.y + rightY * newLateral + frontY * newOffset, walkLength = dist(x0, y0, x1, y1);
+      const startClear = enemyClear(sim, army.side, x0, y0, true);                    // (already that close: it may still pull away)
+      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true) < Math.min(40, startClear - 1)) return null;
     }
-    const out = { x: c.x, y: c.y, facing, width: c.width, depth: a.depth, bend: c.bend };
-    if (dry) return out;
-    a.x = c.x; a.y = c.y; a.facing = facing; a.width = c.width; a.bend = c.bend; a.pin = null; a.clear = C.SHAPE_CLEAR;
-    redig(a); computeBody(a);
-    return out;
+    const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend };
+    if (dry) return result;
+    army.x = candidate.x; army.y = candidate.y; army.facing = facing; army.width = candidate.width; army.bend = candidate.bend; army.pin = null; army.clear = C.SHAPE_CLEAR;
+    redig(army); computeBody(army);
+    return result;
   }
-  function bendToEnemy(sim, a) {
-    if (!a.alive || a.leaving > 0 || a.charge || !(a.entrenched || a.digging)) return false;
-    a.clear = null; autoBend(sim, a); trimFriendly(sim, a); trimEnemy(sim, a); redig(a); return true;
+  function bendToEnemy(sim, army) {
+    if (!army.alive || army.leaving > 0 || army.charge || !(army.entrenched || army.digging)) return false;
+    army.clear = null; autoBend(sim, army); trimFriendly(sim, army); trimEnemy(sim, army); redig(army); return true;
   }
 
   // If a friendly trench is nearby, take post on the open end of it, same facing, so the
   // trench grows longer instead of two armies digging in on top of each other.
   // The point at one end (sg = -1 or +1) of a trench.
-  function endPoint(a, sg) {
-    const o = a.bend ? a.bend[sg > 0 ? a.bend.length - 1 : 0] : 0;
-    return { x: a.x - Math.sin(a.facing) * sg * a.width / 2 + Math.cos(a.facing) * o, y: a.y + Math.cos(a.facing) * sg * a.width / 2 + Math.sin(a.facing) * o };
+  function endPoint(army, endSign) {
+    const offset = army.bend ? army.bend[endSign > 0 ? army.bend.length - 1 : 0] : 0;
+    return { x: army.x - Math.sin(army.facing) * endSign * army.width / 2 + Math.cos(army.facing) * offset, y: army.y + Math.cos(army.facing) * endSign * army.width / 2 + Math.sin(army.facing) * offset };
   }
 
   // Stretch and bend the nearest end of trench `a` until it meets the nearest end of trench `b`.
-  function connect(sim, a, b) {
-    const ok = t => t && t.alive && t.mode === 'line' && (t.entrenched || t.digging) && t.leaving <= 0 && !t.charge;
-    if (!ok(a) || !ok(b) || a === b || a.side !== b.side) return false;
+  function connect(sim, army, partner) {
+    const usable = trench => trench && trench.alive && trench.mode === 'line' && (trench.entrenched || trench.digging) && trench.leaving <= 0 && !trench.charge;
+    if (!usable(army) || !usable(partner) || army === partner || army.side !== partner.side) return false;
     // Two trenches lying side by side cannot be joined end to end.
-    { const qa = segClosest(b, a.x, a.y), qb = segClosest(a, b.x, b.y);
-      if (dist(qa.x, qa.y, a.x, a.y) < C.TRENCH_GAP || dist(qb.x, qb.y, b.x, b.y) < C.TRENCH_GAP) return false; }
-    let best = Infinity, sgA = 1, T = null;
-    for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
-      const p = endPoint(a, sa), q = endPoint(b, sb), d = dist(p.x, p.y, q.x, q.y);
-      if (d < best) { best = d; sgA = sa; T = q; }
+    { const closestOnPartner = closestOnLine(partner, army.x, army.y), closestOnArmy = closestOnLine(army, partner.x, partner.y);
+      if (dist(closestOnPartner.x, closestOnPartner.y, army.x, army.y) < C.TRENCH_GAP || dist(closestOnArmy.x, closestOnArmy.y, partner.x, partner.y) < C.TRENCH_GAP) return false; }
+    let bestDist = Infinity, armyEnd = 1, meetPoint = null;
+    for (const tryEnd of [-1, 1]) for (const partnerEnd of [-1, 1]) {
+      const armyPoint = endPoint(army, tryEnd), partnerPoint = endPoint(partner, partnerEnd), gap = dist(armyPoint.x, armyPoint.y, partnerPoint.x, partnerPoint.y);
+      if (gap < bestDist) { bestDist = gap; armyEnd = tryEnd; meetPoint = partnerPoint; }
     }
-    if (best > 700) return false;
-    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), rx = -fy, ry = fx;
-    const lat = (T.x - a.x) * rx + (T.y - a.y) * ry, fwd = (T.x - a.x) * fx + (T.y - a.y) * fy;
-    const other = -sgA * a.width / 2, newW = (lat - other) * sgA;
-    if (newW < a.width * 0.3 || newW > a.width * 2.5) return false;
-    const K = Math.max(3, Math.round(newW / 80) + 1), nb = new Array(K);
-    const lo = Math.min(other, lat);
-    for (let k = 0; k < K; k++) nb[k] = bendAt(a, lo + k / (K - 1) * newW);
-    const end = sgA > 0 ? K - 1 : 0, step = newW / (K - 1) * 1.2;
-    nb[end] = clamp(fwd, -C.MAX_BEND, C.MAX_BEND);
-    if (sgA > 0) for (let k = K - 2; k >= 0; k--) nb[k] = clamp(nb[k], nb[k + 1] - step, nb[k + 1] + step);
-    else for (let k = 1; k < K; k++) nb[k] = clamp(nb[k], nb[k - 1] - step, nb[k - 1] + step);
-    a.x += rx * (lat + other) / 2; a.y += ry * (lat + other) / 2; a.width = newW; a.pin = null;
-    a.bend = limitBend(sim, a, nb);
-    redig(a); return true;
+    if (bestDist > 700) return false;
+    const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), rightX = -frontY, rightY = frontX;
+    const lateral = (meetPoint.x - army.x) * rightX + (meetPoint.y - army.y) * rightY, forward = (meetPoint.x - army.x) * frontX + (meetPoint.y - army.y) * frontY;
+    const fixedEnd = -armyEnd * army.width / 2, newWidth = (lateral - fixedEnd) * armyEnd;
+    if (newWidth < army.width * 0.3 || newWidth > army.width * 2.5) return false;
+    const pointCount = Math.max(3, Math.round(newWidth / 80) + 1), newBend = new Array(pointCount);
+    const start = Math.min(fixedEnd, lateral);
+    for (let k = 0; k < pointCount; k++) newBend[k] = bendAt(army, start + k / (pointCount - 1) * newWidth);
+    const end = armyEnd > 0 ? pointCount - 1 : 0, step = newWidth / (pointCount - 1) * 1.2;
+    newBend[end] = clamp(forward, -C.MAX_BEND, C.MAX_BEND);
+    if (armyEnd > 0) for (let k = pointCount - 2; k >= 0; k--) newBend[k] = clamp(newBend[k], newBend[k + 1] - step, newBend[k + 1] + step);
+    else for (let k = 1; k < pointCount; k++) newBend[k] = clamp(newBend[k], newBend[k - 1] - step, newBend[k - 1] + step);
+    army.x += rightX * (lateral + fixedEnd) / 2; army.y += rightY * (lateral + fixedEnd) / 2; army.width = newWidth; army.pin = null;
+    army.bend = limitBend(sim, army, newBend);
+    redig(army); return true;
   }
 
   // FILE sim/charges-retreat.js : going over the top, driving defenders out, routs, the retreat order and fall-back lines.
   /* ---------- over the top ---------- */
 
   // The assault party an army currently has out, if any.
-  const detOf = (sim, a) => { if (!a.det) return null; const d = sim.armies.find(o => o.id === a.det); return d && d.alive ? d : (a.det = null, null); };
+  const detOf = (sim, army) => { if (!army.assaultPartyId) return null; const party = sim.armies.find(other => other.id === army.assaultPartyId); return party && party.alive ? party : (army.assaultPartyId = null, null); };
 
   // Over the top: half the army leaves the line and charges the nearest enemy as an assault party.
   // The other half stays where it is, so a trench stays held. The party comes back to it afterwards.
-  function charge(sim, a, tgt) {
-    if (!a.alive || a.mode !== 'line' || a.leaving > 0 || a.charge || a.parent || a.rout || detOf(sim, a)) return false;
+  function charge(sim, army, target) {
+    if (!army.alive || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;
     // A planned offensive names the trench to storm; otherwise it is the nearest enemy.
-    let e = a.near, ed = a.nearDist, ept = a.nearPt;
-    if (tgt && tgt.alive && tgt !== e) { const r = bodyDist(a, tgt); e = tgt; ed = r.d; ept = r.pt; }
-    if (!e || ed > C.CHARGE_RANGE || a.dots.length < 24) return false;
-    if (chargeWait(sim, a) > 0) return false;
-    a.chargedAt = sim.time;
+    let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
+    if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
+    if (!enemy || enemyDist > C.CHARGE_RANGE || army.dots.length < 24) return false;
+    if (chargeWait(sim, army) > 0) return false;
+    army.chargedAt = sim.time;
     const going = [], staying = [];
-    a.dots.forEach((d, i) => ((i % 2 === 0 && !d.reinf && going.length < a.dots.length * C.CHARGE_SHARE) ? going : staying).push(d));   // every other man, all along the line
-    a.dots = staying;
-    const p = blankArmy(sim, a.side, going.length, a.name + ' assault', a.x + Math.cos(a.facing) * bendAt(a, 0), a.y + Math.sin(a.facing) * bendAt(a, 0), a.facing);
-    Object.assign(p, {
-      mode: 'line', width: Math.min(a.width, naturalWidth(going.length) * 1.5), dots: going, parent: a.id,
-      near: e, nearDist: ed, nearPt: ept,
-      charge: { target: e.id, phase: 'advance', n0: going.length, lost0: 0, morale: 1, reached: false, home: { x: a.x, y: a.y, facing: a.facing, width: a.width, depth: a.depth, bend: null, entrenched: false } }
+    army.dots.forEach((dot, i) => ((i % 2 === 0 && !dot.reinf && going.length < army.dots.length * C.CHARGE_SHARE) ? going : staying).push(dot));   // every other man, all along the line
+    army.dots = staying;
+    const party = blankArmy(sim, army.side, going.length, army.name + ' assault', army.x + Math.cos(army.facing) * bendAt(army, 0), army.y + Math.sin(army.facing) * bendAt(army, 0), army.facing);
+    Object.assign(party, {
+      mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id,
+      near: enemy, nearDist: enemyDist, nearPt: enemyPoint,
+      charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } }
     });
-    computeBody(p);
-    sim.armies.push(p); a.det = p.id;
-    sim.events.push({ t: sim.time, side: a.side, text: a.name + (a.entrenched || a.digging ? ' sends half its men over the top' : ' sends half its men forward in a charge') });
+    computeBody(party);
+    sim.armies.push(party); army.assaultPartyId = party.id;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.entrenched || army.digging ? ' sends half its men over the top' : ' sends half its men forward in a charge') });
     return true;
   }
   // Seconds until this army has reorganised enough to go over the top again.
-  const chargeWait = (sim, a) => Math.max(0, C.CHARGE_COOLDOWN - (sim.time - (a.chargedAt === undefined ? -999 : a.chargedAt)));
-  function fallBack(sim, a) {
-    const p = a.charge ? a : detOf(sim, a);
-    if (!p || p.charge.phase === 'retreat') return false;
-    p.charge.phase = 'retreat'; return true;
+  const chargeWait = (sim, army) => Math.max(0, C.CHARGE_COOLDOWN - (sim.time - (army.chargedAt === undefined ? -999 : army.chargedAt)));
+  function fallBack(sim, army) {
+    const party = army.charge ? army : detOf(sim, army);
+    if (!party || party.charge.phase === 'retreat') return false;
+    party.charge.phase = 'retreat'; return true;
   }
   // The assault party is back: its men rejoin the army they came from.
-  function rejoin(sim, p, a) {
-    for (const d of p.dots) a.dots.push(d);
-    p.dots = []; p.alive = false; p.mergedInto = a.id; p.charge = null; a.det = null;
+  function rejoin(sim, party, army) {
+    for (const dot of party.dots) army.dots.push(dot);
+    party.dots = []; party.alive = false; party.mergedInto = army.id; party.charge = null; army.assaultPartyId = null;
   }
-  function updateCharge(sim, a, dt, v) {
-    const c = a.charge, h = c.home;
-    const par = a.parent ? sim.armies.find(o => o.id === a.parent && o.alive) : null;
-    c.morale = clamp(1 - (a.lost - c.lost0) / ((c.brk || C.CHARGE_BREAK) * c.n0), 0, 1);
-    if (c.phase !== 'retreat' && c.morale <= 0) {
-      c.phase = 'retreat';
-      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has broken off its charge and is falling back' });
+  function updateCharge(sim, army, dt, speed) {
+    const attack = army.charge, home = attack.home;
+    const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
+    attack.morale = clamp(1 - (army.lost - attack.lost0) / ((attack.breakShare || C.CHARGE_BREAK) * attack.startDots), 0, 1);
+    if (attack.phase !== 'retreat' && attack.morale <= 0) {
+      attack.phase = 'retreat';
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has broken off its charge and is falling back' });
     }
-    if (c.phase === 'retreat') {
-      a.bend = null;
-      const hx = par ? par.x : h.x, hy = par ? par.y : h.y;
-      const dx = hx - a.x, dy = hy - a.y, L = Math.hypot(dx, dy), step = v * dt;
-      if (L <= step + 25) {
-        if (par) rejoin(sim, a, par);
-        else { a.charge = null; a.parent = null; a.name = a.name.replace(' assault', ' remnant'); }   // nothing left to go back to
-      } else { a.x += dx / L * step; a.y += dy / L * step; }
+    if (attack.phase === 'retreat') {
+      army.bend = null;
+      const homeX = parentArmy ? parentArmy.x : home.x, homeY = parentArmy ? parentArmy.y : home.y;
+      const dx = homeX - army.x, dy = homeY - army.y, distance = Math.hypot(dx, dy), step = speed * dt;
+      if (distance <= step + 25) {
+        if (parentArmy) rejoin(sim, army, parentArmy);
+        else { army.charge = null; army.parent = null; army.name = army.name.replace(' assault', ' remnant'); }   // nothing left to go back to
+      } else { army.x += dx / distance * step; army.y += dy / distance * step; }
       return;
     }
-    if (c.phase === 'take') {
+    if (attack.phase === 'take') {
       // The defenders are running. Once they are clear of the trench the whole army moves up into it.
-      const k = c.take, f = sim.armies.find(o => o.id === k.from);
-      if (f && f.alive && dist(f.x, f.y, k.x, k.y) < 170 && sim.time - k.at < 15) return;
-      const who = par || a, nm = who.name;
-      if (par) rejoin(sim, a, par); else { a.charge = null; a.parent = null; }
-      occupyTrench(sim, who, k);
-      sim.events.push({ t: sim.time, side: who.side, text: nm + ' has taken the trench it stormed and is moving up to hold it', big: true });
+      const taken = attack.take, defender = sim.armies.find(other => other.id === taken.from);
+      if (defender && defender.alive && dist(defender.x, defender.y, taken.x, taken.y) < 170 && sim.time - taken.at < 15) return;
+      const who = parentArmy || army, name = who.name;
+      if (parentArmy) rejoin(sim, army, parentArmy); else { army.charge = null; army.parent = null; }
+      occupyTrench(sim, who, taken);
+      sim.events.push({ t: sim.time, side: who.side, text: name + ' has taken the trench it stormed and is moving up to hold it', big: true });
       return;
     }
     // Whoever stands in the way gets charged: chargers never pass through an enemy formation.
-    let t = sim.armies.find(o => o.id === c.target);
-    if (a.near && a.near.id !== c.target && a.nearDist <= C.CHARGE_REACH + 5 && !(t && t.alive && bodyDist(a, t).d <= C.CHARGE_REACH + 25)) { c.target = a.near.id; t = a.near; }
-    if (!t || !t.alive) {
-      if (t && c.phase === 'melee' && t.entrenched && !t.takenBy) {
+    let target = sim.armies.find(other => other.id === attack.target);
+    if (army.near && army.near.id !== attack.target && army.nearDist <= C.CHARGE_REACH + 5 && !(target && target.alive && bodyDist(army, target).d <= C.CHARGE_REACH + 25)) { attack.target = army.near.id; target = army.near; }
+    if (!target || !target.alive) {
+      if (target && attack.phase === 'melee' && target.entrenched && !target.takenBy) {
         // The assault won the fight at the trench. The whole army moves up and takes it over.
-        t.takenBy = a.id;
-        const who = par || a, nm = who.name;
-        if (par) rejoin(sim, a, par); else { a.charge = null; a.parent = null; }
-        occupyTrench(sim, who, t);
-        sim.events.push({ t: sim.time, side: who.side, text: nm + ' has taken the trench it stormed and is moving up to hold it' });
+        target.takenBy = army.id;
+        const who = parentArmy || army, name = who.name;
+        if (parentArmy) rejoin(sim, army, parentArmy); else { army.charge = null; army.parent = null; }
+        occupyTrench(sim, who, target);
+        sim.events.push({ t: sim.time, side: who.side, text: name + ' has taken the trench it stormed and is moving up to hold it' });
         return;
       }
       // Someone else holds the trench, the enemy broke before the chargers got in, or there was no
       // trench to take: back to their own line, under fire from anyone still in range.
-      sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is returning to its own line' });
-      c.phase = 'retreat'; return;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is returning to its own line' });
+      attack.phase = 'retreat'; return;
     }
     // Each party makes for the stretch of the enemy line opposite it, and keeps clear of other chargers.
-    const p = t.mode === 'line' ? segClosest(t, a.x, a.y) : (a.nearPt || t);
-    const dx = p.x - a.x, dy = p.y - a.y, L = Math.hypot(dx, dy);
-    if (L > 1) {
+    const aimPoint = target.mode === 'line' ? closestOnLine(target, army.x, army.y) : (army.nearPt || target);
+    const dx = aimPoint.x - army.x, dy = aimPoint.y - army.y, distance = Math.hypot(dx, dy);
+    if (distance > 1) {
       // Come in square to the enemy line, so the two lines meet front to front instead of crossing.
       let want = Math.atan2(dy, dx);
-      if (t.mode === 'line' && L < 260) { const opp = t.facing + Math.PI; want = Math.cos(want - opp) >= 0 ? opp : t.facing; }
-      a.facing = turnToward(a.facing, want, 1.5 * dt);
+      if (target.mode === 'line' && distance < 260) { const opposite = target.facing + Math.PI; want = Math.cos(want - opposite) >= 0 ? opposite : target.facing; }
+      army.facing = turnToward(army.facing, want, 1.5 * dt);
     }
-    const rx = -Math.sin(t.facing), ry = Math.cos(t.facing);
-    for (const o of sim.armies) {
-      if (o === a || !o.alive || o.side !== a.side || !o.charge || o.charge.phase === 'retreat') continue;
-      const gap = (a.x - o.x) * rx + (a.y - o.y) * ry, need = (a.width + o.width) / 2 * 0.8;
-      if (Math.abs(gap) < need && dist(a.x, a.y, o.x, o.y) < need * 1.5) {
-        const sg = gap > 0 ? 1 : gap < 0 ? -1 : (a.id > o.id ? 1 : -1);
-        a.x += rx * sg * v * 0.7 * dt; a.y += ry * sg * v * 0.7 * dt;
+    const rightX = -Math.sin(target.facing), rightY = Math.cos(target.facing);
+    for (const other of sim.armies) {
+      if (other === army || !other.alive || other.side !== army.side || !other.charge || other.charge.phase === 'retreat') continue;
+      const gap = (army.x - other.x) * rightX + (army.y - other.y) * rightY, need = (army.width + other.width) / 2 * 0.8;
+      if (Math.abs(gap) < need && dist(army.x, army.y, other.x, other.y) < need * 1.5) {
+        const push = gap > 0 ? 1 : gap < 0 ? -1 : (army.id > other.id ? 1 : -1);
+        army.x += rightX * push * speed * 0.7 * dt; army.y += rightY * push * speed * 0.7 * dt;
       }
     }
     // Close to the enemy the party's line gives way wherever it would run into them, so it laps
     // round a curved trench instead of standing across it.
-    if (L < 320) {
-      const K = Math.max(5, Math.round(a.width / 60) + 1);
-      a.bend = wrapBend(sim, a, K);
-    } else a.bend = null;
-    const touching = a.near === t && a.nearDist <= C.CHARGE_REACH + 5;   // any part of the line has reached them
-    if (c.phase === 'melee' && c.reached) {
-      t.hitAt = sim.time;                                                // no repair work while men are fighting in the trench
-      if (t.entrenched && !behind(t, a)) {
+    if (distance < 320) {
+      const pointCount = Math.max(5, Math.round(army.width / 60) + 1);
+      army.bend = wrapBend(sim, army, pointCount);
+    } else army.bend = null;
+    const touching = army.near === target && army.nearDist <= C.CHARGE_REACH + 5;   // any part of the line has reached them
+    if (attack.phase === 'melee' && attack.reached) {
+      target.hitAt = sim.time;                                                // no repair work while men are fighting in the trench
+      if (target.entrenched && !behind(target, army)) {
         // The fight for the trench: defenders who lose too many men while it lasts are thrown out of it.
-        if (!t.storm || sim.time - t.storm.last > 6) t.storm = { n0: t.dots.length, lost0: t.lost };
-        t.storm.last = sim.time;
-        if (t.lost - t.storm.lost0 >= C.TRENCH_BREAK * t.storm.n0 && !t.takenBy && driveOut(sim, t, par || h)) {
-          sim.events.push({ t: sim.time, side: t.side, text: t.name + ' has been driven out of its trench', big: true });
+        if (!target.storm || sim.time - target.storm.last > 6) target.storm = { startDots: target.dots.length, lost0: target.lost };
+        target.storm.last = sim.time;
+        if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+          sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
           // Every party in that trench stops fighting; this one holds it until the army can move up.
-          for (const o of sim.armies) if (o !== a && o.alive && o.charge && o.charge.target === t.id && o.charge.phase !== 'retreat') o.charge.phase = 'retreat';
-          c.phase = 'take'; c.take = { x: t.sx, y: t.sy, facing: t.sf, width: t.sw, mode: 'line', bend: null, at: sim.time, from: t.id };
+          for (const other of sim.armies) if (other !== army && other.alive && other.charge && other.charge.target === target.id && other.charge.phase !== 'retreat') other.charge.phase = 'retreat';
+          attack.phase = 'take'; attack.take = { x: target.sx, y: target.sy, facing: target.lostFacing, width: target.lostWidth, mode: 'line', bend: null, at: sim.time, from: target.id };
           return;
         }
       }
     }
     // Once in the fight they stay in it unless the enemy really pulls away, so the state cannot flicker.
-    const far = c.phase === 'melee' ? (L > C.CHARGE_REACH + 60 && !(a.near === t && a.nearDist <= C.CHARGE_REACH + 40)) : (L > C.CHARGE_REACH && !touching);
+    const far = attack.phase === 'melee' ? (distance > C.CHARGE_REACH + 60 && !(army.near === target && army.nearDist <= C.CHARGE_REACH + 40)) : (distance > C.CHARGE_REACH && !touching);
     if (far) {
-      c.phase = 'advance';
-      const wire = t.entrenched && t.wire > 0 && L < C.WIRE_DEPTH + C.CHARGE_REACH && !behind(t, a) ? 1 - C.WIRE_SLOW * t.wire : 1;
-      c.inWire = wire < 1;
-      const step = Math.min(v * C.CHARGE_SPEED * wire * dt, Math.max(0, L - C.CHARGE_REACH));
-      if (L > 1) { a.x += dx / L * step; a.y += dy / L * step; }
-    } else if (c.phase !== 'melee') {
-      c.phase = 'melee';
-      if (!c.reached) {                                                    // once per charge
-        c.reached = true; sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has reached the enemy line' });
+      attack.phase = 'advance';
+      const wireFactor = target.entrenched && target.wire > 0 && distance < C.WIRE_DEPTH + C.CHARGE_REACH && !behind(target, army) ? 1 - C.WIRE_SLOW * target.wire : 1;
+      attack.inWire = wireFactor < 1;
+      const step = Math.min(speed * C.CHARGE_SPEED * wireFactor * dt, Math.max(0, distance - C.CHARGE_REACH));
+      if (distance > 1) { army.x += dx / distance * step; army.y += dy / distance * step; }
+    } else if (attack.phase !== 'melee') {
+      attack.phase = 'melee';
+      if (!attack.reached) {                                                    // once per charge
+        attack.reached = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has reached the enemy line' });
         // Parties that go in together are one charge: the trench is knocked about once, not once for each.
-        if (t.entrenched || t.digging) { if (sim.time - (t.bitAt || -999) > C.TRENCH_WAVE) { t.trench = Math.max(C.TRENCH_FLOOR, t.trench - C.TRENCH_BITE); t.wire = Math.max(0, (t.wire || 0) - C.WIRE_CHARGE); t.bitAt = sim.time; } t.hitAt = sim.time; }
+        if (target.entrenched || target.digging) { if (sim.time - (target.bitAt || -999) > C.TRENCH_WAVE) { target.trench = Math.max(C.TRENCH_FLOOR, target.trench - C.TRENCH_BITE); target.wire = Math.max(0, (target.wire || 0) - C.WIRE_CHARGE); target.bitAt = sim.time; } target.hitAt = sim.time; }
       }
     }
   }
   // Thrown out of its trench: the army leaves it and falls back in column behind where it stood,
   // shaken for a while. Its own assault party, if it has one out, is called home.
-  function driveOut(sim, t, from) {
-    if (!t.alive || !t.entrenched || t.parent) return false;
-    t.sx = t.x; t.sy = t.y; t.sf = t.facing; t.sw = t.width;
-    return rout(sim, t);
+  function driveOut(sim, army, from) {
+    if (!army.alive || !army.entrenched || army.parent) return false;
+    army.sx = army.x; army.sy = army.y; army.lostFacing = army.facing; army.lostWidth = army.width;
+    return rout(sim, army);
   }
   // Where a beaten army runs to: the end of the nearest road on its own edge of the map.
-  function roadEnd(sim, a) {
-    const x = a.side === 0 ? 70 : C.W - 70; let best = null, bd = Infinity;
-    for (const r of sim.roads) { const y = roadY(r, x), d = dist(a.x, a.y, x, y); if (d < bd) { bd = d; best = { x, y }; } }
-    return best || { x, y: a.y };
+  function roadEnd(sim, army) {
+    const x = army.side === 0 ? 70 : C.W - 70; let best = null, bestDist = Infinity;
+    for (const road of sim.roads) { const y = roadY(road, x), distance = dist(army.x, army.y, x, y); if (distance < bestDist) { bestDist = distance; best = { x, y }; } }
+    return best || { x, y: army.y };
   }
   // The army runs: out of its trench if it is in one, in column, for its fall-back line if it was given
   // one and for its road end if not. It takes no orders until it has its cohesion back.
-  function rout(sim, t) {
-    if (!t.alive || t.parent || t.charge || t.rout) return false;
-    if (t.entrenched) leaveTrench(sim, t);
-    t.entrenched = false; t.digging = false; t.dig = 0; t.leaving = 0; unTrench(t); t.storm = null;
-    t.routed = sim.time; t.noAutoDig = false; t.chase = null;
-    const det = detOf(sim, t); if (det && det.charge) det.charge.phase = 'retreat';
-    const fb = t.fallback, to = fb || roadEnd(sim, t);
-    t.fallback = null;
-    t.rout = { until: sim.time + C.ROUT_CONTROL, x: to.x, y: to.y, line: !!fb };
-    t.order = { x: to.x, y: to.y, entrench: !!fb, path: route(sim, t.x, t.y, to.x, to.y) }; t.withdraw = true;
-    toColumn(t);
+  function rout(sim, army) {
+    if (!army.alive || army.parent || army.charge || army.rout) return false;
+    if (army.entrenched) leaveTrench(sim, army);
+    army.entrenched = false; army.digging = false; army.dig = 0; army.leaving = 0; unTrench(army); army.storm = null;
+    army.routed = sim.time; army.noAutoDig = false; army.chase = null;
+    const party = detOf(sim, army); if (party && party.charge) party.charge.phase = 'retreat';
+    const fallback = army.fallback, goal = fallback || roadEnd(sim, army);
+    army.fallback = null;
+    army.rout = { until: sim.time + C.ROUT_CONTROL, x: goal.x, y: goal.y, line: !!fallback };
+    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; army.withdraw = true;
+    toColumn(army);
     return true;
   }
   // The player's (or the computer's) own order to retreat: the same as being broken.
-  function retreat(sim, a) {
-    if (!a.alive || a.parent || a.rout) return false;
-    if (a.charge) return false;
-    if (!rout(sim, a)) return false;
-    sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is retreating' + (a.rout.line ? ' to its fall-back line' : ' toward its road end') });
+  function retreat(sim, army) {
+    if (!army.alive || army.parent || army.rout) return false;
+    if (army.charge) return false;
+    if (!rout(sim, army)) return false;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is retreating' + (army.rout.line ? ' to its fall-back line' : ' toward its road end') });
     return true;
   }
   // A fall-back line: where the army goes, and digs in, when it is driven out or told to retreat.
   // Set on an old trench it snaps to it, and the army will move into that trench.
-  function setFallback(sim, a, x, y) {
-    if (!a.alive || a.parent) return false;
-    if (x == null) { a.fallback = null; return true; }
+  function setFallback(sim, army, x, y) {
+    if (!army.alive || army.parent) return false;
+    if (x == null) { army.fallback = null; return true; }
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    const w = workAt(sim, x, y, 110);
-    if (w) { const c = segClosest(w, x, y); x = c.x; y = c.y; }
-    a.fallback = { x, y, work: w ? w.id : null };
+    const work = workAt(sim, x, y, 110);
+    if (work) { const point = closestOnLine(work, x, y); x = point.x; y = point.y; }
+    army.fallback = { x, y, work: work ? work.id : null };
     return true;
   }
   // FILE sim/trench-works.js : wire and bunkers, old trenches left behind, re-occupying them, turning to face rear fire, joining a trench line.
   // Barbed wire and bunkers for the trench an army is dug into.
-  function cantFortify(sim, a, what) {
+  function cantFortify(sim, army, what) {
     const cost = what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
-    if (!a.alive || a.parent || !a.entrenched || a.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
-    if (what === 'wire' && a.wire >= 0.95) return 'The wire here is whole';
-    if (what === 'bunker' && a.bunker) return 'This trench has its bunkers';
-    if (a.storm && sim.time - a.storm.last < 8) return 'Not while the trench is being stormed';
-    if (sim.points[a.side] < cost) return 'Needs ' + cost + ' points';
+    if (!army.alive || army.parent || !army.entrenched || army.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
+    if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
+    if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
+    if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
+    if (sim.points[army.side] < cost) return 'Needs ' + cost + ' points';
     return '';
   }
-  function fortify(sim, a, what) {
-    if (cantFortify(sim, a, what)) return false;
-    sim.points[a.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
-    if (what === 'wire') a.wire = 1; else a.bunker = true;
-    sim.events.push({ t: sim.time, side: a.side, text: a.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
+  function fortify(sim, army, what) {
+    if (cantFortify(sim, army, what)) return false;
+    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
+    if (what === 'wire') army.wire = 1; else army.bunker = true;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
     return true;
   }
   // For each stretch of a charging line: how far it must hang back to stay CHARGE_REACH short of any enemy.
-  function wrapBend(sim, a, K) {
-    const fx = Math.cos(a.facing), fy = Math.sin(a.facing), b = new Array(K), keep = C.CHARGE_REACH - 12;
-    for (let k = 0; k < K; k++) {
+  function wrapBend(sim, army, pointCount) {
+    const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), bend = new Array(pointCount), keepOff = C.CHARGE_REACH - 12;
+    for (let k = 0; k < pointCount; k++) {
       // Tested at the point itself and half a step to either side, so a trench met end on cannot slip between two points.
-      const half = a.width / (K - 1) / 2;
-      let v = 0, guard = 40;
-      for (const off of [0, -half, half]) {
-        const lat = clamp((k / (K - 1) - 0.5) * a.width + off, -a.width / 2, a.width / 2), bx = a.x - fy * lat, by = a.y + fx * lat;
-        while (guard-- > 0 && enemyClear(sim, a.side, bx + fx * v, by + fy * v) < keep) v -= 12;
+      const half = army.width / (pointCount - 1) / 2;
+      let offset = 0, guard = 40;
+      for (const shift of [0, -half, half]) {
+        const lateral = clamp((k / (pointCount - 1) - 0.5) * army.width + shift, -army.width / 2, army.width / 2), baseX = army.x - frontY * lateral, baseY = army.y + frontX * lateral;
+        while (guard-- > 0 && enemyClear(sim, army.side, baseX + frontX * offset, baseY + frontY * offset) < keepOff) offset -= 12;
       }
-      b[k] = v;
+      bend[k] = offset;
     }
-    return b;
+    return bend;
   }
 
   // Move into a captured trench: laid straight at the captor's own frontage, fronting the nearest
   // enemy still on the field, trimmed clear of enemy formations like any new trench, then shaped.
-  function occupyTrench(sim, a, t) {
-    let e = null, bd = Infinity, pt = null;
-    for (const o of sim.armies) if (o.alive && o.side !== a.side) { const q = o.mode === 'line' ? segClosest(o, t.x, t.y) : o; const d = dist(q.x, q.y, t.x, t.y); if (d < bd) { bd = d; e = o; pt = q; } }
-    const ox = a.x, oy = a.y;
-    if (a.entrenched) leaveTrench(sim, a);
+  function occupyTrench(sim, army, trench) {
+    let enemy = null, bestDist = Infinity, enemyPoint = null;
+    for (const other of sim.armies) if (other.alive && other.side !== army.side) { const point = other.mode === 'line' ? closestOnLine(other, trench.x, trench.y) : other; const distance = dist(point.x, point.y, trench.x, trench.y); if (distance < bestDist) { bestDist = distance; enemy = other; enemyPoint = point; } }
+    const oldX = army.x, oldY = army.y;
+    if (army.entrenched) leaveTrench(sim, army);
     // The works of the trench just taken come with it: its bunkers, not its wire, which faced the other way.
-    let got = null;
-    for (let i = sim.works.length - 1; i >= 0; i--) if (sim.works[i].from === t.from || (t.id != null && sim.works[i].from === t.id)) { got = sim.works[i]; sim.works.splice(i, 1); break; }
-    a.x = t.x; a.y = t.y; a.mode = 'line';
-    a.depth = C.TRENCH_DEPTH; a.bend = null; a.pin = null; a.charge = null; a.order = null; a.leaving = 0;
-    const w = a.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
+    let oldWork = null;
+    for (let i = sim.works.length - 1; i >= 0; i--) if (sim.works[i].from === trench.from || (trench.id != null && sim.works[i].from === trench.id)) { oldWork = sim.works[i]; sim.works.splice(i, 1); break; }
+    army.x = trench.x; army.y = trench.y; army.mode = 'line';
+    army.depth = C.TRENCH_DEPTH; army.bend = null; army.pin = null; army.charge = null; army.order = null; army.leaving = 0;
+    const fullWidth = army.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
     // First choice: front the nearest enemy squarely. If that would lay the trench into another enemy
     // formation (captured trenches usually have enemy neighbours), keep to the line of the old trench
     // instead, turned whichever way is nearer to that enemy.
     // (Brian 12-06) A taken trench is turned round to face the enemy behind it: the old trench's own line,
     // facing back the way its defenders came from, unless the enemy is plainly the other way.
-    const rev = t.facing + Math.PI;
-    const tries = [threatTo(sim, a.side, t.x, t.y, t.facing, 1000) > 1.5 * threatTo(sim, a.side, t.x, t.y, rev, 1000) ? t.facing : rev];
-    if (pt) tries.push(Math.atan2(pt.y - t.y, pt.x - t.x));
-    for (const f of tries) {
-      a.x = t.x; a.y = t.y; a.facing = f;
-      layInPlace(sim, a, f === tries[tries.length - 1] ? Math.min(w, t.width) : w);
+    const reversed = trench.facing + Math.PI;
+    const tries = [threatTo(sim, army.side, trench.x, trench.y, trench.facing, 1000) > 1.5 * threatTo(sim, army.side, trench.x, trench.y, reversed, 1000) ? trench.facing : reversed];
+    if (enemyPoint) tries.push(Math.atan2(enemyPoint.y - trench.y, enemyPoint.x - trench.x));
+    for (const facing of tries) {
+      army.x = trench.x; army.y = trench.y; army.facing = facing;
+      layInPlace(sim, army, facing === tries[tries.length - 1] ? Math.min(fullWidth, trench.width) : fullWidth);
       let clear = true;
-      for (let k = 0; k <= 8 && clear; k++) { const l = (k / 8 - 0.5) * a.width; if (enemyClear(sim, a.side, a.x - Math.sin(f) * l, a.y + Math.cos(f) * l) < 60) clear = false; }
-      if (clear && a.width >= Math.min(w, t.width) * 0.5) break;
+      for (let k = 0; k <= 8 && clear; k++) { const lateral = (k / 8 - 0.5) * army.width; if (enemyClear(sim, army.side, army.x - Math.sin(facing) * lateral, army.y + Math.cos(facing) * lateral) < 60) clear = false; }
+      if (clear && army.width >= Math.min(fullWidth, trench.width) * 0.5) break;
     }
-    a.how = 'occupy@' + (sim.time | 0);
-    autoBend(sim, a);
-    trimFriendly(sim, a); trimEnemy(sim, a);
+    army.how = 'occupy@' + (sim.time | 0);
+    autoBend(sim, army);
+    trimFriendly(sim, army); trimEnemy(sim, army);
     // The trench is there already, but it only protects them once the men are in it.
-    a.entrenched = false; a.digging = true; a.dig = 0.85; a.redug = true; a.trench = C.TRENCH_FLOOR; a.wire = 0; a.bunker = !!(got && got.bunker);
-    computeBody(a); a.laidBody = a.body.slice(); a.body = [];
-    a.digAt = { x: a.x, y: a.y }; a.x = ox; a.y = oy; computeBody(a);
+    army.entrenched = false; army.digging = true; army.dig = 0.85; army.redug = true; army.trench = C.TRENCH_FLOOR; army.wire = 0; army.bunker = !!(oldWork && oldWork.bunker);
+    computeBody(army); army.laidBody = army.body.slice(); army.body = [];
+    army.digAt = { x: army.x, y: army.y }; army.x = oldX; army.y = oldY; computeBody(army);
   }
 
   // How much enemy strength stands toward one facing from a point: men weighted by how squarely in front and how near.
   // Beaten armies on the run do not count.
-  function threatTo(sim, side, x, y, f, reach) {
-    let n = 0;
-    for (const o of sim.armies) if (o.alive && o.side !== side && !o.rout && o.dots.length) {
-      const q = o.mode === 'line' ? segClosest(o, x, y) : o, d = dist(q.x, q.y, x, y);
-      if (d > reach || d < 1) continue;
-      const c = Math.cos(Math.atan2(q.y - y, q.x - x) - f);
-      if (c > 0) n += o.dots.length * c / Math.max(200, d);
+  function threatTo(sim, side, x, y, facing, reach) {
+    let threat = 0;
+    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !enemy.rout && enemy.dots.length) {
+      const point = enemy.mode === 'line' ? closestOnLine(enemy, x, y) : enemy, distance = dist(point.x, point.y, x, y);
+      if (distance > reach || distance < 1) continue;
+      const squareness = Math.cos(Math.atan2(point.y - y, point.x - x) - facing);
+      if (squareness > 0) threat += enemy.dots.length * squareness / Math.max(200, distance);
     }
-    return n;
+    return threat;
   }
   // An army in a trench being shot from behind, with no enemy worth the name in front, turns the trench round:
   // a short re-dig (REFACE_DIG of the way dug already), facing the enemy behind it. Wire, strung the other way, is lost.
-  function reface(sim, a, dt) {
-    if (!a.entrenched || a.parent || a.rout || detOf(sim, a) || a.mode !== 'line') { a.rearFor = 0; return; }
-    a.rearFor = a.rear ? (a.rearFor || 0) + dt : Math.max(0, (a.rearFor || 0) - dt);
-    if (a.rearFor < C.REFACE_AFTER || sim.time - (a.refaced || -999) < 60) return;
-    const back = a.facing + Math.PI;
-    if (threatTo(sim, a.side, a.x, a.y, back, C.FIRE + 150) <= 1.5 * threatTo(sim, a.side, a.x, a.y, a.facing, C.FIRE + 150)) return;
-    a.rearFor = 0; a.refaced = sim.time;
-    a.facing = back; if (a.bend) a.bend = a.bend.map(v => -v).reverse();
-    a.wire = 0; a.entrenched = false; a.digging = true; a.digAt = null; a.dig = C.REFACE_DIG; a.redug = true;
-    trimFriendly(sim, a); trimEnemy(sim, a);
-    sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is turning its trench round to face the enemy behind it', x: a.x, y: a.y });
+  function reface(sim, army, dt) {
+    if (!army.entrenched || army.parent || army.rout || detOf(sim, army) || army.mode !== 'line') { army.rearFor = 0; return; }
+    army.rearFor = army.rear ? (army.rearFor || 0) + dt : Math.max(0, (army.rearFor || 0) - dt);
+    if (army.rearFor < C.REFACE_AFTER || sim.time - (army.refaced || -999) < 60) return;
+    const back = army.facing + Math.PI;
+    if (threatTo(sim, army.side, army.x, army.y, back, C.FIRE + 150) <= 1.5 * threatTo(sim, army.side, army.x, army.y, army.facing, C.FIRE + 150)) return;
+    army.rearFor = 0; army.refaced = sim.time;
+    army.facing = back; if (army.bend) army.bend = army.bend.map(offset => -offset).reverse();
+    army.wire = 0; army.entrenched = false; army.digging = true; army.digAt = null; army.dig = C.REFACE_DIG; army.redug = true;
+    trimFriendly(sim, army); trimEnemy(sim, army);
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is turning its trench round to face the enemy behind it', x: army.x, y: army.y });
   }
 
-  function joinTrench(sim, a, w, facesEnemy, range) {
-    const trenches = friendTrenches(sim, a);
-    let t = null, bd = range + 200;
-    for (const o of trenches) { const p = segClosest(o, a.x, a.y); const d = dist(p.x, p.y, a.x, a.y); if (d < bd) { bd = d; t = o; } }
-    if (!t) return false;
-    const rx0 = -Math.sin(t.facing), ry0 = Math.cos(t.facing);
-    const first = ((a.x - t.x) * rx0 + (a.y - t.y) * ry0) >= 0 ? 1 : -1;
+  function joinTrench(sim, army, width, facesEnemy, range) {
+    const trenches = friendTrenches(sim, army);
+    let trench = null, bestDist = range + 200;
+    for (const other of trenches) { const closest = closestOnLine(other, army.x, army.y); const distance = dist(closest.x, closest.y, army.x, army.y); if (distance < bestDist) { bestDist = distance; trench = other; } }
+    if (!trench) return false;
+    const rightX = -Math.sin(trench.facing), rightY = Math.cos(trench.facing);
+    const first = ((army.x - trench.x) * rightX + (army.y - trench.y) * rightY) >= 0 ? 1 : -1;
     for (const dir of [first, -first]) {
-      let cur = t, wx = rx0 * dir, wy = ry0 * dir;
+      let cur = trench, walkX = rightX * dir, walkY = rightY * dir;
       for (let k = 0; k < 8; k++) {
-        const ex = cur.x + wx * (cur.width / 2 + 4), ey = cur.y + wy * (cur.width / 2 + 4);
-        const px = ex + wx * w / 2, py = ey + wy * w / 2;
-        const next = trenches.find(o => { if (o === cur) return false; const q = segClosest(o, px, py); return dist(q.x, q.y, px, py) < w / 2 - 10; });
+        const endX = cur.x + walkX * (cur.width / 2 + 4), endY = cur.y + walkY * (cur.width / 2 + 4);
+        const probeX = endX + walkX * width / 2, probeY = endY + walkY * width / 2;
+        const next = trenches.find(other => { if (other === cur) return false; const point = closestOnLine(other, probeX, probeY); return dist(point.x, point.y, probeX, probeY) < width / 2 - 10; });
         if (next) {
-          const ux = -Math.sin(next.facing), uy = Math.cos(next.facing);
-          const sgn = ux * wx + uy * wy >= 0 ? 1 : -1;
-          cur = next; wx = ux * sgn; wy = uy * sgn; continue;
+          const lineX = -Math.sin(next.facing), lineY = Math.cos(next.facing);
+          const flip = lineX * walkX + lineY * walkY >= 0 ? 1 : -1;
+          cur = next; walkX = lineX * flip; walkY = lineY * flip; continue;
         }
         // The open end of the neighbour's trench, where the two will meet.
-        const crx = -Math.sin(cur.facing), cry = Math.cos(cur.facing), outward = wx * crx + wy * cry >= 0;
-        const eb = cur.bend ? cur.bend[outward ? cur.bend.length - 1 : 0] : 0;
-        const jx = ex + Math.cos(cur.facing) * eb, jy = ey + Math.sin(cur.facing) * eb;
+        const curRightX = -Math.sin(cur.facing), curRightY = Math.cos(cur.facing), outward = walkX * curRightX + walkY * curRightY >= 0;
+        const endBend = cur.bend ? cur.bend[outward ? cur.bend.length - 1 : 0] : 0;
+        const jointX = endX + Math.cos(cur.facing) * endBend, jointY = endY + Math.sin(cur.facing) * endBend;
         // With no enemy near, carry straight on. In contact, hinge at the joint and front the enemy.
-        const facing = facesEnemy ? a.facing : cur.facing;
-        let ux = -Math.sin(facing), uy = Math.cos(facing), sg = 1;
-        if (ux * wx + uy * wy < 0) { ux = -ux; uy = -uy; sg = -1; }
-        if (dist(jx, jy, a.x, a.y) > range) break;      // the open end is too far: dig where we are
-        const len = extent(sim, a.side, jx, jy, ux, uy, w);
-        if (len < w * 0.5) break;
-        a.facing = facing; a.width = len;
-        a.x = jx + ux * len / 2; a.y = jy + uy * len / 2;
-        a.pin = { end: sg < 0, v: facesEnemy ? 0 : eb };
-        if (!facesEnemy) { a.x -= Math.cos(facing) * eb; a.y -= Math.sin(facing) * eb; }
+        const facing = facesEnemy ? army.facing : cur.facing;
+        let lineX = -Math.sin(facing), lineY = Math.cos(facing), runSign = 1;
+        if (lineX * walkX + lineY * walkY < 0) { lineX = -lineX; lineY = -lineY; runSign = -1; }
+        if (dist(jointX, jointY, army.x, army.y) > range) break;      // the open end is too far: dig where we are
+        const length = extent(sim, army.side, jointX, jointY, lineX, lineY, width);
+        if (length < width * 0.5) break;
+        army.facing = facing; army.width = length;
+        army.x = jointX + lineX * length / 2; army.y = jointY + lineY * length / 2;
+        army.pin = { end: runSign < 0, v: facesEnemy ? 0 : endBend };
+        if (!facesEnemy) { army.x -= Math.cos(facing) * endBend; army.y -= Math.sin(facing) * endBend; }
         return true;
       }
     }
     // Both ends are taken or blocked: dig a support trench just behind the line.
-    const q0 = segClosest(t, a.x, a.y);
-    if (!facesEnemy && dist(q0.x, q0.y, a.x, a.y) < 60) {
-      const q = q0;
-      a.facing = t.facing;
-      a.x = clamp(q.x - Math.cos(t.facing) * 75, 20, C.W - 20); a.y = clamp(q.y - Math.sin(t.facing) * 75, 20, C.H - 20);
+    const nearest = closestOnLine(trench, army.x, army.y);
+    if (!facesEnemy && dist(nearest.x, nearest.y, army.x, army.y) < 60) {
+      const point = nearest;
+      army.facing = trench.facing;
+      army.x = clamp(point.x - Math.cos(trench.facing) * 75, 20, C.W - 20); army.y = clamp(point.y - Math.sin(trench.facing) * 75, 20, C.H - 20);
     }
     return false;
   }
 
   // FILE sim/army-update.js : each army's per-tick state: contact, deploying, digging, marching, linking up with friends, moving its dots.
-  function nearestEnemyAnywhere(sim, a) {
-    let best = null, bd = Infinity;
-    for (const o of sim.armies) if (o.alive && o.side !== a.side) {
-      const d = dist(a.x, a.y, o.x, o.y); if (d < bd) { bd = d; best = o; }
+  function nearestEnemyAnywhere(sim, army) {
+    let best = null, bestDist = Infinity;
+    for (const enemy of sim.armies) if (enemy.alive && enemy.side !== army.side) {
+      const distance = dist(army.x, army.y, enemy.x, enemy.y); if (distance < bestDist) { bestDist = distance; best = enemy; }
     }
     return best;
   }
 
   /* ---------- one tick ---------- */
 
-  function turnToward(cur, want, max) {
-    let d = want - cur;
-    while (d > Math.PI) d -= 2 * Math.PI;
-    while (d < -Math.PI) d += 2 * Math.PI;
-    return cur + clamp(d, -max, max);
+  function turnToward(current, want, max) {
+    let turn = want - current;
+    while (turn > Math.PI) turn -= 2 * Math.PI;
+    while (turn < -Math.PI) turn += 2 * Math.PI;
+    return current + clamp(turn, -max, max);
   }
 
   // A deployed line with no orders shuffles sideways until its end meets the end of the
   // nearest friendly line: gaps close, and lines standing on top of each other move apart.
-  function linkUp(sim, a, dt, v) {
-    const rxa = -Math.sin(a.facing), rya = Math.cos(a.facing);
-    let best = null, bestGap = C.LINK_RANGE, bestDelta = 0, bx = 0, by = 0;
-    for (const b of sim.armies) {
-      if (!b.alive || b === a || b.side !== a.side || b.mode !== 'line' || b.charge) continue;
-      if (Math.cos(a.facing - b.facing) < 0.3) continue;      // facing different ways: not one front
-      const fx = Math.cos(b.facing), fy = Math.sin(b.facing), rx = -fy, ry = fx;
-      const s = (a.x - b.x) * rx + (a.y - b.y) * ry, f = (a.x - b.x) * fx + (a.y - b.y) * fy;
-      if (Math.abs(f) > 320) continue;
-      const side = s > 0 ? 1 : s < 0 ? -1 : (a.id > b.id ? 1 : -1);
-      const want = b.width / 2 + a.width / 2 * Math.abs(rxa * rx + rya * ry) + 6;
-      const gap = Math.abs(s) - want;                          // negative means overlapping
-      if (gap < bestGap) { bestGap = gap; best = b; bestDelta = side * want - s; bx = rx; by = ry; }
+  function linkUp(sim, army, dt, speed) {
+    const ownRightX = -Math.sin(army.facing), ownRightY = Math.cos(army.facing);
+    let bestFriend = null, bestGap = C.LINK_RANGE, bestDelta = 0, bestRightX = 0, bestRightY = 0;
+    for (const friend of sim.armies) {
+      if (!friend.alive || friend === army || friend.side !== army.side || friend.mode !== 'line' || friend.charge) continue;
+      if (Math.cos(army.facing - friend.facing) < 0.3) continue;      // facing different ways: not one front
+      const frontX = Math.cos(friend.facing), frontY = Math.sin(friend.facing), rightX = -frontY, rightY = frontX;
+      const sideOffset = (army.x - friend.x) * rightX + (army.y - friend.y) * rightY, forwardOffset = (army.x - friend.x) * frontX + (army.y - friend.y) * frontY;
+      if (Math.abs(forwardOffset) > 320) continue;
+      const side = sideOffset > 0 ? 1 : sideOffset < 0 ? -1 : (army.id > friend.id ? 1 : -1);
+      const spacing = friend.width / 2 + army.width / 2 * Math.abs(ownRightX * rightX + ownRightY * rightY) + 6;
+      const gap = Math.abs(sideOffset) - spacing;                          // negative means overlapping
+      if (gap < bestGap) { bestGap = gap; bestFriend = friend; bestDelta = side * spacing - sideOffset; bestRightX = rightX; bestRightY = rightY; }
     }
-    if (!best || Math.abs(bestDelta) < 4) return;
-    const step = Math.min(Math.abs(bestDelta), v * C.LINE_ADV * dt) * Math.sign(bestDelta);
-    const nx = clamp(a.x + bx * step, 20, C.W - 20), ny = clamp(a.y + by * step, 20, C.H - 20);
+    if (!bestFriend || Math.abs(bestDelta) < 4) return;
+    const step = Math.min(Math.abs(bestDelta), speed * C.LINE_ADV * dt) * Math.sign(bestDelta);
+    const newX = clamp(army.x + bestRightX * step, 20, C.W - 20), newY = clamp(army.y + bestRightY * step, 20, C.H - 20);
     // Never shuffle into the enemy.
-    for (const k of [-0.5, 0, 0.5]) {
-      const ox = rxa * a.width * k, oy = rya * a.width * k;
-      const c1 = enemyClear(sim, a.side, nx + ox, ny + oy);
-      if (c1 < C.MIN_GAP && c1 < enemyClear(sim, a.side, a.x + ox, a.y + oy)) return;
+    for (const along of [-0.5, 0, 0.5]) {
+      const offsetX = ownRightX * army.width * along, offsetY = ownRightY * army.width * along;
+      const clearance = enemyClear(sim, army.side, newX + offsetX, newY + offsetY);
+      if (clearance < C.MIN_GAP && clearance < enemyClear(sim, army.side, army.x + offsetX, army.y + offsetY)) return;
     }
-    a.x = nx; a.y = ny;
+    army.x = newX; army.y = newY;
   }
 
   // Slide a line back inside the map if either end hangs over the edge.
-  function keepOnMap(a) {
-    if (a.entering) { if (a.x > 40 && a.x < C.W - 40) a.entering = false; else return; }    // still marching on from off the map
-    const rx = -Math.sin(a.facing), ry = Math.cos(a.facing), m = 12;
-    a.width = Math.min(a.width, Math.abs(rx) > 0.02 ? (C.W - 2 * m) / Math.abs(rx) : Infinity, Math.abs(ry) > 0.02 ? (C.H - 2 * m) / Math.abs(ry) : Infinity);
-    const hx = Math.abs(rx) * a.width / 2, hy = Math.abs(ry) * a.width / 2;
-    a.x = clamp(a.x, m + hx, C.W - m - hx); a.y = clamp(a.y, m + hy, C.H - m - hy);
+  function keepOnMap(army) {
+    if (army.entering) { if (army.x > 40 && army.x < C.W - 40) army.entering = false; else return; }    // still marching on from off the map
+    const rightX = -Math.sin(army.facing), rightY = Math.cos(army.facing), margin = 12;
+    army.width = Math.min(army.width, Math.abs(rightX) > 0.02 ? (C.W - 2 * margin) / Math.abs(rightX) : Infinity, Math.abs(rightY) > 0.02 ? (C.H - 2 * margin) / Math.abs(rightY) : Infinity);
+    const halfX = Math.abs(rightX) * army.width / 2, halfY = Math.abs(rightY) * army.width / 2;
+    army.x = clamp(army.x, margin + halfX, C.W - margin - halfX); army.y = clamp(army.y, margin + halfY, C.H - margin - halfY);
   }
 
-  function updateState(sim, a, dt) {
-    const e = a.near, d = a.nearDist;
+  function updateState(sim, army, dt) {
+    const enemy = army.near, enemyDist = army.nearDist;
     // The ground sets the pace: taken from the way the army moved last tick.
-    { const mx = a.x - (a.px === undefined ? a.x : a.px), my = a.y - (a.py === undefined ? a.y : a.py), m = Math.hypot(mx, my);
-      if (m > 0.01) a.pace = paceAt(sim, a.x, a.y, mx / m, my / m, a.mode === 'column' && !!a.order);
-      else if (a.mode === 'column' && a.order) { const w = a.order.path && a.order.path[0] || a.order, L = Math.hypot(w.x - a.x, w.y - a.y) || 1; a.pace = paceAt(sim, a.x, a.y, (w.x - a.x) / L, (w.y - a.y) / L, true); }
-      else a.pace = 1;
-      a.px = a.x; a.py = a.y; }
-    const v = speedOf(a.dots.length) * (a.pace || 1);
-    if (a.rout) {
+    { const moveX = army.x - (army.px === undefined ? army.x : army.px), moveY = army.y - (army.py === undefined ? army.y : army.py), moved = Math.hypot(moveX, moveY);
+      if (moved > 0.01) army.pace = paceAt(sim, army.x, army.y, moveX / moved, moveY / moved, army.mode === 'column' && !!army.order);
+      else if (army.mode === 'column' && army.order) { const waypoint = army.order.path && army.order.path[0] || army.order, length = Math.hypot(waypoint.x - army.x, waypoint.y - army.y) || 1; army.pace = paceAt(sim, army.x, army.y, (waypoint.x - army.x) / length, (waypoint.y - army.y) / length, true); }
+      else army.pace = 1;
+      army.px = army.x; army.py = army.y; }
+    const speed = speedOf(army.dots.length) * (army.pace || 1);
+    if (army.rout) {
       // Cohesion comes back with time, or on getting near where it was running to.
-      const r = a.rout;
-      if (sim.time >= r.until || !a.order || a.mode !== 'column' || dist(a.x, a.y, r.x, r.y) < C.ROUT_NEAR) {
-        a.rout = null;
-        if (!r.line) { a.order = null; a.withdraw = false; }       // at a fall-back line it carries on and digs in
-        sim.events.push({ t: sim.time, side: a.side, text: a.name + ' has rallied and takes orders again', x: a.x, y: a.y });
+      const rout = army.rout;
+      if (sim.time >= rout.until || !army.order || army.mode !== 'column' || dist(army.x, army.y, rout.x, rout.y) < C.ROUT_NEAR) {
+        army.rout = null;
+        if (!rout.line) { army.order = null; army.withdraw = false; }       // at a fall-back line it carries on and digs in
+        sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has rallied and takes orders again', x: army.x, y: army.y });
       }
     }
-    if (a.mode === 'column') {
-      if (a.rout) a.withdraw = true;
-      else if (a.withdraw && (!e || d > C.CONTACT + 80)) a.withdraw = false;
+    if (army.mode === 'column') {
+      if (army.rout) army.withdraw = true;
+      else if (army.withdraw && (!enemy || enemyDist > C.CONTACT + 80)) army.withdraw = false;
       // Deploy on contact, or as soon as a deployed enemy line has us in range.
-      if (e && !a.withdraw && (d < C.CONTACT || (d < rangeOf(e, a) - 25 && e.mode === 'line'))) { deploy(sim, a, e); return; }
+      if (enemy && !army.withdraw && (enemyDist < C.CONTACT || (enemyDist < rangeOf(enemy, army) - 25 && enemy.mode === 'line'))) { deploy(sim, army, enemy); return; }
       // An enemy battery close by, moving or not: form line and shoot it. (Not while pulling back from a fight.)
-      if (a.gunNear && !a.withdraw && !a.rout && !a.entering && a.gunDist < C.FIRE - 10) {
-        const g = a.gunNear, chase = a.order && a.order.gun === g.id ? g.id : a.chase;
-        deploy(sim, a, { mode: 'line', x: g.x, y: g.y }); a.chase = chase; return;
+      if (army.gunNear && !army.withdraw && !army.rout && !army.entering && army.gunDist < C.FIRE - 10) {
+        const gun = army.gunNear, chase = army.order && army.order.gun === gun.id ? gun.id : army.chase;
+        deploy(sim, army, { mode: 'line', x: gun.x, y: gun.y }); army.chase = chase; return;
       }
       // Ordered to attack a battery: keep after it wherever it goes, for as long as it can be seen.
-      if (a.order && a.order.gun != null) {
-        const g = gunById(sim, a.order.gun);
-        if (!g || !sees(sim, a.side, g)) { a.order.gun = null; }
-        else if (dist(g.x, g.y, a.order.x, a.order.y) > 50) { a.order.x = g.x; a.order.y = g.y; a.order.path = route(sim, a.x, a.y, g.x, g.y); }
+      if (army.order && army.order.gun != null) {
+        const gun = gunById(sim, army.order.gun);
+        if (!gun || !sees(sim, army.side, gun)) { army.order.gun = null; }
+        else if (dist(gun.x, gun.y, army.order.x, army.order.y) > 50) { army.order.x = gun.x; army.order.y = gun.y; army.order.path = route(sim, army.x, army.y, gun.x, gun.y); }
       }
-      if (a.order) {
+      if (army.order) {
         // March by the planned route, one point after another; the last point is the destination itself.
-        const path = a.order.path, final = !path || path.length <= 1, w = final ? a.order : path[0];
-        const dx = w.x - a.x, dy = w.y - a.y, L = Math.hypot(dx, dy);
-        if (L <= v * dt + 1 && !final) { a.x = w.x; a.y = w.y; path.shift(); }
-        else if (L <= v * dt + 1) { a.x = a.order.x; a.y = a.order.y; const dig = a.order.entrench; a.order = null; if (dig) { a.rout = null; entrench(sim, a, true); return; } }
+        const path = army.order.path, final = !path || path.length <= 1, waypoint = final ? army.order : path[0];
+        const dx = waypoint.x - army.x, dy = waypoint.y - army.y, length = Math.hypot(dx, dy);
+        if (length <= speed * dt + 1 && !final) { army.x = waypoint.x; army.y = waypoint.y; path.shift(); }
+        else if (length <= speed * dt + 1) { army.x = army.order.x; army.y = army.order.y; const dig = army.order.entrench; army.order = null; if (dig) { army.rout = null; entrench(sim, army, true); return; } }
         else {
-          a.heading = Math.atan2(dy, dx);
-          const nx = a.x + dx / L * v * dt, ny = a.y + dy / L * v * dt;
+          army.heading = Math.atan2(dy, dx);
+          const newX = army.x + dx / length * speed * dt, newY = army.y + dy / length * speed * dt;
           // An enemy formation is a wall: a column cannot march through it.
-          const c1 = enemyClear(sim, a.side, nx, ny);
-          if (c1 < 60 && c1 < enemyClear(sim, a.side, a.x, a.y)) {
-            if (!a.rout) { a.order = null; a.withdraw = false; return; }
+          const clearance = enemyClear(sim, army.side, newX, newY);
+          if (clearance < 60 && clearance < enemyClear(sim, army.side, army.x, army.y)) {
+            if (!army.rout) { army.order = null; army.withdraw = false; return; }
             // Running men do not stop at an enemy in the way: they shy away from him and look for another way round.
-            const q = a.nearPt || a.near, ex = q ? a.x - q.x : 0, ey = q ? a.y - q.y : 0, E = Math.hypot(ex, ey);
-            if (E > 1) { const fx = a.x + ex / E * v * dt, fy = a.y + ey / E * v * dt; if (fx > 40 && fy > 40 && fx < C.W - 40 && fy < C.H - 40 && enemyClear(sim, a.side, fx, fy) >= enemyClear(sim, a.side, a.x, a.y)) { a.x = fx; a.y = fy; } }
-            a.order.path = null;                                   // the planned way is shut: straight for home from here
+            const nearPoint = army.nearPt || army.near, awayX = nearPoint ? army.x - nearPoint.x : 0, awayY = nearPoint ? army.y - nearPoint.y : 0, awayLength = Math.hypot(awayX, awayY);
+            if (awayLength > 1) { const fleeX = army.x + awayX / awayLength * speed * dt, fleeY = army.y + awayY / awayLength * speed * dt; if (fleeX > 40 && fleeY > 40 && fleeX < C.W - 40 && fleeY < C.H - 40 && enemyClear(sim, army.side, fleeX, fleeY) >= enemyClear(sim, army.side, army.x, army.y)) { army.x = fleeX; army.y = fleeY; } }
+            army.order.path = null;                                   // the planned way is shut: straight for home from here
             return;
           }
-          a.x = nx; a.y = ny;
+          army.x = newX; army.y = newY;
         }
-        const last = a.trail[a.trail.length - 1];
-        if (!last || dist(last.x, last.y, a.x, a.y) >= 5) {
-          a.trail.push({ x: a.x, y: a.y });
-          const maxPts = Math.ceil(a.dots.length / C.COL_ABREAST) * C.COL_RANK / 5 + 12;
-          if (a.trail.length > maxPts) a.trail.splice(0, a.trail.length - maxPts);
+        const last = army.trail[army.trail.length - 1];
+        if (!last || dist(last.x, last.y, army.x, army.y) >= 5) {
+          army.trail.push({ x: army.x, y: army.y });
+          const maxPoints = Math.ceil(army.dots.length / C.COL_ABREAST) * C.COL_RANK / 5 + 12;
+          if (army.trail.length > maxPoints) army.trail.splice(0, army.trail.length - maxPoints);
         }
       }
       return;
     }
     // --- deployed in line ---
-    if (a.charge) { updateCharge(sim, a, dt, v); return; }
-    if (a.leaving > 0) {
-      a.leaving -= dt;
-      if (a.leaving <= 0) { a.leaving = 0; leaveTrench(sim, a); a.entrenched = false; a.dig = 0; unTrench(a); }
+    if (army.charge) { updateCharge(sim, army, dt, speed); return; }
+    if (army.leaving > 0) {
+      army.leaving -= dt;
+      if (army.leaving <= 0) { army.leaving = 0; leaveTrench(sim, army); army.entrenched = false; army.dig = 0; unTrench(army); }
       return;
     }
-    if (a.entrenched) return;                  // immobile, facing fixed
-    if (a.digging) {
-      if (a.digAt) {                                   // still walking to where the trench will be
-        const dx = a.digAt.x - a.x, dy = a.digAt.y - a.y, L = Math.hypot(dx, dy), step = v * dt;
-        const arrive = () => { a.digAt = null; a.laidBody = null; if (a.bend) a.bend = limitBend(sim, a, a.bend); trimFriendly(sim, a); trimEnemy(sim, a); };   // the enemy may have moved up meanwhile
-        if (L <= step + 1) { a.x = a.digAt.x; a.y = a.digAt.y; arrive(); }
+    if (army.entrenched) return;                  // immobile, facing fixed
+    if (army.digging) {
+      if (army.digAt) {                                   // still walking to where the trench will be
+        const dx = army.digAt.x - army.x, dy = army.digAt.y - army.y, length = Math.hypot(dx, dy), step = speed * dt;
+        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); };   // the enemy may have moved up meanwhile
+        if (length <= step + 1) { army.x = army.digAt.x; army.y = army.digAt.y; arrive(); }
         else {
           // The enemy is a wall on the way there too: a line that would walk into them stops and digs where it stands.
-          const mx = dx / L * step, my = dy / L * step; let blocked = false;
-          for (const p of a.body) { const c1 = enemyClear(sim, a.side, p.x + mx, p.y + my, true); if (c1 < 60 && c1 < enemyClear(sim, a.side, p.x, p.y, true)) { blocked = true; break; } }
-          if (blocked) arrive(); else { a.x += mx; a.y += my; }
+          const moveX = dx / length * step, moveY = dy / length * step; let blocked = false;
+          for (const point of army.body) { const clearance = enemyClear(sim, army.side, point.x + moveX, point.y + moveY, true); if (clearance < 60 && clearance < enemyClear(sim, army.side, point.x, point.y, true)) { blocked = true; break; } }
+          if (blocked) arrive(); else { army.x += moveX; army.y += moveY; }
         }
         return;
       }
-      if (a.formed > 0.8) a.dig += dt / C.DIG_TIME;   // digging starts once the men are in place
-      if (a.dig >= 1) {
-        a.dig = 1; a.digging = false; a.entrenched = true;
-        if (a.bend) a.bend = limitBend(sim, a, a.bend);
-        trimFriendly(sim, a); trimEnemy(sim, a);
-        if (!a.redug) sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is entrenched' });   // say it once, not on every reshape
-        a.redug = false;
+      if (army.formed > 0.8) army.dig += dt / C.DIG_TIME;   // digging starts once the men are in place
+      if (army.dig >= 1) {
+        army.dig = 1; army.digging = false; army.entrenched = true;
+        if (army.bend) army.bend = limitBend(sim, army, army.bend);
+        trimFriendly(sim, army); trimEnemy(sim, army);
+        if (!army.redug) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is entrenched' });   // say it once, not on every reshape
+        army.redug = false;
       }
       return;
     }
     // A line left with no orders does not stand in the open trading fire with a trench: it digs in opposite.
-    if (!a.order && a.firing && e && e.entrenched && !a.parent && !a.noAutoDig && a.formed > 0.8) {
-      a.vsTrench = (a.vsTrench || 0) + dt;
-      if (a.vsTrench > C.AUTO_DIG) { a.vsTrench = 0; sim.events.push({ t: sim.time, side: a.side, text: a.name + ' is digging in opposite the enemy trench' }); entrench(sim, a); return; }
-    } else a.vsTrench = 0;
-    const inContact = e && d < Math.max(C.RELEASE, rangeOf(e, a), rangeOf(a, e));   // in touch as long as either side can shoot
+    if (!army.order && army.firing && enemy && enemy.entrenched && !army.parent && !army.noAutoDig && army.formed > 0.8) {
+      army.vsTrench = (army.vsTrench || 0) + dt;
+      if (army.vsTrench > C.AUTO_DIG) { army.vsTrench = 0; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is digging in opposite the enemy trench' }); entrench(sim, army); return; }
+    } else army.vsTrench = 0;
+    const inContact = enemy && enemyDist < Math.max(C.RELEASE, rangeOf(enemy, army), rangeOf(army, enemy));   // in touch as long as either side can shoot
     if (inContact) {
-      const p = aimPoint(a, e);
-      a.facing = turnToward(a.facing, Math.atan2(p.y - a.y, p.x - a.x), C.LINE_TURN * dt);
+      const point = aimPoint(army, enemy);
+      army.facing = turnToward(army.facing, Math.atan2(point.y - army.y, point.x - army.x), C.LINE_TURN * dt);
     }
     // No enemy troops at hand but a battery in reach: front it. One it was sent to attack that has got
     // out of range is followed.
-    if (!inContact && a.gunNear && a.gunDist < C.FIRE + 60) a.facing = turnToward(a.facing, Math.atan2(a.gunNear.y - a.y, a.gunNear.x - a.x), C.LINE_TURN * 2 * dt);
-    if (a.chase != null && !a.order) {
-      const g = gunById(sim, a.chase);
-      if (!g || !sees(sim, a.side, g)) a.chase = null;
-      else if (!inContact && a.gunNear === g && a.gunDist > C.FIRE - 30) { if (orderMove(sim, a, g.x, g.y) && a.order) a.order.gun = g.id; }
+    if (!inContact && army.gunNear && army.gunDist < C.FIRE + 60) army.facing = turnToward(army.facing, Math.atan2(army.gunNear.y - army.y, army.gunNear.x - army.x), C.LINE_TURN * 2 * dt);
+    if (army.chase != null && !army.order) {
+      const gun = gunById(sim, army.chase);
+      if (!gun || !sees(sim, army.side, gun)) army.chase = null;
+      else if (!inContact && army.gunNear === gun && army.gunDist > C.FIRE - 30) { if (orderMove(sim, army, gun.x, gun.y) && army.order) army.order.gun = gun.id; }
     }
-    const want = desiredWidth(a, inContact ? e : null);
+    const wantWidth = desiredWidth(army, inContact ? enemy : null);
     // If an end of the line is running into an enemy formation, pull that end in.
     let squeezed = false;
     {
-      const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
-      for (const sg of [-1, 1]) {
-        if (enemyClear(sim, a.side, a.x + rx * sg * a.width / 2, a.y + ry * sg * a.width / 2, true) < 70 && a.width > naturalWidth(a.dots.length) * 0.7) {
-          squeezed = true; a.width -= 80 * dt; a.x -= rx * sg * 40 * dt; a.y -= ry * sg * 40 * dt;
+      const rx = -Math.sin(army.facing), ry = Math.cos(army.facing);
+      for (const endSign of [-1, 1]) {
+        if (enemyClear(sim, army.side, army.x + rx * endSign * army.width / 2, army.y + ry * endSign * army.width / 2, true) < 70 && army.width > naturalWidth(army.dots.length) * 0.7) {
+          squeezed = true; army.width -= 80 * dt; army.x -= rx * endSign * 40 * dt; army.y -= ry * endSign * 40 * dt;
         }
       }
     }
-    if (!squeezed) a.width += clamp(want - a.width, -C.WIDTH_RATE * dt, C.WIDTH_RATE * dt);
+    if (!squeezed) army.width += clamp(wantWidth - army.width, -C.WIDTH_RATE * dt, C.WIDTH_RATE * dt);
     // An idle line does not stand and watch a neighbour being shot up just out of its range.
-    if (!a.order && !a.firing && e && d > rangeOf(a, e) - 10 && d < C.SUPPORT_RANGE + 100 && e.firing) {
-      const p = aimPoint(a, e), dx = p.x - a.x, dy = p.y - a.y, L = Math.hypot(dx, dy), step = v * C.LINE_ADV * dt;
-      if (L > 1) { a.x += dx / L * step; a.y += dy / L * step; }
-    } else if (!a.order && !squeezed) linkUp(sim, a, dt, v);
-    keepOnMap(a);
-    if (a.order) {
-      if (!inContact || a.withdraw) { toColumn(a); return; }
-      const dx = a.order.x - a.x, dy = a.order.y - a.y, L = Math.hypot(dx, dy);
-      const step = v * C.LINE_ADV * dt;
-      if (L <= step + 1 || d < C.MIN_GAP) { const dig = a.order.entrench && L <= step + 1; a.order = null; if (dig) entrench(sim, a, true); }
-      else { a.x += dx / L * step; a.y += dy / L * step; }
+    if (!army.order && !army.firing && enemy && enemyDist > rangeOf(army, enemy) - 10 && enemyDist < C.SUPPORT_RANGE + 100 && enemy.firing) {
+      const point = aimPoint(army, enemy), dx = point.x - army.x, dy = point.y - army.y, length = Math.hypot(dx, dy), step = speed * C.LINE_ADV * dt;
+      if (length > 1) { army.x += dx / length * step; army.y += dy / length * step; }
+    } else if (!army.order && !squeezed) linkUp(sim, army, dt, speed);
+    keepOnMap(army);
+    if (army.order) {
+      if (!inContact || army.withdraw) { toColumn(army); return; }
+      const dx = army.order.x - army.x, dy = army.order.y - army.y, length = Math.hypot(dx, dy);
+      const step = speed * C.LINE_ADV * dt;
+      if (length <= step + 1 || enemyDist < C.MIN_GAP) { const dig = army.order.entrench && length <= step + 1; army.order = null; if (dig) entrench(sim, army, true); }
+      else { army.x += dx / length * step; army.y += dy / length * step; }
     }
   }
 
-  function updateDots(a, dt) {
-    const n = a.dots.length;
-    const sp = (speedOf(n) * 1.6 + 25) * dt;
+  function updateDots(army, dt) {
+    const count = army.dots.length;
+    const step = (speedOf(count) * 1.6 + 25) * dt;
     let formed = 0;
-    const g = a.mode === 'line' ? lineGeom(a) : null;
-    if (!g) computeRanks(a);
-    for (let i = 0; i < n; i++) {
-      const s = g ? lineSlot(a, i, g) : columnSlot(a, i);
-      const d = a.dots[i];
-      if (d.via) {
+    const geometry = army.mode === 'line' ? lineGeometry(army) : null;
+    if (!geometry) computeRanks(army);
+    for (let i = 0; i < count; i++) {
+      const slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
+      const dot = army.dots[i];
+      if (dot.via) {
         // Reinforcements hurry up the supply road, then turn off it to join their army.
-        const tx = s ? s.x : a.x, gap = tx - d.x, v = sp * 2.6;
-        if (Math.abs(gap) <= 40) d.via = null;
-        else { d.x += Math.sign(gap) * Math.min(v, Math.abs(gap)); d.y = roadY(d.via, d.x); continue; }
+        const targetX = slot ? slot.x : army.x, gap = targetX - dot.x, roadStep = step * 2.6;
+        if (Math.abs(gap) <= 40) dot.via = null;
+        else { dot.x += Math.sign(gap) * Math.min(roadStep, Math.abs(gap)); dot.y = roadY(dot.via, dot.x); continue; }
       }
-      if (!s) continue;
-      const dx = s.x - d.x, dy = s.y - d.y, L = Math.hypot(dx, dy);
-      if (L <= sp) { d.x = s.x; d.y = s.y; formed++; if (d.reinf) d.reinf = false; }
-      else { d.x += dx / L * sp; d.y += dy / L * sp; if (L < 14) formed++; }
+      if (!slot) continue;
+      const dx = slot.x - dot.x, dy = slot.y - dot.y, length = Math.hypot(dx, dy);
+      if (length <= step) { dot.x = slot.x; dot.y = slot.y; formed++; if (dot.reinf) dot.reinf = false; }
+      else { dot.x += dx / length * step; dot.y += dy / length * step; if (length < 14) formed++; }
     }
-    a.formed = n ? formed / n : 0;
+    army.formed = count ? formed / count : 0;
   }
 
   // Which way a line fronts at the point of it nearest to p: a bent trench faces different ways along its length.
-  function frontAt(t, p) {
-    const rx = -Math.sin(t.facing), ry = Math.cos(t.facing), fx = Math.cos(t.facing), fy = Math.sin(t.facing);
-    const lat = clamp((p.x - t.x) * rx + (p.y - t.y) * ry, -t.width / 2, t.width / 2);
-    const slope = t.bend ? (bendAt(t, Math.min(t.width / 2, lat + 15)) - bendAt(t, Math.max(-t.width / 2, lat - 15))) / 30 : 0;
-    const nx = fx - rx * slope, ny = fy - ry * slope, L = Math.hypot(nx, ny) || 1;
-    return { x: nx / L, y: ny / L };
+  function frontAt(line, point) {
+    const rightX = -Math.sin(line.facing), rightY = Math.cos(line.facing), frontX = Math.cos(line.facing), frontY = Math.sin(line.facing);
+    const lateral = clamp((point.x - line.x) * rightX + (point.y - line.y) * rightY, -line.width / 2, line.width / 2);
+    const slope = line.bend ? (bendAt(line, Math.min(line.width / 2, lateral + 15)) - bendAt(line, Math.max(-line.width / 2, lateral - 15))) / 30 : 0;
+    const normalX = frontX - rightX * slope, normalY = frontY - rightY * slope, length = Math.hypot(normalX, normalY) || 1;
+    return { x: normalX / length, y: normalY / length };
   }
   // The two points, one on each formation, that are nearest each other.
-  function closest(a, b) {
-    let best = Infinity, s = null, t = null;
-    for (const p of a.body) for (const q of b.body) {
-      const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
-      if (d < best) { best = d; s = p; t = q; }
+  function closest(army, other) {
+    let bestDistSq = Infinity, fromPoint = null, toPoint = null;
+    for (const point of army.body) for (const otherPoint of other.body) {
+      const distSq = (point.x - otherPoint.x) * (point.x - otherPoint.x) + (point.y - otherPoint.y) * (point.y - otherPoint.y);
+      if (distSq < bestDistSq) { bestDistSq = distSq; fromPoint = point; toPoint = otherPoint; }
     }
-    return { d: Math.sqrt(best), s, t };
+    return { d: Math.sqrt(bestDistSq), s: fromPoint, t: toPoint };
   }
   // FILE sim/combat.js : rifle fire, flank and rear hits, tiredness, and losses.
   // An army shoots at every enemy it has in range and divides its fire among them. (Chargers, and
   // anyone with chargers on top of them, fight the nearest enemy only.)
-  function fire(sim, a, dt) {
-    a.firing = false; a.outOfArc = false; a.targets = [];
-    const near = a.near;
-    if (!near || a.rout) return;
-    let list;
-    if (a.charge) list = a.nearDist <= rangeOf(a, near) ? [near] : [];
+  function fire(sim, army, dt) {
+    army.firing = false; army.outOfArc = false; army.targets = [];
+    const near = army.near;
+    if (!near || army.rout) return;
+    let targets;
+    if (army.charge) targets = army.nearDist <= rangeOf(army, near) ? [near] : [];
     else if (near.charge) {
       // Men coming over the top draw every rifle: all the charging parties in range, not just the nearest.
-      list = sim.armies.filter(e => e.alive && e.side !== a.side && e.charge && e.body.length && (e === near ? a.nearDist : closest(a, e).d) <= rangeOf(a, e));
+      targets = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.charge && enemy.body.length && (enemy === near ? army.nearDist : closest(army, enemy).d) <= rangeOf(army, enemy));
     }
-    else list = sim.armies.filter(e => e.alive && e.side !== a.side && e.body.length && (e === near ? a.nearDist : closest(a, e).d) <= rangeOf(a, e));
-    if (!list.length) return;
-    a.firing = true;
-    for (const e of list) fireAt(sim, a, e, 1 / list.length, dt);
+    else targets = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.body.length && (enemy === near ? army.nearDist : closest(army, enemy).d) <= rangeOf(army, enemy));
+    if (!targets.length) return;
+    army.firing = true;
+    for (const enemy of targets) fireAt(sim, army, enemy, 1 / targets.length, dt);
   }
-  function fireAt(sim, a, e, share, dt) {
-    const c = closest(a, e), S = c.s, T = c.t;                // where the fire leaves this army and where it lands
-    a.targets.push({ id: e.id, s: S, t: T });
-    const L = c.d || 1, ux = (T.x - S.x) / L, uy = (T.y - S.y) / L;
-    let eff = (a.mode === 'line' ? 0.25 + 0.75 * a.formed : C.COLUMN_FIRE) * share;
-    if (a.leaving > 0) eff *= 0.5;
-    eff *= 1 - C.SUPP_FIRE * (a.supp || 0);                   // heads down under shellfire
-    eff *= 1 - C.TIRED_FIRE * (1 - stamina(sim, a));          // tired men shoot worse
-    if (disordered(sim, a)) eff *= C.ROUT_FIRE;
-    const ac = a.charge, ec = e.charge;
-    if (ac) eff *= ac.phase === 'advance' ? 0.3 : ac.phase === 'retreat' ? 0.1 : 1;
-    if (a.mode === 'line' && c.d > 1) {
-      const n = frontAt(a, S), ca = n.x * ux + n.y * uy;      // shooting out to a flank or behind is clumsy
-      if (ca < C.FLANK_COS) { eff *= ca < C.REAR_COS ? C.REAR_DEALT : C.FLANK_DEALT; if (e === a.near) a.outOfArc = true; }
+  function fireAt(sim, army, enemy, share, dt) {
+    const contact = closest(army, enemy), fromPoint = contact.s, toPoint = contact.t;                // where the fire leaves this army and where it lands
+    army.targets.push({ id: enemy.id, s: fromPoint, t: toPoint });
+    const length = contact.d || 1, dirX = (toPoint.x - fromPoint.x) / length, dirY = (toPoint.y - fromPoint.y) / length;
+    let firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * share;
+    if (army.leaving > 0) firepower *= 0.5;
+    firepower *= 1 - C.SUPP_FIRE * (army.suppression || 0);                   // heads down under shellfire
+    firepower *= 1 - C.TIRED_FIRE * (1 - stamina(sim, army));          // tired men shoot worse
+    if (disordered(sim, army)) firepower *= C.ROUT_FIRE;
+    const ownCharge = army.charge, enemyCharge = enemy.charge;
+    if (ownCharge) firepower *= ownCharge.phase === 'advance' ? 0.3 : ownCharge.phase === 'retreat' ? 0.1 : 1;
+    if (army.mode === 'line' && contact.d > 1) {
+      const front = frontAt(army, fromPoint), aimCos = front.x * dirX + front.y * dirY;      // shooting out to a flank or behind is clumsy
+      if (aimCos < C.FLANK_COS) { firepower *= aimCos < C.REAR_COS ? C.REAR_DEALT : C.FLANK_DEALT; if (enemy === army.near) army.outOfArc = true; }
     }
     // Where does it land on the target: front, flank or rear of that stretch of its line?
-    let ce = 1;
-    if (e.mode === 'line' && c.d > 1) { const n = frontAt(e, T); ce = -(n.x * ux + n.y * uy); }
-    let mult = 1, men = a.dots.length;
+    let hitCos = 1;
+    if (enemy.mode === 'line' && contact.d > 1) { const front = frontAt(enemy, toPoint); hitCos = -(front.x * dirX + front.y * dirY); }
+    let exposure = 1, men = army.dots.length;
     // A charge is the business of the trench it is aimed at. Neighbours along the line can only help
     // from an angle and at longer range, with their own front to watch.
-    if (ec && ec.phase !== 'retreat' && ec.target !== a.id && !ac) eff *= C.CHARGE_SUPPORT;
-    if (ec && ec.target === a.id && a.entrenched) eff *= trenchHold(a);   // chargers meet only the men on the stretch they hit
-    if (ec) {
-      mult = ec.phase === 'advance' ? C.CHARGE_EXPOSED : ec.phase === 'retreat' ? C.CHARGE_RETREAT : C.CHARGE_MELEE;
+    if (enemyCharge && enemyCharge.phase !== 'retreat' && enemyCharge.target !== army.id && !ownCharge) firepower *= C.CHARGE_SUPPORT;
+    if (enemyCharge && enemyCharge.target === army.id && army.entrenched) firepower *= trenchHold(army);   // chargers meet only the men on the stretch they hit
+    if (enemyCharge) {
+      exposure = enemyCharge.phase === 'advance' ? C.CHARGE_EXPOSED : enemyCharge.phase === 'retreat' ? C.CHARGE_RETREAT : C.CHARGE_MELEE;
       // A wrecked trench has lost its wire and firing steps: the men storming it cross more cheaply.
-      if (ec.phase === 'advance' && ec.target === a.id && a.entrenched) mult -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((a.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
+      if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched) exposure -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
     }
-    else if (ac && ac.phase === 'melee') {
+    else if (ownCharge && ownCharge.phase === 'melee') {
       // Hand to hand the trench gives no cover from fire, only an edge that shrinks as it is wrecked.
       // The state of the trench matters to the chargers alone: everyone else still shoots at full cover.
-      const whole = e.entrenched ? clamp((e.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
-      mult = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * whole;
-      if (e.entrenched || e.digging) {
+      const intact = enemy.entrenched ? clamp((enemy.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
+      exposure = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * intact;
+      if (enemy.entrenched || enemy.digging) {
         // A trench has only so much frontage, shared between every party storming it.
-        let all = 0; for (const o of sim.armies) if (o.alive && o.charge && o.charge.phase === 'melee' && o.charge.target === e.id) all += o.dots.length;
-        men = Math.min(men, e.dots.length * C.MELEE_FRONT * men / Math.max(men, all));
+        let stormers = 0; for (const party of sim.armies) if (party.alive && party.charge && party.charge.phase === 'melee' && party.charge.target === enemy.id) stormers += party.dots.length;
+        men = Math.min(men, enemy.dots.length * C.MELEE_FRONT * men / Math.max(men, stormers));
       }
-      if (e.mode === 'line' && behind(e, a)) { mult = C.CHARGE_DEFENDER * C.REAR_MELEE; men = a.dots.length; e.flankedNow = true; e.rearNow = true; }   // taken from behind: the trench is no help at all
+      if (enemy.mode === 'line' && behind(enemy, army)) { exposure = C.CHARGE_DEFENDER * C.REAR_MELEE; men = army.dots.length; enemy.flankedNow = true; enemy.rearNow = true; }   // taken from behind: the trench is no help at all
     }
-    else if (e.mode === 'column') mult = C.COLUMN_VULN;
+    else if (enemy.mode === 'column') exposure = C.COLUMN_VULN;
     else {
-      const cover = e.entrenched ? 1 : e.digging && !e.digAt ? e.dig * 0.5 : 0;
-      let def = 1 - (1 - C.ENTRENCH_DEF) * cover;
-      if (e.entrenched) def = Math.min(1, def / trenchHold(e));          // a thinly held trench shelters its men less
-      if (ce < C.REAR_COS) { def = C.REAR_TAKEN; e.flankedNow = true; e.rearNow = true; }            // from behind: devastating, trench or no trench
-      else if (ce < C.FLANK_COS) { def = Math.min(1, def * 2) * C.FLANK_TAKEN; e.flankedNow = true; }
-      mult = def;
+      const cover = enemy.entrenched ? 1 : enemy.digging && !enemy.digAt ? enemy.dig * 0.5 : 0;
+      let defence = 1 - (1 - C.ENTRENCH_DEF) * cover;
+      if (enemy.entrenched) defence = Math.min(1, defence / trenchHold(enemy));          // a thinly held trench shelters its men less
+      if (hitCos < C.REAR_COS) { defence = C.REAR_TAKEN; enemy.flankedNow = true; enemy.rearNow = true; }            // from behind: devastating, trench or no trench
+      else if (hitCos < C.FLANK_COS) { defence = Math.min(1, defence * 2) * C.FLANK_TAKEN; enemy.flankedNow = true; }
+      exposure = defence;
     }
-    if (e.rout) mult *= C.ROUT_COVER; else if (disordered(sim, e) && !e.entrenched) mult *= C.DISORDER_TAKEN;
-    if (!(ac && ac.phase === 'melee') && ce >= C.REAR_COS) mult *= forestCover(sim, e);   // trees: cover from fire, not from men in the trench or behind
-    mult *= 1 - C.HILL_DEF * Math.min(1.6, highGround(e, a));   // shooting uphill: the height shelters them, more so in a trench
-    e.pending += C.FIRE_K * men * eff * mult * dt;
+    if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
+    if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
+    exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));   // shooting uphill: the height shelters them, more so in a trench
+    enemy.pending += C.FIRE_K * men * firepower * exposure * dt;
   }
 
-  const disordered = (sim, a) => a.routed != null && sim.time - a.routed < C.DISORDER;
+  const disordered = (sim, army) => army.routed != null && sim.time - army.routed < C.DISORDER;
   // An army's stamina. An assault party is as tired as the army it came from: they share one meter.
-  function stamina(sim, a) { const p = a.parent ? armyById(sim, a.parent) : null, v = (p || a).stamina; return v === undefined ? 1 : v; }
+  function stamina(sim, army) { const parent = army.parent ? armyById(sim, army.parent) : null, value = (parent || army).stamina; return value === undefined ? 1 : value; }
   // Tiredness comes from sustained fighting and goes with rest. Sitting in a trench trading pot shots
   // is rest; charging, being charged, fighting in the open and being pinned by shellfire are not.
   function updateStamina(sim, live, dt) {
     const charged = new Set();
-    for (const p of live) if (p.alive && p.charge && p.charge.phase !== 'retreat' && p.charge.phase !== 'take') charged.add(p.charge.target);
-    for (const a of live) if (a.alive && !a.parent) {
-      if (a.stamina === undefined) a.stamina = 1;
-      let d;
-      if (detOf(sim, a)) d = -1 / C.TIRE_CHARGE;
-      else if (charged.has(a.id)) d = -1 / C.TIRE_STORMED;
-      else if (a.entrenched) d = (a.supp || 0) >= 0.4 ? 0 : 1 / C.REST_TRENCH;     // no rest under shellfire, but it does not tire them either
-      else if (a.firing || (a.gunShots && a.gunShots.length)) d = -1 / C.TIRE_OPEN;
-      else d = 1 / C.REST_IDLE;
-      a.stamina = clamp(a.stamina + d * dt, 0, 1); a.tiring = d < 0;
+    for (const attacker of live) if (attacker.alive && attacker.charge && attacker.charge.phase !== 'retreat' && attacker.charge.phase !== 'take') charged.add(attacker.charge.target);
+    for (const army of live) if (army.alive && !army.parent) {
+      if (army.stamina === undefined) army.stamina = 1;
+      let change;
+      if (detOf(sim, army)) change = -1 / C.TIRE_CHARGE;
+      else if (charged.has(army.id)) change = -1 / C.TIRE_STORMED;
+      else if (army.entrenched) change = (army.suppression || 0) >= 0.4 ? 0 : 1 / C.REST_TRENCH;     // no rest under shellfire, but it does not tire them either
+      else if (army.firing || (army.gunShots && army.gunShots.length)) change = -1 / C.TIRE_OPEN;
+      else change = 1 / C.REST_IDLE;
+      army.stamina = clamp(army.stamina + change * dt, 0, 1); army.tiring = change < 0;
     }
   }
   // Is army `a` behind the line of army `e`?
-  function behind(e, a) {
-    const o = segClosest(e, a.x, a.y);
-    return Math.cos(Math.atan2(a.y - o.y, a.x - o.x) - e.facing) < C.REAR_COS;
+  function behind(line, army) {
+    const nearestPoint = closestOnLine(line, army.x, army.y);
+    return Math.cos(Math.atan2(army.y - nearestPoint.y, army.x - nearestPoint.x) - line.facing) < C.REAR_COS;
   }
-  function applyLosses(sim, a) {
-    a.dmgAcc += a.pending; a.pending = 0;
-    while (a.dmgAcc >= 1 && a.dots.length) {
-      a.dmgAcc -= 1;
-      const k = Math.floor(sim.rand() * a.dots.length);
-      const d = a.dots[k];
-      a.dots.splice(k, 1); a.lost++;
-      sim.points[1 - a.side] += C.GUN_POINT;
-      sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+  function applyLosses(sim, army) {
+    army.pendingLosses += army.pending; army.pending = 0;
+    while (army.pendingLosses >= 1 && army.dots.length) {
+      army.pendingLosses -= 1;
+      const victim = Math.floor(sim.rand() * army.dots.length);
+      const dot = army.dots[victim];
+      army.dots.splice(victim, 1); army.lost++;
+      sim.points[1 - army.side] += C.GUN_POINT;
+      sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
     }
-    const away = a.det ? detOf(sim, a) : null;
-    if (a.dots.length + (away ? away.dots.length : 0) <= Math.max(5, C.BREAK_FRAC * a.n0)) {
-      for (const d of a.dots) sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
-      if (a.entrenched) leaveTrench(sim, a);
-      a.dots.length = 0; a.alive = false;
-      sim.events.push({ t: sim.time, side: a.side, text: a.name + (a.parent ? ' has been wiped out' : ' has broken'), big: true });
+    const away = army.assaultPartyId ? detOf(sim, army) : null;
+    if (army.dots.length + (away ? away.dots.length : 0) <= Math.max(5, C.BREAK_FRAC * army.startDots)) {
+      for (const dot of army.dots) sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
+      if (army.entrenched) leaveTrench(sim, army);
+      army.dots.length = 0; army.alive = false;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.parent ? ' has been wiped out' : ' has broken'), big: true });
     }
     if (sim.corpses.length > C.MAX_CORPSES) sim.corpses.splice(0, sim.corpses.length - C.MAX_CORPSES);
   }
@@ -1967,136 +1967,136 @@ const Sim = (() => {
   const GUN_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
   // Buy a battery with points earned from kills. It comes in from that side's supply base, at the head of a road.
   function buyGun(sim, side) {
-    if (sim.points[side] < C.GUN_COST || sim.guns.filter(g => g.alive && g.side === side).length >= C.GUN_MAX) return null;
+    if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
     sim.points[side] -= C.GUN_COST;
-    const r = sim.roads[sim.gunsBought[side] % sim.roads.length];
+    const road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
-    const g = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(r, x0), heading: side === 0 ? 0 : Math.PI,
+    const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
       hp: C.GUN_HP, state: 'limbered', t: 0, order: null, aim: null, target: null, reload: 2, alive: true, firing: false, underFire: 0, ai: {},
       ammo: C.GUN_AMMO, laid: 0, supply: 1 };
-    sim.guns.push(g);
-    gunMove(sim, g, x1, roadY(r, x1));
-    sim.events.push({ t: sim.time, side, text: g.name + ' has been bought and is coming up from the supply base' });
-    return g;
+    sim.guns.push(gun);
+    gunMove(sim, gun, x1, roadY(road, x1));
+    sim.events.push({ t: sim.time, side, text: gun.name + ' has been bought and is coming up from the supply base' });
+    return gun;
   }
   // March a limbered battery. With `deploy` it unlimbers on arrival.
-  function gunMove(sim, g, x, y, deploy) {
-    if (!g.alive) return false;
-    if (g.state !== 'limbered') {
-      if (g.state !== 'packing') gunPack(sim, g);
+  function gunMove(sim, gun, x, y, deploy) {
+    if (!gun.alive) return false;
+    if (gun.state !== 'limbered') {
+      if (gun.state !== 'packing') gunPack(sim, gun);
       // Limbering up takes time: go once ready. (A battery that had not finished setting up is off at once.)
-      if (g.state !== 'limbered') { g.next = { x, y, deploy: !!deploy }; return true; }
+      if (gun.state !== 'limbered') { gun.next = { x, y, deploy: !!deploy }; return true; }
     }
     x = clamp(x, 30, C.W - 30); y = clamp(y, 30, C.H - 30);
-    g.order = { x, y, deploy: !!deploy, path: route(sim, g.x, g.y, x, y) };
+    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y) };
     return true;
   }
-  function gunDeploy(sim, g) {
-    if (!g.alive || g.state !== 'limbered') return false;
-    g.order = null; g.next = null; g.state = 'setup'; g.t = C.GUN_SETUP; return true;
+  function gunDeploy(sim, gun) {
+    if (!gun.alive || gun.state !== 'limbered') return false;
+    gun.order = null; gun.next = null; gun.state = 'setup'; gun.t = C.GUN_SETUP; return true;
   }
-  function gunPack(sim, g) {
-    if (!g.alive || (g.state !== 'deployed' && g.state !== 'setup')) return false;
-    g.next = null;
-    if (g.state === 'setup') { g.state = 'limbered'; g.t = 0; return true; }   // never finished setting up: off at once
-    g.state = 'packing'; g.t = C.GUN_TEARDOWN; g.firing = false; g.laid = 0; return true;
+  function gunPack(sim, gun) {
+    if (!gun.alive || (gun.state !== 'deployed' && gun.state !== 'setup')) return false;
+    gun.next = null;
+    if (gun.state === 'setup') { gun.state = 'limbered'; gun.t = 0; return true; }   // never finished setting up: off at once
+    gun.state = 'packing'; gun.t = C.GUN_TEARDOWN; gun.firing = false; gun.laid = 0; return true;
   }
-  const gunToggle = (sim, g) => g.state === 'limbered' ? gunDeploy(sim, g) : gunPack(sim, g);
+  const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
-  function gunTarget(sim, g, aim) { if (!g.alive) return false; g.aim = aim; return true; }
+  function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
 
-  const gunById = (sim, id) => sim.guns.find(o => o.id === id && o.alive);
-  const armyById = (sim, id) => sim.armies.find(o => o.id === id && o.alive);
+  const gunById = (sim, id) => sim.guns.find(gun => gun.id === id && gun.alive);
+  const armyById = (sim, id) => sim.armies.find(army => army.id === id && army.alive);
   // Where a battery would aim at what it has been told to hit, or null if that is gone or out of range.
-  function aimAt(sim, g, aim) {
-    let p = null;
-    if (aim.gun != null) { const o = gunById(sim, aim.gun); if (o && sees(sim, g.side, o)) p = { x: o.x, y: o.y }; }
+  function aimAt(sim, gun, aim) {
+    let point = null;
+    if (aim.gun != null) { const enemyGun = gunById(sim, aim.gun); if (enemyGun && sees(sim, gun.side, enemyGun)) point = { x: enemyGun.x, y: enemyGun.y }; }
     else if (aim.army != null) {
-      const a = armyById(sim, aim.army);
-      if (a && a.dots.length && sees(sim, g.side, a)) {                   // a target lost in the fog cannot be followed
+      const army = armyById(sim, aim.army);
+      if (army && army.dots.length && sees(sim, gun.side, army)) {                   // a target lost in the fog cannot be followed
         // The nearest stretch of the army in range: a random man there.
-        let best = null, bd = Infinity;
-        for (let k = 0; k < 6; k++) { const d = a.dots[Math.floor(sim.rand() * a.dots.length)], r = dist(g.x, g.y, d.x, d.y); if (r >= C.GUN_MIN && r < bd) { bd = r; best = d; } }
-        if (best && bd <= C.GUN_RANGE) p = { x: best.x, y: best.y };
+        let best = null, bestDist = Infinity;
+        for (let k = 0; k < 6; k++) { const dot = army.dots[Math.floor(sim.rand() * army.dots.length)], range = dist(gun.x, gun.y, dot.x, dot.y); if (range >= C.GUN_MIN && range < bestDist) { bestDist = range; best = dot; } }
+        if (best && bestDist <= C.GUN_RANGE) point = { x: best.x, y: best.y };
       }
-    } else p = { x: aim.x, y: aim.y };
-    if (!p) return null;
-    const r = dist(g.x, g.y, p.x, p.y);
-    return r >= C.GUN_MIN && r <= C.GUN_RANGE ? p : null;
+    } else point = { x: aim.x, y: aim.y };
+    if (!point) return null;
+    const range = dist(gun.x, gun.y, point.x, point.y);
+    return range >= C.GUN_MIN && range <= C.GUN_RANGE ? point : null;
   }
   // A battery left to itself shoots at whatever is worth most: troops caught in the open first, then
   // enemy batteries, and a trench only when nothing better is in reach.
-  function pickTarget(sim, g) {
-    let best = null, bs = 0;
-    for (const a of sim.armies) if (a.alive && a.side !== g.side && a.body.length && sees(sim, g.side, a)) {   // only what its side can see
-      let r = Infinity; for (const p of a.body) { const d = dist(g.x, g.y, p.x, p.y); if (d >= C.GUN_MIN && d < r) r = d; }
-      if (r > C.GUN_RANGE) continue;
-      const v = a.dots.length * (a.entrenched ? 0.25 : a.digging ? 0.6 : a.mode === 'column' ? 1.3 : 1);
-      const sc = v / (1 + r / 800);
-      if (sc > bs) { bs = sc; best = { army: a.id }; }
+  function pickTarget(sim, gun) {
+    let best = null, bestScore = 0;
+    for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && sees(sim, gun.side, army)) {   // only what its side can see
+      let range = Infinity; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= C.GUN_MIN && distance < range) range = distance; }
+      if (range > C.GUN_RANGE) continue;
+      const value = army.dots.length * (army.entrenched ? 0.25 : army.digging ? 0.6 : army.mode === 'column' ? 1.3 : 1);
+      const score = value / (1 + range / 800);
+      if (score > bestScore) { bestScore = score; best = { army: army.id }; }
     }
-    for (const o of sim.guns) if (o.alive && o.side !== g.side && sees(sim, g.side, o)) {
-      const r = dist(g.x, g.y, o.x, o.y); if (r < C.GUN_MIN || r > C.GUN_RANGE) continue;
-      const sc = (o.state === 'deployed' ? 200 : 120) / (1 + r / 800);
-      if (sc > bs) { bs = sc; best = { gun: o.id }; }
+    for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun)) {
+      const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const score = (enemyGun.state === 'deployed' ? 200 : 120) / (1 + range / 800);
+      if (score > bestScore) { bestScore = score; best = { gun: enemyGun.id }; }
     }
     return best;
   }
-  function gaussian(sim) { let u = 0; for (let i = 0; i < 4; i++) u += sim.rand(); return (u - 2) * 1.73; }  // about normal, sd 1
-  function fireGun(sim, g, p) {
-    g.spotted = spotted(sim, g.side, p.x, p.y);
-    const r = dist(g.x, g.y, p.x, p.y), sd = (C.GUN_SCATTER + C.GUN_SCATTER_K * r) * 0.8 * gunSpread(g) / (g.spotted ? C.SPOT_GAIN : 1);
-    const x = clamp(p.x + gaussian(sim) * sd, 0, C.W), y = clamp(p.y + gaussian(sim) * sd, 0, C.H);
-    g.heading = Math.atan2(p.y - g.y, p.x - g.x);
-    g.aimPt = { x: p.x, y: p.y, sd };
-    sim.shells.push({ side: g.side, from: g.id, x0: g.x, y0: g.y, x, y, t0: sim.time, t1: sim.time + 0.6 + dist(g.x, g.y, x, y) / C.GUN_SHELL_SPEED });
-    g.shotAt = sim.time;
+  function gaussian(sim) { let sum = 0; for (let i = 0; i < 4; i++) sum += sim.rand(); return (sum - 2) * 1.73; }  // about normal, sd 1
+  function fireGun(sim, gun, target) {
+    gun.spotted = spotted(sim, gun.side, target.x, target.y);
+    const range = dist(gun.x, gun.y, target.x, target.y), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * range) * 0.8 * gunSpread(gun) / (gun.spotted ? C.SPOT_GAIN : 1);
+    const x = clamp(target.x + gaussian(sim) * scatter, 0, C.W), y = clamp(target.y + gaussian(sim) * scatter, 0, C.H);
+    gun.heading = Math.atan2(target.y - gun.y, target.x - gun.x);
+    gun.aimSpot = { x: target.x, y: target.y, scatter };
+    sim.shells.push({ side: gun.side, from: gun.id, x0: gun.x, y0: gun.y, x, y, t0: sim.time, t1: sim.time + 0.6 + dist(gun.x, gun.y, x, y) / C.GUN_SHELL_SPEED });
+    gun.shotAt = sim.time;
   }
   // A scout in the air over the target watches the fall of shot and corrects it.
-  const spotted = (sim, side, x, y) => sim.planes.some(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'landed' && dist(p.x, p.y, x, y) < C.SPOT_RADIUS);
+  const spotted = (sim, side, x, y) => sim.planes.some(plane => plane.alive && plane.side === side && plane.kind === 'scout' && plane.state !== 'landed' && dist(plane.x, plane.y, x, y) < C.SPOT_RADIUS);
   // How far off a battery's shells land, as a share of normal: wider when it is shot up, tighter the longer it has been ranging in.
-  const gunSpread = g => (1 + 0.6 * (1 - g.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, g.laid / C.GUN_ZERO_TIME));
+  const gunSpread = gun => (1 + 0.6 * (1 - gun.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, gun.laid / C.GUN_ZERO_TIME));
   // Seconds between shells: a damaged battery has lost guns and crews.
-  const gunReload = g => C.GUN_RELOAD / (C.GUN_WORN + (1 - C.GUN_WORN) * Math.max(0, g.hp) / C.GUN_HP);
-  function killDot(sim, a, k) {
-    const d = a.dots[k];
-    a.dots.splice(k, 1); a.lost++;
-    sim.points[1 - a.side] += C.GUN_POINT; sim.gunKills[1 - a.side]++;
-    sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+  const gunReload = gun => C.GUN_RELOAD / (C.GUN_WORN + (1 - C.GUN_WORN) * Math.max(0, gun.hp) / C.GUN_HP);
+  function killDot(sim, army, index) {
+    const dot = army.dots[index];
+    army.dots.splice(index, 1); army.lost++;
+    sim.points[1 - army.side] += C.GUN_POINT; sim.gunKills[1 - army.side]++;
+    sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
   }
-  function burst(sim, s) {
-    sim.impacts.push({ x: s.x, y: s.y, t: sim.time, r: C.GUN_BLAST });
-    shellForest(sim, s.x, s.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
-    const B2 = C.GUN_BLAST * C.GUN_BLAST;
-    for (const a of sim.armies) if (a.alive && a.side !== s.side && a.dots.length) {
-      let p;
-      if (a.entrenched) {
-        const whole = clamp((a.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1);
-        p = C.GUN_KILL_WRECKED - (C.GUN_KILL_WRECKED - C.GUN_KILL_DUG) * whole;
-        if (a.bunker) p *= C.BUNKER_SHELL;
-      } else if (a.mode === 'column') p = C.GUN_KILL_COLUMN * (a.rout ? C.ROUT_COVER : 1);
-      else if (a.digging && !a.digAt) p = C.GUN_KILL_OPEN - (C.GUN_KILL_OPEN - C.GUN_KILL_DUG) * a.dig * 0.5;
-      else p = C.GUN_KILL_OPEN;
-      p *= 1 - C.FOREST_SHELL_COVER * (a.wood || 0);   // trees take some of the blast, while they stand
+  function burst(sim, shell) {
+    sim.impacts.push({ x: shell.x, y: shell.y, t: sim.time, r: C.GUN_BLAST });
+    shellForest(sim, shell.x, shell.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
+    const blastSq = C.GUN_BLAST * C.GUN_BLAST;
+    for (const army of sim.armies) if (army.alive && army.side !== shell.side && army.dots.length) {
+      let killChance;
+      if (army.entrenched) {
+        const intact = clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1);
+        killChance = C.GUN_KILL_WRECKED - (C.GUN_KILL_WRECKED - C.GUN_KILL_DUG) * intact;
+        if (army.bunker) killChance *= C.BUNKER_SHELL;
+      } else if (army.mode === 'column') killChance = C.GUN_KILL_COLUMN * (army.rout ? C.ROUT_COVER : 1);
+      else if (army.digging && !army.digAt) killChance = C.GUN_KILL_OPEN - (C.GUN_KILL_OPEN - C.GUN_KILL_DUG) * army.dig * 0.5;
+      else killChance = C.GUN_KILL_OPEN;
+      killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);   // trees take some of the blast, while they stand
       let hit = false;
-      for (let k = a.dots.length - 1; k >= 0; k--) {
-        const d = a.dots[k], q = (d.x - s.x) * (d.x - s.x) + (d.y - s.y) * (d.y - s.y);
-        if (q < B2) { hit = true; if (sim.rand() < p * (1 - 0.4 * q / B2)) killDot(sim, a, k); }
+      for (let k = army.dots.length - 1; k >= 0; k--) {
+        const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
+        if (q < blastSq) { hit = true; if (sim.rand() < killChance * (1 - 0.4 * q / blastSq)) killDot(sim, army, k); }
       }
       if (hit) {
         // Surprise: a planned barrage pins men harder in its first seconds, if they had not been shelled for a while.
-        const pl = s.plan != null ? sim.plans.find(q => q.id === s.plan) : null;
-        const surp = pl && pl.id === s.plan && pl.surprise && pl.target === a.id && pl.phase === 'barrage' && sim.time - pl.barrageAt < C.PLAN_SURPRISE_TIME ? C.PLAN_SURPRISE : 1;
-        (a.shellBy = a.shellBy || {})[s.from] = sim.time;
-        (a.shellHits = a.shellHits || []).push(sim.time, s.from);
-        a.shelled = sim.time; a.supp = Math.min(1, (a.supp || 0) + C.SUPP_HIT * surp * (a.entrenched && a.bunker ? 0.5 : 1));
-        if (a.entrenched) { a.trench = Math.max(C.TRENCH_FLOOR, a.trench - C.GUN_TRENCH); a.wire = Math.max(0, (a.wire || 0) - C.WIRE_SHELL); a.hitAt = Math.max(a.hitAt || -999, sim.time); }
-        applyLosses(sim, a);                    // only to see whether it breaks
+        const plan = shell.plan != null ? sim.plans.find(q => q.id === shell.plan) : null;
+        const surprise = plan && plan.id === shell.plan && plan.surprise && plan.target === army.id && plan.phase === 'barrage' && sim.time - plan.barrageAt < C.PLAN_SURPRISE_TIME ? C.PLAN_SURPRISE : 1;
+        (army.shellBy = army.shellBy || {})[shell.from] = sim.time;
+        (army.shellHits = army.shellHits || []).push(sim.time, shell.from);
+        army.shelled = sim.time; army.suppression = Math.min(1, (army.suppression || 0) + C.SUPP_HIT * surprise * (army.entrenched && army.bunker ? 0.5 : 1));
+        if (army.entrenched) { army.trench = Math.max(C.TRENCH_FLOOR, army.trench - C.GUN_TRENCH); army.wire = Math.max(0, (army.wire || 0) - C.WIRE_SHELL); army.hitAt = Math.max(army.hitAt || -999, sim.time); }
+        applyLosses(sim, army);                    // only to see whether it breaks
       }
     }
-    for (const o of sim.guns) if (o.alive && o.side !== s.side) {
-      const d = dist(o.x, o.y, s.x, s.y);
-      if (d < C.GUN_BLAST) { o.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); o.shelled = sim.time; }
+    for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== shell.side) {
+      const d = dist(enemyGun.x, enemyGun.y, shell.x, shell.y);
+      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; }
     }
   }
   // FILE sim/convoys.js : shell convoys that keep the guns supplied, and per-tick gun updates.
@@ -2104,128 +2104,128 @@ const Sim = (() => {
   // A battery's shells come up from its side's base by wagon: one convoy every CONVOY_EVERY s while it has room,
   // along an open road and then across country to wherever the battery stands. A convoy that runs into the
   // enemy is lost. Where convoys keep passing they wear a dirt track into the ground.
-  function sendConvoy(sim, g) {
-    if (sim.time < (g.convoyAt || 0)) return;
-    const coming = sim.convoys.filter(c => c.gun === g.id).reduce((n, c) => n + c.load, 0);
-    if (g.ammo + coming >= C.GUN_AMMO - 1) return;
-    g.convoyAt = sim.time + C.CONVOY_EVERY;
-    const open = sim.roads.filter(r => !roadBlocked(sim, r, g));
-    if (!open.length) return;                                  // every road cut: nothing gets through
-    const load = Math.max(1, Math.round(C.CONVOY_LOAD * open.length / sim.roads.length * railBonus(sim, g.side)));
-    const x0 = g.side === 0 ? 8 : C.W - 8;
+  function sendConvoy(sim, gun) {
+    if (sim.time < (gun.convoyAt || 0)) return;
+    const coming = sim.convoys.filter(convoy => convoy.gun === gun.id).reduce((total, convoy) => total + convoy.load, 0);
+    if (gun.ammo + coming >= C.GUN_AMMO - 1) return;
+    gun.convoyAt = sim.time + C.CONVOY_EVERY;
+    const openRoads = sim.roads.filter(road => !roadBlocked(sim, road, gun));
+    if (!openRoads.length) return;                                  // every road cut: nothing gets through
+    const load = Math.max(1, Math.round(C.CONVOY_LOAD * openRoads.length / sim.roads.length * railBonus(sim, gun.side)));
+    const x0 = gun.side === 0 ? 8 : C.W - 8;
     // The open road whose head is nearest the battery.
-    const r = open.slice().sort((p, q) => Math.abs(roadY(p, g.x) - g.y) - Math.abs(roadY(q, g.x) - g.y))[0];
-    const y0 = roadY(r, x0);
-    sim.convoys.push({ id: sim.nextId++, side: g.side, gun: g.id, gunName: g.name, x: x0, y: y0, heading: g.side === 0 ? 0 : Math.PI, load, to: { x: g.x, y: g.y }, path: route(sim, x0, y0, g.x, g.y), cell: -1, t0: sim.time });
+    const road = openRoads.slice().sort((roadA, roadB) => Math.abs(roadY(roadA, gun.x) - gun.y) - Math.abs(roadY(roadB, gun.x) - gun.y))[0];
+    const y0 = roadY(road, x0);
+    sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: x0, y: y0, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path: route(sim, x0, y0, gun.x, gun.y), cell: -1, t0: sim.time });
   }
   function updateConvoys(sim, dt) {
-    const T = sim.track;
+    const track = sim.track;
     for (let i = sim.convoys.length - 1; i >= 0; i--) {
-      const c = sim.convoys[i], g = gunById(sim, c.gun);
-      if (!g) { sim.convoys.splice(i, 1); continue; }           // its battery is gone: the wagons turn back
+      const convoy = sim.convoys[i], gun = gunById(sim, convoy.gun);
+      if (!gun) { sim.convoys.splice(i, 1); continue; }           // its battery is gone: the wagons turn back
       // The battery has moved: find the way to where it is now.
-      if (dist(g.x, g.y, c.to.x, c.to.y) > 120 && (!c.rerouteAt || sim.time - c.rerouteAt > 3)) { c.rerouteAt = sim.time; c.to = { x: g.x, y: g.y }; c.path = route(sim, c.x, c.y, g.x, g.y); }
-      if (enemyClear(sim, c.side, c.x, c.y, true) < C.INTERCEPT) {
+      if (dist(gun.x, gun.y, convoy.to.x, convoy.to.y) > 120 && (!convoy.rerouteAt || sim.time - convoy.rerouteAt > 3)) { convoy.rerouteAt = sim.time; convoy.to = { x: gun.x, y: gun.y }; convoy.path = route(sim, convoy.x, convoy.y, gun.x, gun.y); }
+      if (enemyClear(sim, convoy.side, convoy.x, convoy.y, true) < C.INTERCEPT) {
         sim.convoys.splice(i, 1);
-        sim.corpses.push({ x: c.x, y: c.y, side: c.side, t: sim.time });
-        sim.events.push({ t: sim.time, side: c.side, x: c.x, y: c.y, text: 'a shell convoy for ' + c.gunName + ' ran into the enemy and was destroyed' });
+        sim.corpses.push({ x: convoy.x, y: convoy.y, side: convoy.side, t: sim.time });
+        sim.events.push({ t: sim.time, side: convoy.side, x: convoy.x, y: convoy.y, text: 'a shell convoy for ' + convoy.gunName + ' ran into the enemy and was destroyed' });
         continue;
       }
-      let w = c.path && c.path.length ? c.path[0] : g, dx = w.x - c.x, dy = w.y - c.y, L = Math.hypot(dx, dy);
-      if (L < 8 && c.path && c.path.length) { c.path.shift(); w = c.path.length ? c.path[0] : g; dx = w.x - c.x; dy = w.y - c.y; L = Math.hypot(dx, dy); }
-      if (dist(c.x, c.y, g.x, g.y) < 22) { g.ammo = Math.min(C.GUN_AMMO, g.ammo + c.load); g.lastConvoy = sim.time; sim.convoys.splice(i, 1); continue; }
-      if (L < 1) { c.path = []; continue; }
-      const ux = dx / L, uy = dy / L, v = C.CONVOY_SPEED * paceAt(sim, c.x, c.y, ux, uy, true) * dt;
-      c.x += ux * Math.min(v, L); c.y += uy * Math.min(v, L); c.heading = Math.atan2(uy, ux);
+      let waypoint = convoy.path && convoy.path.length ? convoy.path[0] : gun, dx = waypoint.x - convoy.x, dy = waypoint.y - convoy.y, length = Math.hypot(dx, dy);
+      if (length < 8 && convoy.path && convoy.path.length) { convoy.path.shift(); waypoint = convoy.path.length ? convoy.path[0] : gun; dx = waypoint.x - convoy.x; dy = waypoint.y - convoy.y; length = Math.hypot(dx, dy); }
+      if (dist(convoy.x, convoy.y, gun.x, gun.y) < 22) { gun.ammo = Math.min(C.GUN_AMMO, gun.ammo + convoy.load); gun.lastConvoy = sim.time; sim.convoys.splice(i, 1); continue; }
+      if (length < 1) { convoy.path = []; continue; }
+      const dirX = dx / length, dirY = dy / length, step = C.CONVOY_SPEED * paceAt(sim, convoy.x, convoy.y, dirX, dirY, true) * dt;
+      convoy.x += dirX * Math.min(step, length); convoy.y += dirY * Math.min(step, length); convoy.heading = Math.atan2(dirY, dirX);
       // Wear the ground: every square entered off the roads gets a little more worn.
-      const ci = Math.floor(c.x / T.st), cj = Math.floor(c.y / T.st), k = cj * T.nx + ci;
-      if (k !== c.cell && ci >= 0 && cj >= 0 && ci < T.nx && cj < T.ny) {
-        const was = c.offCell; c.cell = k; c.offCell = -1;
-        if (!onRoad(sim, c.x, c.y)) {
-          if (T.w[k] === 0) T.cells.push(k);
-          T.w[k] += 1; T.dx[k] += ux; T.dy[k] += uy; T.px[k] += c.x; T.py[k] += c.y;   // where the wagons really went through it
-          if (was != null && was >= 0 && was !== k) T.next[was] = k;                     // the track runs on from the square before
-          c.offCell = k;
+      const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), cell = row * track.nx + col;
+      if (cell !== convoy.cell && col >= 0 && row >= 0 && col < track.nx && row < track.ny) {
+        const prevCell = convoy.offCell; convoy.cell = cell; convoy.offCell = -1;
+        if (!onRoad(sim, convoy.x, convoy.y)) {
+          if (track.w[cell] === 0) track.cells.push(cell);
+          track.w[cell] += 1; track.dx[cell] += dirX; track.dy[cell] += dirY; track.px[cell] += convoy.x; track.py[cell] += convoy.y;   // where the wagons really went through it
+          if (prevCell != null && prevCell >= 0 && prevCell !== cell) track.next[prevCell] = cell;                     // the track runs on from the square before
+          convoy.offCell = cell;
         }
       }
     }
   }
   function updateGuns(sim, dt) {
-    for (let i = sim.shells.length - 1; i >= 0; i--) if (sim.shells[i].t1 <= sim.time) { const s = sim.shells[i]; sim.shells.splice(i, 1); burst(sim, s); }
-    for (const a of sim.armies) a.gunShots = [];
-    for (const g of sim.guns) if (g.alive) {
+    for (let i = sim.shells.length - 1; i >= 0; i--) if (sim.shells[i].t1 <= sim.time) { const shell = sim.shells[i]; sim.shells.splice(i, 1); burst(sim, shell); }
+    for (const army of sim.armies) army.gunShots = [];
+    for (const gun of sim.guns) if (gun.alive) {
       // Enemy troops within rifle range shoot the gun crews down.
-      g.underFire = 0; let overrun = null;
-      for (const a of sim.armies) if (a.alive && a.side !== g.side && a.body.length && !(a.charge && a.charge.phase === 'retreat')) {
-        let r = Infinity, from = null; for (const p of a.body) { const d = dist(g.x, g.y, p.x, p.y); if (d < r) { r = d; from = p; } }
+      gun.underFire = 0; let overrun = null;
+      for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !(army.charge && army.charge.phase === 'retreat')) {
+        let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
-        const eff = (a.mode === 'line' ? 0.25 + 0.75 * a.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (a.supp || 0));
-        g.hp -= C.GUN_RIFLE * a.dots.length * eff * dt; g.underFire++;
-        a.gunShots.push({ id: g.id, s: from, t: { x: g.x, y: g.y } });      // for the picture: who is shooting at which battery
-        if (r < C.GUN_OVERRUN) overrun = a;
+        const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++;
+        army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
+        if (r < C.GUN_OVERRUN) overrun = army;
       }
       // Infantry in among the guns takes them: no battery survives being walked over.
-      if (overrun && g.hp > 0) {
-        g.alive = false; g.hp = 0; g.order = null;
-        sim.events.push({ t: sim.time, side: g.side, text: g.name + ' has been overrun by enemy infantry', big: true });
+      if (overrun && gun.hp > 0) {
+        gun.alive = false; gun.hp = 0; gun.order = null;
+        sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been overrun by enemy infantry', big: true });
         continue;
       }
-      if (g.hp <= 0) {
-        g.alive = false; g.hp = 0; g.order = null;
-        sim.events.push({ t: sim.time, side: g.side, text: g.name + ' has been destroyed', big: true });
+      if (gun.hp <= 0) {
+        gun.alive = false; gun.hp = 0; gun.order = null;
+        sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been destroyed', big: true });
         continue;
       }
       // Shells come up the supply roads like reinforcements: a road an enemy army sits on brings none.
-      if (!g.supplyAt || sim.time - g.supplyAt > 1) { g.supplyAt = sim.time; g.supply = sim.roads.filter(r => !roadBlocked(sim, r, g)).length / sim.roads.length; }
-      sendConvoy(sim, g);
-      if (g.state === 'setup' || g.state === 'packing') {
-        g.t -= dt;
-        if (g.t <= 0) {
-          g.state = g.state === 'setup' ? 'deployed' : 'limbered'; g.t = 0; g.reload = Math.max(g.reload, 1.5);
-          if (g.state === 'limbered' && g.next) { const n = g.next; g.next = null; gunMove(sim, g, n.x, n.y, n.deploy); }
+      if (!gun.supplyAt || sim.time - gun.supplyAt > 1) { gun.supplyAt = sim.time; gun.supply = sim.roads.filter(r => !roadBlocked(sim, r, gun)).length / sim.roads.length; }
+      sendConvoy(sim, gun);
+      if (gun.state === 'setup' || gun.state === 'packing') {
+        gun.t -= dt;
+        if (gun.t <= 0) {
+          gun.state = gun.state === 'setup' ? 'deployed' : 'limbered'; gun.t = 0; gun.reload = Math.max(gun.reload, 1.5);
+          if (gun.state === 'limbered' && gun.next) { const nextMove = gun.next; gun.next = null; gunMove(sim, gun, nextMove.x, nextMove.y, nextMove.deploy); }
         }
-      } else if (g.state === 'limbered' && g.order) {
-        const o = g.order;
-        let w = o.path && o.path.length ? o.path[0] : o;
-        let dx = w.x - g.x, dy = w.y - g.y, L = Math.hypot(dx, dy);
-        if (L < 6 && o.path && o.path.length) { o.path.shift(); w = o.path.length ? o.path[0] : o; dx = w.x - g.x; dy = w.y - g.y; L = Math.hypot(dx, dy); }
-        if (L < 6) { g.order = null; if (o.deploy) gunDeploy(sim, g); }
+      } else if (gun.state === 'limbered' && gun.order) {
+        const order = gun.order;
+        let waypoint = order.path && order.path.length ? order.path[0] : order;
+        let dx = waypoint.x - gun.x, dy = waypoint.y - gun.y, length = Math.hypot(dx, dy);
+        if (length < 6 && order.path && order.path.length) { order.path.shift(); waypoint = order.path.length ? order.path[0] : order; dx = waypoint.x - gun.x; dy = waypoint.y - gun.y; length = Math.hypot(dx, dy); }
+        if (length < 6) { gun.order = null; if (order.deploy) gunDeploy(sim, gun); }
         else {
-          const ux = dx / L, uy = dy / L, v = C.GUN_SPEED * paceAt(sim, g.x, g.y, ux, uy, true) * dt;
-          const nx = g.x + ux * Math.min(v, L), ny = g.y + uy * Math.min(v, L);
-          const now = enemyClear(sim, g.side, g.x, g.y), next = enemyClear(sim, g.side, nx, ny);
+          const dirX = dx / length, dirY = dy / length, step = C.GUN_SPEED * paceAt(sim, gun.x, gun.y, dirX, dirY, true) * dt;
+          const newX = gun.x + dirX * Math.min(step, length), newY = gun.y + dirY * Math.min(step, length);
+          const clearNow = enemyClear(sim, gun.side, gun.x, gun.y), clearNext = enemyClear(sim, gun.side, newX, newY);
           // A battery never pushes into or through the enemy's line: it stops short and waits for orders.
-          if (next < C.GUN_CLEAR && next < now) { g.order = null; g.blocked = sim.time; sim.events.push({ t: sim.time, side: g.side, text: g.name + ' halted: the enemy line is in the way' }); }
-          else { g.x = nx; g.y = ny; g.heading = Math.atan2(uy, ux); }
+          if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
-      } else if (g.state === 'deployed') {
-        g.reload -= dt;
+      } else if (gun.state === 'deployed') {
+        gun.reload -= dt;
         // A battery in a planned offensive does what the plan says: hold its fire to stock shells, or shell the stretch.
-        const pa = planGunAim(sim, g);
-        if (pa) {
-          const pl = pa.plan;
-          g.laid += dt; g.planFire = pa.hold ? 'hold' : pl.phase;
-          let q = pa.pt || (pa.aim ? aimAt(sim, g, pa.aim) : null);
-          if (q && !gunReach(g, q.x, q.y)) q = null;
-          g.target = pa.aim || null; g.firing = !!q && g.ammo >= 1;
-          if (q && g.reload <= 0 && g.ammo >= 1) {
-            fireGun(sim, g, q); g.ammo -= 1; pl.shells++;
-            g.reload = gunReload(g) * (pa.fast ? C.PLAN_DRUMFIRE : 1) * (pl.held ? C.PLAN_HOLD_RELOAD : 1);
-            sim.shells[sim.shells.length - 1].plan = pl.id;
+        const planAim = planGunAim(sim, gun);
+        if (planAim) {
+          const plan = planAim.plan;
+          gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
+          let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
+          if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
+          gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
+          if (spot && gun.reload <= 0 && gun.ammo >= 1) {
+            fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;
+            gun.reload = gunReload(gun) * (planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
+            sim.shells[sim.shells.length - 1].plan = plan.id;
           }
           continue;
         }
-        g.planFire = null;
-        let p = g.aim ? aimAt(sim, g, g.aim) : null;
-        if (g.aim && !p && g.aim.x == null) {
-          const gone = g.aim.gun != null ? !gunById(sim, g.aim.gun) : !armyById(sim, g.aim.army);
-          if (gone) g.aim = null;                               // its target is destroyed: back to its own choice
+        gun.planFire = null;
+        let point = gun.aim ? aimAt(sim, gun, gun.aim) : null;
+        if (gun.aim && !point && gun.aim.x == null) {
+          const gone = gun.aim.gun != null ? !gunById(sim, gun.aim.gun) : !armyById(sim, gun.aim.army);
+          if (gone) gun.aim = null;                               // its target is destroyed: back to its own choice
         }
-        if (!p && !g.aim) { const t = pickTarget(sim, g); g.target = t; if (t) p = aimAt(sim, g, t); }
-        else g.target = g.aim;
-        g.laid += dt;
-        g.firing = !!p && g.ammo >= 1;
-        if (p && g.reload <= 0 && g.ammo >= 1) { fireGun(sim, g, p); g.ammo -= 1; g.reload = gunReload(g); }
+        if (!point && !gun.aim) { const picked = pickTarget(sim, gun); gun.target = picked; if (picked) point = aimAt(sim, gun, picked); }
+        else gun.target = gun.aim;
+        gun.laid += dt;
+        gun.firing = !!point && gun.ammo >= 1;
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun); }
       }
     }
   }
@@ -2236,362 +2236,362 @@ const Sim = (() => {
   // fog: a plan can only be laid against a trench its side can see, and its guns fire on what the side sees.
   const BARRAGES = { hurricane: { len: C.PLAN_HURRICANE, name: 'Hurricane' }, standard: { len: C.PLAN_STANDARD, name: 'Standard' }, long: { len: C.PLAN_LONG, name: 'Long' } };
   // A side's live offensives (a big side can run two at once), and one by its id.
-  const plansOf = (sim, side) => sim.plans.filter(p => p.side === side);
-  const planById = (sim, id) => sim.plans.find(p => p.id === id) || null;
+  const plansOf = (sim, side) => sim.plans.filter(plan => plan.side === side);
+  const planById = (sim, id) => sim.plans.find(plan => plan.id === id) || null;
   // The plan a unit is in, if it is in one of its side's live plans.
-  function unitPlan(sim, u) {
-    for (const p of sim.plans) if (p.side === u.side && (p.assault.includes(u.id) || p.follow === u.id || p.guns.includes(u.id) || p.scout === u.id)) return p;
+  function unitPlan(sim, unit) {
+    for (const plan of sim.plans) if (plan.side === unit.side && (plan.assault.includes(unit.id) || plan.follow === unit.id || plan.guns.includes(unit.id) || plan.scout === unit.id)) return plan;
     return null;
   }
   // How many offensives a side may run at once.
-  const planMax = (sim, side) => sim.armies.filter(a => a.alive && a.side === side && !a.parent).length >= C.PLAN_BIG ? C.PLAN_MAX_BIG : 1;
+  const planMax = (sim, side) => sim.armies.filter(army => army.alive && army.side === side && !army.parent).length >= C.PLAN_BIG ? C.PLAN_MAX_BIG : 1;
   // The stretch of trench under attack, as it stands now: its centre, its run along the trench and its facing.
-  function stretchNow(sim, p) {
-    const t = armyById(sim, p.target);
-    if (t && sees(sim, p.side, t)) {
-      const s = p.stretch, rx = -Math.sin(t.facing), ry = Math.cos(t.facing);
+  function stretchNow(sim, plan) {
+    const target = armyById(sim, plan.target);
+    if (target && sees(sim, plan.side, target)) {
+      const stretch = plan.stretch, alongX = -Math.sin(target.facing), alongY = Math.cos(target.facing);
       // Keep the stretch where it was laid: its centre slides along the trench as the trench moves.
-      const lat = clamp((s.x - t.x) * rx + (s.y - t.y) * ry, -t.width / 2, t.width / 2), c = segClosest(t, t.x + rx * lat, t.y + ry * lat);
-      p.seen = { x: c.x, y: c.y, rx, ry, fx: Math.cos(t.facing), fy: Math.sin(t.facing), half: Math.min(s.half, t.width / 2 + 30), at: sim.time };
+      const offset = clamp((stretch.x - target.x) * alongX + (stretch.y - target.y) * alongY, -target.width / 2, target.width / 2), nearestPoint = closestOnLine(target, target.x + alongX * offset, target.y + alongY * offset);
+      plan.seen = { x: nearestPoint.x, y: nearestPoint.y, rx: alongX, ry: alongY, fx: Math.cos(target.facing), fy: Math.sin(target.facing), half: Math.min(stretch.half, target.width / 2 + 30), at: sim.time };
     }
-    return p.seen;
+    return plan.seen;
   }
   // A point to shell along the stretch: a man of the target's in it, or, out of sight, somewhere along where it was.
-  function stretchPoint(sim, p, back) {
-    const s = stretchNow(sim, p), t = armyById(sim, p.target);
-    if (!back && t && sees(sim, p.side, t) && t.dots.length) {
+  function stretchPoint(sim, plan, back) {
+    const stretch = stretchNow(sim, plan), target = armyById(sim, plan.target);
+    if (!back && target && sees(sim, plan.side, target) && target.dots.length) {
       for (let k = 0; k < 8; k++) {
-        const d = t.dots[Math.floor(sim.rand() * t.dots.length)];
-        if (Math.abs((d.x - s.x) * s.rx + (d.y - s.y) * s.ry) <= s.half) return { x: d.x, y: d.y };
+        const dot = target.dots[Math.floor(sim.rand() * target.dots.length)];
+        if (Math.abs((dot.x - stretch.x) * stretch.rx + (dot.y - stretch.y) * stretch.ry) <= stretch.half) return { x: dot.x, y: dot.y };
       }
     }
-    const u = (sim.rand() * 2 - 1) * s.half, b = back || 0, lost = !t || !sees(sim, p.side, t);
+    const offset = (sim.rand() * 2 - 1) * stretch.half, backDist = back || 0, lost = !target || !sees(sim, plan.side, target);
     // A target lost in the fog is shelled where it was last seen, and the shells are spread wider.
-    const j = lost ? (sim.rand() - 0.5) * 120 : 0;
-    return { x: s.x + s.rx * (u + j) - s.fx * b, y: s.y + s.ry * (u + j) - s.fy * b };
+    const jitter = lost ? (sim.rand() - 0.5) * 120 : 0;
+    return { x: stretch.x + stretch.rx * (offset + jitter) - stretch.fx * backDist, y: stretch.y + stretch.ry * (offset + jitter) - stretch.fy * backDist };
   }
   // Why a unit cannot take part in an offensive against this target, or '' if it can.
-  function planWhy(sim, side, t, u, role) {
-    if (!u || !u.alive || u.side !== side) return 'gone';
-    if (unitPlan(sim, u)) return 'in another offensive';
+  function planWhy(sim, side, target, unit, role) {
+    if (!unit || !unit.alive || unit.side !== side) return 'gone';
+    if (unitPlan(sim, unit)) return 'in another offensive';
     if (role === 'assault') {
-      if (u.parent || u.charge || detOf(sim, u)) return 'charging';
-      if (u.rout || disordered(sim, u)) return 'disordered';
-      if (!u.entrenched) return 'not dug in';
-      if (stamina(sim, u) < C.PLAN_REST) return 'tired';
-      if (u.dots.length < 60) return 'too weak';
-      if (bodyDist(u, t).d > C.CHARGE_RANGE) return 'out of range';
+      if (unit.parent || unit.charge || detOf(sim, unit)) return 'charging';
+      if (unit.rout || disordered(sim, unit)) return 'disordered';
+      if (!unit.entrenched) return 'not dug in';
+      if (stamina(sim, unit) < C.PLAN_REST) return 'tired';
+      if (unit.dots.length < 60) return 'too weak';
+      if (bodyDist(unit, target).d > C.CHARGE_RANGE) return 'out of range';
       return '';
     }
     if (role === 'follow') {
-      if (u.parent || u.charge || u.rout) return 'busy';
-      if (bodyDist(u, t).d > C.PLAN_FOLLOW) return 'too far';
+      if (unit.parent || unit.charge || unit.rout) return 'busy';
+      if (bodyDist(unit, target).d > C.PLAN_FOLLOW) return 'too far';
       return '';
     }
-    if (role === 'gun') return u.gun || sim.guns.includes(u) ? '' : 'gone';
-    if (role === 'scout') return u.plane && u.kind === 'scout' ? '' : 'not a scout';
+    if (role === 'gun') return unit.gun || sim.guns.includes(unit) ? '' : 'gone';
+    if (role === 'scout') return unit.plane && unit.kind === 'scout' ? '' : 'not a scout';
     return 'gone';
   }
   // Why a side cannot plan an offensive just now, or ''.
   function planBlock(sim, side) {
-    const n = plansOf(sim, side).length, max = planMax(sim, side);
-    if (n >= max) return max > 1 ? 'Two offensives are already under way' : 'An offensive is already under way' + (n ? ' (with ' + C.PLAN_BIG + ' armies you could run two)' : '');
-    const w = (sim.planWon[side] ? C.PLAN_WAIT_WON : C.PLAN_WAIT) - (sim.time - sim.planEnd[side]);
-    if (w > 0) return 'The staff need ' + Math.ceil(w) + ' s more before the next offensive';
+    const count = plansOf(sim, side).length, max = planMax(sim, side);
+    if (count >= max) return max > 1 ? 'Two offensives are already under way' : 'An offensive is already under way' + (count ? ' (with ' + C.PLAN_BIG + ' armies you could run two)' : '');
+    const wait = (sim.planWon[side] ? C.PLAN_WAIT_WON : C.PLAN_WAIT) - (sim.time - sim.planEnd[side]);
+    if (wait > 0) return 'The staff need ' + Math.ceil(wait) + ' s more before the next offensive';
     return '';
   }
   // A stretch of the target's trench round a point, up to PLAN_STRETCH wide.
-  function makeStretch(t, x, y, x2, y2) {
-    const rx = -Math.sin(t.facing), ry = Math.cos(t.facing), lat = (px, py) => clamp((px - t.x) * rx + (py - t.y) * ry, -t.width / 2, t.width / 2);
-    let a = lat(x, y), b = x2 == null ? null : lat(x2, y2);
-    if (b == null || Math.abs(b - a) < 80) { const h = Math.min(C.PLAN_STRETCH, t.width) / 2; a = clamp(a, -t.width / 2 + h, t.width / 2 - h); b = a + h; a -= h; }
-    if (a > b) [a, b] = [b, a];
-    if (b - a > C.PLAN_STRETCH) { const m = (a + b) / 2; a = m - C.PLAN_STRETCH / 2; b = m + C.PLAN_STRETCH / 2; }
-    const m = (a + b) / 2, c = segClosest(t, t.x + rx * m, t.y + ry * m);
-    return { x: c.x, y: c.y, half: Math.max(60, (b - a) / 2) };
+  function makeStretch(target, x, y, x2, y2) {
+    const alongX = -Math.sin(target.facing), alongY = Math.cos(target.facing), offsetOf = (pointX, pointY) => clamp((pointX - target.x) * alongX + (pointY - target.y) * alongY, -target.width / 2, target.width / 2);
+    let start = offsetOf(x, y), end = x2 == null ? null : offsetOf(x2, y2);
+    if (end == null || Math.abs(end - start) < 80) { const halfWidth = Math.min(C.PLAN_STRETCH, target.width) / 2; start = clamp(start, -target.width / 2 + halfWidth, target.width / 2 - halfWidth); end = start + halfWidth; start -= halfWidth; }
+    if (start > end) [start, end] = [end, start];
+    if (end - start > C.PLAN_STRETCH) { const middle = (start + end) / 2; start = middle - C.PLAN_STRETCH / 2; end = middle + C.PLAN_STRETCH / 2; }
+    const middle = (start + end) / 2, nearestPoint = closestOnLine(target, target.x + alongX * middle, target.y + alongY * middle);
+    return { x: nearestPoint.x, y: nearestPoint.y, half: Math.max(60, (end - start) / 2) };
   }
   // The force the staff would propose: every fit dug-in army in reach, every battery, a scout if one is up.
   function planPropose(sim, side, targetId) {
-    const t = armyById(sim, targetId);
-    if (!t || t.side === side || !t.entrenched || !sees(sim, side, t)) return null;
-    const own = sim.armies.filter(a => a.alive && a.side === side && !a.parent);
-    const assault = own.filter(a => !planWhy(sim, side, t, a, 'assault')).sort((p, q) => bodyDist(p, t).d - bodyDist(q, t).d).slice(0, C.PLAN_ASSAULT_MAX).map(a => a.id);
-    const guns = sim.guns.filter(g => g.alive && g.side === side && !unitPlan(sim, g)).map(g => g.id);
-    const sc = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && !unitPlan(sim, p));
-    return { target: t.id, assault, follow: null, followTo: null, guns, scout: sc ? sc.id : null, barrage: 'standard' };
+    const target = armyById(sim, targetId);
+    if (!target || target.side === side || !target.entrenched || !sees(sim, side, target)) return null;
+    const ownArmies = sim.armies.filter(army => army.alive && army.side === side && !army.parent);
+    const assault = ownArmies.filter(army => !planWhy(sim, side, target, army, 'assault')).sort((unit, other) => bodyDist(unit, target).d - bodyDist(other, target).d).slice(0, C.PLAN_ASSAULT_MAX).map(army => army.id);
+    const guns = sim.guns.filter(gun => gun.alive && gun.side === side && !unitPlan(sim, gun)).map(gun => gun.id);
+    const scoutPlane = sim.planes.find(unit => unit.alive && unit.side === side && unit.kind === 'scout' && !unitPlan(sim, unit));
+    return { target: target.id, assault, follow: null, followTo: null, guns, scout: scoutPlane ? scoutPlane.id : null, barrage: 'standard' };
   }
   // What the staff expect, from what the side has seen of the target: wire and trench at zero hour, how
   // pinned the defenders will be, shells fired, and an odds word.
   function planForecast(sim, side, spec) {
-    const t = armyById(sim, spec.target);
-    if (!t || !sees(sim, side, t)) return null;
-    const B = BARRAGES[spec.barrage] || BARRAGES.standard, len = B.len;
-    const sp = spec.stretch || makeStretch(t, t.x, t.y);
+    const target = armyById(sim, spec.target);
+    if (!target || !sees(sim, side, target)) return null;
+    const barrageType = BARRAGES[spec.barrage] || BARRAGES.standard, duration = barrageType.len;
+    const stretch = spec.stretch || makeStretch(target, target.x, target.y);
     let shells = 0, hits = 0, ready = 0, late = 0;
     // When each battery can open fire: those not deployed in reach must march up and unlimber first.
-    const arrive = {}; let last = 0;
+    const arrivalTime = {}; let lastArrival = 0;
     for (const id of spec.guns) {
-      const g = gunById(sim, id); if (!g) continue;
-      const r = dist(g.x, g.y, sp.x, sp.y), inRange = r >= C.GUN_MIN && r <= C.GUN_RANGE;
-      let w = 0;
-      if (!(inRange && g.state === 'deployed')) {
-        const go = r > C.GUN_RANGE ? r - C.GUN_RANGE * 0.8 : r < C.GUN_MIN ? C.GUN_MIN + 250 - r : 0;
-        w = go / (C.GUN_SPEED * 0.9) + (g.state === 'setup' ? g.t || 0 : C.GUN_SETUP) + (g.state === 'deployed' && go > 0 ? C.GUN_TEARDOWN : 0);
-        if (g.state === 'setup' && !go) w = g.t || 0;
+      const gun = gunById(sim, id); if (!gun) continue;
+      const range = dist(gun.x, gun.y, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= C.GUN_RANGE;
+      let wait = 0;
+      if (!(inRange && gun.state === 'deployed')) {
+        const moveDist = range > C.GUN_RANGE ? range - C.GUN_RANGE * 0.8 : range < C.GUN_MIN ? C.GUN_MIN + 250 - range : 0;
+        wait = moveDist / (C.GUN_SPEED * 0.9) + (gun.state === 'setup' ? gun.t || 0 : C.GUN_SETUP) + (gun.state === 'deployed' && moveDist > 0 ? C.GUN_TEARDOWN : 0);
+        if (gun.state === 'setup' && !moveDist) wait = gun.t || 0;
       }
-      arrive[id] = w; last = Math.max(last, w);
+      arrivalTime[id] = wait; lastArrival = Math.max(lastArrival, wait);
     }
     // The barrage opens when the last gun is up (or the wait runs out), never so early that zero hour comes before PLAN_MIN.
-    const open = Math.max(Math.min(last, C.PLAN_MOVE_MAX), C.PLAN_MIN - len);
+    const openAt = Math.max(Math.min(lastArrival, C.PLAN_MOVE_MAX), C.PLAN_MIN - duration);
     for (const id of spec.guns) {
-      const g = gunById(sim, id); if (!g) continue;
-      const r = dist(g.x, g.y, sp.x, sp.y), inRange = r >= C.GUN_MIN && r <= C.GUN_RANGE;
-      if (inRange && g.state === 'deployed') ready++;
-      const fireFor = Math.max(0, len - Math.max(0, arrive[id] - open));
-      if (fireFor < len) late++;
-      const reload = gunReload(g) * C.PLAN_DRUMFIRE;
-      const n = Math.min(fireFor / reload, g.ammo + C.GUN_AMMO_RATE * (g.supply == null ? 1 : g.supply) * railBonus(sim, side) * len);
-      shells += n;
+      const gun = gunById(sim, id); if (!gun) continue;
+      const range = dist(gun.x, gun.y, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= C.GUN_RANGE;
+      if (inRange && gun.state === 'deployed') ready++;
+      const fireFor = Math.max(0, duration - Math.max(0, arrivalTime[id] - openAt));
+      if (fireFor < duration) late++;
+      const reload = gunReload(gun) * C.PLAN_DRUMFIRE;
+      const shellCount = Math.min(fireFor / reload, gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
+      shells += shellCount;
       // Share of shells that burst among the men on the stretch: tighter the nearer and better ranged in, much tighter spotted.
-      const rr = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, r)), sd = (C.GUN_SCATTER + C.GUN_SCATTER_K * rr) * 0.8 * (inRange && g.state === 'deployed' ? gunSpread(g) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
-      hits += n * clamp(1.1 * C.GUN_BLAST / (sd + C.GUN_BLAST * 0.6), 0.15, 0.95);
+      const clampedRange = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
+      hits += shellCount * clamp(1.1 * C.GUN_BLAST / (scatter + C.GUN_BLAST * 0.6), 0.15, 0.95);
     }
-    const wire = Math.max(0, (t.wire || 0) - hits * C.WIRE_SHELL);
-    const trench = Math.max(C.TRENCH_FLOOR, t.trench - hits * C.GUN_TRENCH);
-    const rate = hits / len;   // bursts a second on the stretch
-    let pin = clamp(rate * C.SUPP_HIT * C.SUPP_DECAY * 0.7 * (t.bunker ? 0.5 : 1), 0, 1);
-    if (spec.barrage === 'hurricane' && sim.time - (t.shelled || -999) > C.PLAN_SURPRISE_QUIET) pin = Math.min(1, pin * C.PLAN_SURPRISE);
+    const wire = Math.max(0, (target.wire || 0) - hits * C.WIRE_SHELL);
+    const trench = Math.max(C.TRENCH_FLOOR, target.trench - hits * C.GUN_TRENCH);
+    const rate = hits / duration;   // bursts a second on the stretch
+    let pin = clamp(rate * C.SUPP_HIT * C.SUPP_DECAY * 0.7 * (target.bunker ? 0.5 : 1), 0, 1);
+    if (spec.barrage === 'hurricane' && sim.time - (target.shelled || -999) > C.PLAN_SURPRISE_QUIET) pin = Math.min(1, pin * C.PLAN_SURPRISE);
     // Men going over the top against men in the stretch.
-    let atk = 0;
-    for (const id of spec.assault) { const a = armyById(sim, id); if (a) atk += a.dots.length * C.CHARGE_SHARE; }
+    let attackers = 0;
+    for (const id of spec.assault) { const army = armyById(sim, id); if (army) attackers += army.dots.length * C.CHARGE_SHARE; }
     // Neighbouring enemy armies the side can see fire on the chargers too, at CHARGE_SUPPORT strength.
-    let help = 0;
-    for (const o of sim.armies) if (o.alive && o !== t && o.side === t.side && !o.parent && o.dots.length && sees(sim, side, o)) { const c = segClosest(o, sp.x, sp.y); if (o.mode === 'line' && dist(c.x, c.y, sp.x, sp.y) < C.FIRE + sp.half) help += o.dots.length * C.CHARGE_SUPPORT; }
-    const share = Math.min(1, (sp.half * 2) / Math.max(1, t.width)), def = Math.max(1, t.dots.length * Math.max(share, 0.6) * trenchHold(t, t.dots.length) + help);
-    const kills = hits * C.GUN_BLAST * 0.3 * (C.GUN_KILL_DUG + (C.GUN_KILL_WRECKED - C.GUN_KILL_DUG) * 0.5) * (t.bunker ? C.BUNKER_SHELL : 1);
+    let support = 0;
+    for (const other of sim.armies) if (other.alive && other !== target && other.side === target.side && !other.parent && other.dots.length && sees(sim, side, other)) { const nearestPoint = closestOnLine(other, stretch.x, stretch.y); if (other.mode === 'line' && dist(nearestPoint.x, nearestPoint.y, stretch.x, stretch.y) < C.FIRE + stretch.half) support += other.dots.length * C.CHARGE_SUPPORT; }
+    const stretchShare = Math.min(1, (stretch.half * 2) / Math.max(1, target.width)), defenders = Math.max(1, target.dots.length * Math.max(stretchShare, 0.6) * trenchHold(target, target.dots.length) + support);
+    const kills = hits * C.GUN_BLAST * 0.3 * (C.GUN_KILL_DUG + (C.GUN_KILL_WRECKED - C.GUN_KILL_DUG) * 0.5) * (target.bunker ? C.BUNKER_SHELL : 1);
     // Trench cover: a whole trench whose men are not pinned down makes every defender count for much more.
     const whole = clamp((trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1);
-    const score = atk / Math.max(1, def - kills) * (1 + 1.2 * pin) * (1 - 0.35 * wire) / (1 + C.PLAN_COVER * whole * (1 - pin)) * C.PLAN_ODDS_K;
-    const word = !atk ? 'none' : score < C.PLAN_EVEN ? 'poor' : score < C.PLAN_GOOD ? 'even' : 'good';
-    return { wire, trench, pin, shells: Math.round(shells), hits: Math.round(hits), score, word, ready, late, guns: spec.guns.length, bunker: !!t.bunker, wire0: t.wire || 0, trench0: t.trench, attackers: Math.round(atk), defenders: t.dots.length };
+    const score = attackers / Math.max(1, defenders - kills) * (1 + 1.2 * pin) * (1 - 0.35 * wire) / (1 + C.PLAN_COVER * whole * (1 - pin)) * C.PLAN_ODDS_K;
+    const word = !attackers ? 'none' : score < C.PLAN_EVEN ? 'poor' : score < C.PLAN_GOOD ? 'even' : 'good';
+    return { wire, trench, pin, shells: Math.round(shells), hits: Math.round(hits), score, word, ready, late, guns: spec.guns.length, bunker: !!target.bunker, wire0: target.wire || 0, trench0: target.trench, attackers: Math.round(attackers), defenders: target.dots.length };
   }
   // Confirm an offensive. spec: { target, stretch {x, y, half} or click point, assault [ids], follow, followTo, guns [ids], scout, barrage }.
   function planOffensive(sim, side, spec) {
     const why = planBlock(sim, side); if (why) return { ok: false, why };
-    const t = armyById(sim, spec.target);
-    if (!t || t.side === side || !t.entrenched || !sees(sim, side, t)) return { ok: false, why: 'Pick an enemy trench you can see' };
-    if (plansOf(sim, side).some(q => q.target === t.id)) return { ok: false, why: 'That trench is already the target of an offensive' };
-    const assault = (spec.assault || []).filter(id => !planWhy(sim, side, t, armyById(sim, id), 'assault')).slice(0, C.PLAN_ASSAULT_MAX);
+    const target = armyById(sim, spec.target);
+    if (!target || target.side === side || !target.entrenched || !sees(sim, side, target)) return { ok: false, why: 'Pick an enemy trench you can see' };
+    if (plansOf(sim, side).some(existing => existing.target === target.id)) return { ok: false, why: 'That trench is already the target of an offensive' };
+    const assault = (spec.assault || []).filter(id => !planWhy(sim, side, target, armyById(sim, id), 'assault')).slice(0, C.PLAN_ASSAULT_MAX);
     if (!assault.length) return { ok: false, why: 'No assault army: one must be dug in within ' + C.CHARGE_RANGE + ' of the target, at least half rested' };
-    let follow = spec.follow != null && !assault.includes(spec.follow) && !planWhy(sim, side, t, armyById(sim, spec.follow), 'follow') ? spec.follow : null;
+    let follow = spec.follow != null && !assault.includes(spec.follow) && !planWhy(sim, side, target, armyById(sim, spec.follow), 'follow') ? spec.follow : null;
     const guns = (spec.guns || []).filter(id => gunById(sim, id) && gunById(sim, id).side === side && !unitPlan(sim, gunById(sim, id))).slice(0, C.GUN_MAX);
-    const sc = spec.scout != null ? sim.planes.find(p => p.id === spec.scout && p.alive && p.side === side && p.kind === 'scout' && !unitPlan(sim, p)) : null;
-    const B = BARRAGES[spec.barrage] ? spec.barrage : 'standard';
-    const st = spec.stretch && spec.stretch.half ? spec.stretch : makeStretch(t, (spec.stretch || t).x, (spec.stretch || t).y);
-    const lost0 = {}; for (const id of assault.concat(follow != null ? [follow] : [], [t.id])) lost0[id] = armyById(sim, id).lost || 0;
+    const scoutPlane = spec.scout != null ? sim.planes.find(p => p.id === spec.scout && p.alive && p.side === side && p.kind === 'scout' && !unitPlan(sim, p)) : null;
+    const barrage = BARRAGES[spec.barrage] ? spec.barrage : 'standard';
+    const stretch = spec.stretch && spec.stretch.half ? spec.stretch : makeStretch(target, (spec.stretch || target).x, (spec.stretch || target).y);
+    const lossesAtStart = {}; for (const id of assault.concat(follow != null ? [follow] : [], [target.id])) lossesAtStart[id] = armyById(sim, id).lost || 0;
     const p = {
-      id: sim.nextId++, side, target: t.id, targetName: t.name, stretch: { x: st.x, y: st.y, half: st.half }, assault, follow, followTo: follow != null ? spec.followTo || null : null,
-      guns, scout: sc ? sc.id : null, barrage: B, phase: 'moving', t0: sim.time, barrageAt: null, zero: null, held: false, rehearsed: true,
-      lost0, shells: 0, forecast: planForecast(sim, side, Object.assign({}, spec, { assault, guns, stretch: st, barrage: B })), sent: [], ai: !!spec.ai
+      id: sim.nextId++, side, target: target.id, targetName: target.name, stretch: { x: stretch.x, y: stretch.y, half: stretch.half }, assault, follow, followTo: follow != null ? spec.followTo || null : null,
+      guns, scout: scoutPlane ? scoutPlane.id : null, barrage: barrage, phase: 'moving', t0: sim.time, barrageAt: null, zero: null, held: false, rehearsed: true,
+      lost0: lossesAtStart, shells: 0, forecast: planForecast(sim, side, Object.assign({}, spec, { assault, guns, stretch: stretch, barrage: barrage })), sent: [], ai: !!spec.ai
     };
     sim.plans.push(p);
     stretchNow(sim, p);
-    for (const id of guns) { const g = gunById(sim, id); g.aim = null; }
+    for (const id of guns) { const gun = gunById(sim, id); gun.aim = null; }
     const names = assault.map(id => armyById(sim, id).name.replace(' Army', '')).join(' and ');
-    sim.events.push({ t: sim.time, side, secret: true, text: 'offensive planned against ' + (side === 0 ? 'enemy ' : 'your ') + t.name + ': ' + names + ' to go over the top after a ' + BARRAGES[B].name.toLowerCase() + ' barrage', x: st.x, y: st.y });
+    sim.events.push({ t: sim.time, side, secret: true, text: 'offensive planned against ' + (side === 0 ? 'enemy ' : 'your ') + target.name + ': ' + names + ' to go over the top after a ' + BARRAGES[barrage].name.toLowerCase() + ' barrage', x: stretch.x, y: stretch.y });
     return { ok: true, plan: p };
   }
   // Hold the countdown, or let it run again.
   // id picks one of the side's offensives; without it, the first.
-  const pickPlan = (sim, side, id) => id != null ? sim.plans.find(p => p.id === id && p.side === side) : plansOf(sim, side)[0];
+  const pickPlan = (sim, side, id) => id != null ? sim.plans.find(plan => plan.id === id && plan.side === side) : plansOf(sim, side)[0];
   function planHold(sim, side, on, id) {
-    const p = pickPlan(sim, side, id); if (!p || p.phase === 'assault' || p.phase === 'exploit') return false;
-    p.held = on === undefined ? !p.held : !!on; return true;
+    const plan = pickPlan(sim, side, id); if (!plan || plan.phase === 'assault' || plan.phase === 'exploit') return false;
+    plan.held = on === undefined ? !plan.held : !!on; return true;
   }
   // Zero hour now, with whatever the barrage has done so far. The assault armies lose their rehearsal.
   function planGo(sim, side, id) {
-    const p = pickPlan(sim, side, id); if (!p || (p.phase !== 'moving' && p.phase !== 'barrage')) return false;
-    p.held = false; p.rehearsed = false; p.zero = sim.time; if (p.phase === 'moving') { p.phase = 'barrage'; p.barrageAt = sim.time; }
+    const plan = pickPlan(sim, side, id); if (!plan || (plan.phase !== 'moving' && plan.phase !== 'barrage')) return false;
+    plan.held = false; plan.rehearsed = false; plan.zero = sim.time; if (plan.phase === 'moving') { plan.phase = 'barrage'; plan.barrageAt = sim.time; }
     return true;
   }
   // Call it off. Before zero hour it costs only the shells fired; after, the chargers fall back.
   function planCancel(sim, side, why, id) {
-    const p = pickPlan(sim, side, id); if (!p) return false;
-    if (p.phase === 'assault') for (const id of p.sent) { const q = armyById(sim, id); if (q && q.charge) fallBack(sim, q); }
-    endPlan(sim, p, 'called off' + (why ? ' (' + why + ')' : ''), false);
+    const plan = pickPlan(sim, side, id); if (!plan) return false;
+    if (plan.phase === 'assault') for (const id of plan.sent) { const charger = armyById(sim, id); if (charger && charger.charge) fallBack(sim, charger); }
+    endPlan(sim, plan, 'called off' + (why ? ' (' + why + ')' : ''), false);
     return true;
   }
   // A unit given other orders leaves the plan.
   function planDrop(sim, id) {
-    for (const p of sim.plans) {
-      if (p.follow === id) { p.follow = null; p.followTo = null; }
-      if (p.scout === id) p.scout = null;
-      const g = p.guns.indexOf(id); if (g >= 0) p.guns.splice(g, 1);
-      const a = p.assault.indexOf(id); if (a >= 0 && (p.phase === 'moving' || p.phase === 'barrage')) p.assault.splice(a, 1);
+    for (const plan of sim.plans) {
+      if (plan.follow === id) { plan.follow = null; plan.followTo = null; }
+      if (plan.scout === id) plan.scout = null;
+      const gunIndex = plan.guns.indexOf(id); if (gunIndex >= 0) plan.guns.splice(gunIndex, 1);
+      const assaultIndex = plan.assault.indexOf(id); if (assaultIndex >= 0 && (plan.phase === 'moving' || plan.phase === 'barrage')) plan.assault.splice(assaultIndex, 1);
     }
   }
   // kind: 'won', 'failed' or 'ended' (the target went for some other reason: neither a win nor a defeat).
-  function endPlan(sim, p, result, won, kind) {
+  function endPlan(sim, plan, result, won, kind) {
     // Losses of the armies in it only: the assault armies, their charging parties and the follow-up, against the target.
-    const any = id => sim.armies.find(o => o.id === id);
+    const findArmy = id => sim.armies.find(army => army.id === id);
     let mine = 0, theirs = 0;
-    for (const id in p.lost0) { const a = any(Number(id)); if (!a) continue; const d = (a.lost || 0) - p.lost0[id]; if (a.side === p.side) mine += d; else theirs += d; }
-    for (const id of p.sent) { const q = any(id); if (q) mine += q.lost || 0; }
-    const s = p.seen || p.stretch;
-    const tired = p.assault.map(id => armyById(sim, id)).filter(Boolean).map(a => a.name.replace(' Army', '') + ' ' + Math.round(stamina(sim, a) * 100) + '%');
-    p.report = { id: p.id, side: p.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: p.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: p.shells, time: Math.round(sim.time - p.t0), x: s.x, y: s.y, t: sim.time, tired, barrage: p.barrage, forecast: p.forecast && p.forecast.word, score: p.forecast && Math.round(p.forecast.score * 100) / 100, sent: p.sent.length };
-    sim.reports.push(p.report);
-    for (const id of p.guns) { const g = gunById(sim, id); if (g) g.aim = null; }
-    const i = sim.plans.indexOf(p); if (i >= 0) sim.plans.splice(i, 1);
-    sim.planEnd[p.side] = sim.time; sim.planWon[p.side] = !!won;
-    sim.events.push({ t: sim.time, side: p.side, secret: true, big: true, report: p.report,
-      text: 'offensive against ' + (p.side === 0 ? 'enemy ' : 'your ') + p.targetName + ' ' + result + ': ' + Math.round(mine * C.MEN_PER_DOT).toLocaleString('en-US') + ' men lost, ' + Math.round(theirs * C.MEN_PER_DOT).toLocaleString('en-US') + ' of theirs', x: s.x, y: s.y });
+    for (const id in plan.lost0) { const army = findArmy(Number(id)); if (!army) continue; const lossDelta = (army.lost || 0) - plan.lost0[id]; if (army.side === plan.side) mine += lossDelta; else theirs += lossDelta; }
+    for (const id of plan.sent) { const party = findArmy(id); if (party) mine += party.lost || 0; }
+    const stretch = plan.seen || plan.stretch;
+    const tired = plan.assault.map(id => armyById(sim, id)).filter(Boolean).map(army => army.name.replace(' Army', '') + ' ' + Math.round(stamina(sim, army) * 100) + '%');
+    plan.report = { id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
+    sim.reports.push(plan.report);
+    for (const id of plan.guns) { const gun = gunById(sim, id); if (gun) gun.aim = null; }
+    const i = sim.plans.indexOf(plan); if (i >= 0) sim.plans.splice(i, 1);
+    sim.planEnd[plan.side] = sim.time; sim.planWon[plan.side] = !!won;
+    sim.events.push({ t: sim.time, side: plan.side, secret: true, big: true, report: plan.report,
+      text: 'offensive against ' + (plan.side === 0 ? 'enemy ' : 'your ') + plan.targetName + ' ' + result + ': ' + Math.round(mine * C.MEN_PER_DOT).toLocaleString('en-US') + ' men lost, ' + Math.round(theirs * C.MEN_PER_DOT).toLocaleString('en-US') + ' of theirs', x: stretch.x, y: stretch.y });
   }
   // Where a battery in the plan should stand: in reach of the stretch, as far back as it can be.
-  function planGunSpot(sim, p, g) {
-    const s = p.seen || p.stretch;
-    let dx = g.x - s.x, dy = g.y - s.y, L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
-    const back = p.side === 0 ? -1 : 1;
-    if (dx * back < 0.3) { dx = back * 0.8; dy = dy < 0 ? -0.6 : 0.6; }
-    for (const r of [Math.min(Math.max(L, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) {
-      const x = clamp(s.x + dx * r, 60, C.W - 60), y = clamp(s.y + dy * r, 60, C.H - 60);
-      if (enemyClear(sim, p.side, x, y) > C.FIRE + 150) return { x, y };
+  function planGunSpot(sim, plan, gun) {
+    const stretch = plan.seen || plan.stretch;
+    let dx = gun.x - stretch.x, dy = gun.y - stretch.y, distance = Math.hypot(dx, dy) || 1; dx /= distance; dy /= distance;
+    const rearward = plan.side === 0 ? -1 : 1;
+    if (dx * rearward < 0.3) { dx = rearward * 0.8; dy = dy < 0 ? -0.6 : 0.6; }
+    for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) {
+      const x = clamp(stretch.x + dx * range, 60, C.W - 60), y = clamp(stretch.y + dy * range, 60, C.H - 60);
+      if (enemyClear(sim, plan.side, x, y) > C.FIRE + 150) return { x, y };
     }
     return null;
   }
   // What a battery in a live plan does this moment: { hold } to save its shells, { pt } to fire there, or null for its own choice.
-  function planGunAim(sim, g) {
-    const p = sim.plans.find(q => q.side === g.side && q.guns.includes(g.id)); if (!p) return null;
-    const r = planGunAim1(sim, g, p); if (r) r.plan = p;
-    return r;
+  function planGunAim(sim, gun) {
+    const plan = sim.plans.find(plan => plan.side === gun.side && plan.guns.includes(gun.id)); if (!plan) return null;
+    const aim = gunAimInPlan(sim, gun, plan); if (aim) aim.plan = plan;
+    return aim;
   }
-  function planGunAim1(sim, g, p) {
-    if (p.phase === 'moving') return { hold: true };
-    if (p.phase === 'barrage') return { pt: stretchPoint(sim, p), fast: !p.held };
-    if (p.phase === 'assault') {
+  function gunAimInPlan(sim, gun, plan) {
+    if (plan.phase === 'moving') return { hold: true };
+    if (plan.phase === 'barrage') return { pt: stretchPoint(sim, plan), fast: !plan.held };
+    if (plan.phase === 'assault') {
       // A third of the guns stay on the trench until the chargers are close to it; the rest lift beyond it and onto enemy batteries.
-      const k = p.guns.indexOf(g.id), stay = k % 3 === 0 && !p.lifted;
-      if (stay) return { pt: stretchPoint(sim, p) };
-      if (k % 3 === 1) {
-        let best = null, bd = Infinity;
-        for (const o of sim.guns) if (o.alive && o.side !== g.side && sees(sim, g.side, o) && gunReach(g, o.x, o.y)) { const d = dist(g.x, g.y, o.x, o.y); if (d < bd) { bd = d; best = o; } }
+      const gunIndex = plan.guns.indexOf(gun.id), stay = gunIndex % 3 === 0 && !plan.lifted;
+      if (stay) return { pt: stretchPoint(sim, plan) };
+      if (gunIndex % 3 === 1) {
+        let best = null, bestDist = Infinity;
+        for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun) && gunReach(gun, enemyGun.x, enemyGun.y)) { const distance = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (distance < bestDist) { bestDist = distance; best = enemyGun; } }
         if (best) return { pt: { x: best.x, y: best.y } };
       }
-      return { pt: stretchPoint(sim, p, C.PLAN_LIFT) };
+      return { pt: stretchPoint(sim, plan, C.PLAN_LIFT) };
     }
-    if (p.phase === 'exploit') { const t = armyById(sim, p.target); return t && sees(sim, g.side, t) ? { aim: { army: t.id } } : { pt: stretchPoint(sim, p, C.PLAN_LIFT * 2) }; }
+    if (plan.phase === 'exploit') { const target = armyById(sim, plan.target); return target && sees(sim, gun.side, target) ? { aim: { army: target.id } } : { pt: stretchPoint(sim, plan, C.PLAN_LIFT * 2) }; }
     return null;
   }
   function updatePlans(sim, dt) {
-    for (const p of sim.plans.slice()) {
-      const side = p.side, t = armyById(sim, p.target);
+    for (const plan of sim.plans.slice()) {
+      const side = plan.side, target = armyById(sim, plan.target);
       // Units that are gone or have left the plan.
-      p.guns = p.guns.filter(id => gunById(sim, id));
-      if (p.scout != null && !sim.planes.some(q => q.id === p.scout && q.alive)) p.scout = null;
-      if (p.follow != null && !armyById(sim, p.follow)) p.follow = null;
-      if (p.phase === 'moving' || p.phase === 'barrage') {
-        p.assault = p.assault.filter(id => { const a = armyById(sim, id); return a && a.entrenched && !a.rout; });
-        if (!p.assault.length) { endPlan(sim, p, 'called off: no assault army left', false); continue; }
-        if (!t || !(t.entrenched || t.digging)) {
+      plan.guns = plan.guns.filter(id => gunById(sim, id));
+      if (plan.scout != null && !sim.planes.some(unit => unit.id === plan.scout && unit.alive)) plan.scout = null;
+      if (plan.follow != null && !armyById(sim, plan.follow)) plan.follow = null;
+      if (plan.phase === 'moving' || plan.phase === 'barrage') {
+        plan.assault = plan.assault.filter(id => { const army = armyById(sim, id); return army && army.entrenched && !army.rout; });
+        if (!plan.assault.length) { endPlan(sim, plan, 'called off: no assault army left', false); continue; }
+        if (!target || !(target.entrenched || target.digging)) {
           // The target is out of its trench. If our own barrage did it, that is a win; otherwise the plan just ends.
-          const rec = sim.armies.find(o => o.id === p.target), nm = (side === 0 ? 'enemy ' : 'your ') + p.targetName;
-          const ours = rec && p.phase === 'barrage' && p.shells > 0 && rec.shellBy && p.guns.some(id => sim.time - (rec.shellBy[id] || -999) < 15);
-          const gone = !rec || !rec.alive;
-          if (ours) {
-            p.phase = 'exploit'; p.exploitAt = sim.time; p.lifted = true;
-            p.byBarrage = gone ? 'succeeded: the barrage broke them' : 'succeeded: the barrage drove them out';
-            sim.events.push({ t: sim.time, side, secret: true, big: side === 0, text: nm + (gone ? ' has been broken by the barrage before zero hour' : ' has been shelled out of its trench before zero hour') + ': the offensive goes on to exploit it', x: p.seen.x, y: p.seen.y });
+          const targetRecord = sim.armies.find(other => other.id === plan.target), targetLabel = (side === 0 ? 'enemy ' : 'your ') + plan.targetName;
+          const byOurBarrage = targetRecord && plan.phase === 'barrage' && plan.shells > 0 && targetRecord.shellBy && plan.guns.some(id => sim.time - (targetRecord.shellBy[id] || -999) < 15);
+          const gone = !targetRecord || !targetRecord.alive;
+          if (byOurBarrage) {
+            plan.phase = 'exploit'; plan.exploitAt = sim.time; plan.lifted = true;
+            plan.byBarrage = gone ? 'succeeded: the barrage broke them' : 'succeeded: the barrage drove them out';
+            sim.events.push({ t: sim.time, side, secret: true, big: side === 0, text: targetLabel + (gone ? ' has been broken by the barrage before zero hour' : ' has been shelled out of its trench before zero hour') + ': the offensive goes on to exploit it', x: plan.seen.x, y: plan.seen.y });
             continue;
           }
-          endPlan(sim, p, 'ended early: ' + (gone ? 'the defenders were destroyed by other fire' : t.rout ? 'the defenders were driven out by another attack' : 'the defenders left that trench'), false, 'ended');
+          endPlan(sim, plan, 'ended early: ' + (gone ? 'the defenders were destroyed by other fire' : target.rout ? 'the defenders were driven out by another attack' : 'the defenders left that trench'), false, 'ended');
           continue;
         }
-        if (p.held) { if (p.zero != null) p.zero += dt; }
+        if (plan.held) { if (plan.zero != null) plan.zero += dt; }
       }
       // The scout goes to the target and circles it.
-      if (p.scout != null && (p.phase !== 'exploit') && (!sim.planAir || sim.time - sim.planAir > 2)) {
-        const q = sim.planes.find(o => o.id === p.scout), s = p.seen || p.stretch;
-        if (q && q.state !== 'returning' && (!q.order || dist(q.order.x, q.order.y, s.x, s.y) > 150) && !(q.state === 'landed' && q.next)) planeTo(sim, q, s.x, s.y);
+      if (plan.scout != null && (plan.phase !== 'exploit') && (!sim.planAir || sim.time - sim.planAir > 2)) {
+        const unit = sim.planes.find(other => other.id === plan.scout), stretch = plan.seen || plan.stretch;
+        if (unit && unit.state !== 'returning' && (!unit.order || dist(unit.order.x, unit.order.y, stretch.x, stretch.y) > 150) && !(unit.state === 'landed' && unit.next)) planeTo(sim, unit, stretch.x, stretch.y);
       }
-      if (p.phase === 'moving') {
+      if (plan.phase === 'moving') {
         // Guns move up and deploy where they can reach the stretch; meanwhile they hold their fire and fill up.
         let ready = 0;
-        if (!p.moveAt || sim.time - p.moveAt > 1) {
-          p.moveAt = sim.time;
-          const s = stretchNow(sim, p);
-          for (const id of p.guns) {
-            const g = gunById(sim, id), ok = gunReach(g, s.x, s.y);
-            if (g.state === 'limbered' && !g.order) { if (ok) gunDeploy(sim, g); else { const sp = planGunSpot(sim, p, g); if (sp) gunMove(sim, g, sp.x, sp.y, true); } }
-            else if ((g.state === 'deployed' || g.state === 'setup') && !ok && !g.next) { const sp = planGunSpot(sim, p, g); if (sp) gunMove(sim, g, sp.x, sp.y, true); }
+        if (!plan.moveAt || sim.time - plan.moveAt > 1) {
+          plan.moveAt = sim.time;
+          const stretch = stretchNow(sim, plan);
+          for (const id of plan.guns) {
+            const gun = gunById(sim, id), inReach = gunReach(gun, stretch.x, stretch.y);
+            if (gun.state === 'limbered' && !gun.order) { if (inReach) gunDeploy(sim, gun); else { const spot = planGunSpot(sim, plan, gun); if (spot) gunMove(sim, gun, spot.x, spot.y, true); } }
+            else if ((gun.state === 'deployed' || gun.state === 'setup') && !inReach && !gun.next) { const spot = planGunSpot(sim, plan, gun); if (spot) gunMove(sim, gun, spot.x, spot.y, true); }
           }
         }
-        for (const id of p.guns) { const g = gunById(sim, id), s = p.seen || p.stretch; if (g.state === 'deployed' && gunReach(g, s.x, s.y)) ready++; }
-        const allUp = ready === p.guns.length, len = BARRAGES[p.barrage].len;
+        for (const id of plan.guns) { const gun = gunById(sim, id), stretch = plan.seen || plan.stretch; if (gun.state === 'deployed' && gunReach(gun, stretch.x, stretch.y)) ready++; }
+        const allUp = ready === plan.guns.length, duration = BARRAGES[plan.barrage].len;
         // The barrage opens once every gun is up (or the wait has run too long), timed so zero hour is never sooner than the shortest countdown.
-        if (!p.held && (allUp || sim.time - p.t0 > C.PLAN_MOVE_MAX) && sim.time >= p.t0 + C.PLAN_MIN - len) {
-          p.phase = 'barrage'; p.barrageAt = sim.time; p.zero = sim.time + len;
-          if (t) p.surprise = sim.time - (t.shelled || -999) > C.PLAN_SURPRISE_QUIET;
-          sim.events.push({ t: sim.time, side, secret: true, text: (p.guns.length ? 'barrage has opened on ' : 'countdown has started against ') + (side === 0 ? 'enemy ' : 'your ') + p.targetName + ': zero hour in ' + Math.round(len) + ' s', x: p.seen.x, y: p.seen.y });
+        if (!plan.held && (allUp || sim.time - plan.t0 > C.PLAN_MOVE_MAX) && sim.time >= plan.t0 + C.PLAN_MIN - duration) {
+          plan.phase = 'barrage'; plan.barrageAt = sim.time; plan.zero = sim.time + duration;
+          if (target) plan.surprise = sim.time - (target.shelled || -999) > C.PLAN_SURPRISE_QUIET;
+          sim.events.push({ t: sim.time, side, secret: true, text: (plan.guns.length ? 'barrage has opened on ' : 'countdown has started against ') + (side === 0 ? 'enemy ' : 'your ') + plan.targetName + ': zero hour in ' + Math.round(duration) + ' s', x: plan.seen.x, y: plan.seen.y });
         }
         continue;
       }
-      if (p.phase === 'barrage') {
-        if (p.held || sim.time < p.zero) continue;
+      if (plan.phase === 'barrage') {
+        if (plan.held || sim.time < plan.zero) continue;
         // Zero hour: every assault army sends its men over the top in the same second.
-        p.phase = 'assault'; p.zeroAt = sim.time;
-        for (const id of p.assault) {
-          const a = armyById(sim, id); if (!a) continue;
-          a.chargedAt = undefined;                         // the plan has given it the time it needs
-          if (charge(sim, a, t)) { const q = detOf(sim, a); if (q) { if (p.rehearsed) q.charge.brk = C.PLAN_BREAK; q.charge.plan = p.id; p.sent.push(q.id); } }
+        plan.phase = 'assault'; plan.zeroAt = sim.time;
+        for (const id of plan.assault) {
+          const army = armyById(sim, id); if (!army) continue;
+          army.chargedAt = undefined;                         // the plan has given it the time it needs
+          if (charge(sim, army, target)) { const unit = detOf(sim, army); if (unit) { if (plan.rehearsed) unit.charge.breakShare = C.PLAN_BREAK; unit.charge.plan = plan.id; plan.sent.push(unit.id); } }
         }
-        sim.events.push({ t: sim.time, side, secret: true, big: side === 0, text: 'zero hour: ' + (p.sent.length ? p.sent.length + (p.sent.length === 1 ? ' assault goes' : ' assaults go') + ' over the top' : 'nobody could go over the top'), x: p.seen.x, y: p.seen.y });
-        if (!p.sent.length) endPlan(sim, p, 'failed: nobody went over the top', false);
+        sim.events.push({ t: sim.time, side, secret: true, big: side === 0, text: 'zero hour: ' + (plan.sent.length ? plan.sent.length + (plan.sent.length === 1 ? ' assault goes' : ' assaults go') + ' over the top' : 'nobody could go over the top'), x: plan.seen.x, y: plan.seen.y });
+        if (!plan.sent.length) endPlan(sim, plan, 'failed: nobody went over the top', false);
         continue;
       }
-      if (p.phase === 'assault') {
-        const parties = p.sent.map(id => sim.armies.find(o => o.id === id)).filter(q => q && q.alive && q.charge);
-        if (!p.lifted && parties.some(q => q.charge.reached || (q.near && q.near.id === p.target && q.nearDist < C.PLAN_LIFT_AT))) p.lifted = true;
+      if (plan.phase === 'assault') {
+        const parties = plan.sent.map(id => sim.armies.find(other => other.id === id)).filter(unit => unit && unit.alive && unit.charge);
+        if (!plan.lifted && parties.some(unit => unit.charge.reached || (unit.near && unit.near.id === plan.target && unit.nearDist < C.PLAN_LIFT_AT))) plan.lifted = true;
         // Taken: a party is holding the trench, or the defenders have been thrown out of it.
-        const won = parties.some(q => q.charge.phase === 'take') || (t && (t.rout || t.takenBy)) || (!t && p.sent.length && sim.armies.some(o => o.alive && o.side === side && o.entrenched && dist(o.x, o.y, p.seen.x, p.seen.y) < 200));
+        const won = parties.some(unit => unit.charge.phase === 'take') || (target && (target.rout || target.takenBy)) || (!target && plan.sent.length && sim.armies.some(other => other.alive && other.side === side && other.entrenched && dist(other.x, other.y, plan.seen.x, plan.seen.y) < 200));
         if (won) {
-          p.phase = 'exploit'; p.exploitAt = sim.time;
-          sim.events.push({ t: sim.time, side, secret: true, big: side === 0, text: (side === 0 ? 'enemy ' : 'your ') + p.targetName + ' has been driven from its trench: the offensive has broken in', x: p.seen.x, y: p.seen.y });
+          plan.phase = 'exploit'; plan.exploitAt = sim.time;
+          sim.events.push({ t: sim.time, side, secret: true, big: side === 0, text: (side === 0 ? 'enemy ' : 'your ') + plan.targetName + ' has been driven from its trench: the offensive has broken in', x: plan.seen.x, y: plan.seen.y });
           continue;
         }
-        if (!parties.length || parties.every(q => q.charge.phase === 'retreat')) endPlan(sim, p, 'failed: the assault was beaten off', false);
+        if (!parties.length || parties.every(unit => unit.charge.phase === 'retreat')) endPlan(sim, plan, 'failed: the assault was beaten off', false);
         continue;
       }
-      if (p.phase === 'exploit') {
+      if (plan.phase === 'exploit') {
         // The follow-up army climbs out and goes through the gap: to the place it was given, dug in there,
         // or after the beaten defenders while they are shaken.
-        const f = p.follow != null ? armyById(sim, p.follow) : null;
-        if (f && !f.rout && (!p.followAt || sim.time - p.followAt > 3)) {
-          p.followAt = sim.time;
-          if ((f.entrenched || f.digging) && f.leaving <= 0 && !p.followSent) entrench(sim, f);
-          else if (!f.entrenched && f.leaving <= 0 && !f.digging) {
-            if (p.followTo) { if (!p.followSent) { orderMove(sim, f, p.followTo.x, p.followTo.y, true); p.followSent = true; } }
-            else if (t && t.alive && sees(sim, side, t)) { if (!f.order || dist(f.order.x, f.order.y, t.x, t.y) > 150) orderMove(sim, f, t.x, t.y); p.followSent = true; }
-            else if (!p.followSent) { const s = p.seen; orderMove(sim, f, s.x - s.fx * 150, s.y - s.fy * 150, true); p.followSent = true; }
+        const followArmy = plan.follow != null ? armyById(sim, plan.follow) : null;
+        if (followArmy && !followArmy.rout && (!plan.followAt || sim.time - plan.followAt > 3)) {
+          plan.followAt = sim.time;
+          if ((followArmy.entrenched || followArmy.digging) && followArmy.leaving <= 0 && !plan.followSent) entrench(sim, followArmy);
+          else if (!followArmy.entrenched && followArmy.leaving <= 0 && !followArmy.digging) {
+            if (plan.followTo) { if (!plan.followSent) { orderMove(sim, followArmy, plan.followTo.x, plan.followTo.y, true); plan.followSent = true; } }
+            else if (target && target.alive && sees(sim, side, target)) { if (!followArmy.order || dist(followArmy.order.x, followArmy.order.y, target.x, target.y) > 150) orderMove(sim, followArmy, target.x, target.y); plan.followSent = true; }
+            else if (!plan.followSent) { const stretch = plan.seen; orderMove(sim, followArmy, stretch.x - stretch.fx * 150, stretch.y - stretch.fy * 150, true); plan.followSent = true; }
           }
         }
-        if (sim.time - p.exploitAt >= C.PLAN_EXPLOIT) endPlan(sim, p, p.byBarrage || 'succeeded: the trench was taken', true);
+        if (sim.time - plan.exploitAt >= C.PLAN_EXPLOIT) endPlan(sim, plan, plan.byBarrage || 'succeeded: the trench was taken', true);
       }
     }
     // Concentrated shellfire on one army: three or more batteries landing shells on it for a while is a warning sign.
     if (!sim.concAt || sim.time - sim.concAt >= 1) {
       sim.concAt = sim.time;
-      for (const a of sim.armies) if (a.alive && !a.parent && a.shellBy) {
-        let n = 0; for (const id in a.shellBy) { if (sim.time - a.shellBy[id] < C.PLAN_CONC_WINDOW) n++; else delete a.shellBy[id]; }
-        if (n >= C.PLAN_CONC_GUNS) { if (a.concSince == null) a.concSince = sim.time; } else a.concSince = null;
+      for (const army of sim.armies) if (army.alive && !army.parent && army.shellBy) {
+        let batteries = 0; for (const id in army.shellBy) { if (sim.time - army.shellBy[id] < C.PLAN_CONC_WINDOW) batteries++; else delete army.shellBy[id]; }
+        if (batteries >= C.PLAN_CONC_GUNS) { if (army.concSince == null) army.concSince = sim.time; } else army.concSince = null;
         // A short, heavy burst counts too (a hurricane barrage): two batteries landing five shells in ten seconds.
-        const h = a.shellHits || [];
-        while (h.length && sim.time - h[0] > C.PLAN_WARN_WINDOW) h.splice(0, 2);
-        const from = new Set(); for (let k = 1; k < h.length; k += 2) from.add(h[k]);
-        const heavy = from.size >= C.PLAN_WARN_GUNS && h.length / 2 >= C.PLAN_WARN_HITS;
-        if ((heavy || (a.concSince != null && sim.time - a.concSince >= C.PLAN_CONC_TIME)) && sim.time - (a.concWarn || -999) > 90) {
-          a.concWarn = sim.time;
-          const m = Math.max(n, from.size);
-          sim.events.push({ t: sim.time, side: a.side, big: true, conc: true, text: a.name + ' is under heavy fire from ' + m + ' enemy batteries: an attack may be coming' });
+        const recentHits = army.shellHits || [];
+        while (recentHits.length && sim.time - recentHits[0] > C.PLAN_WARN_WINDOW) recentHits.splice(0, 2);
+        const firingGuns = new Set(); for (let k = 1; k < recentHits.length; k += 2) firingGuns.add(recentHits[k]);
+        const heavy = firingGuns.size >= C.PLAN_WARN_GUNS && recentHits.length / 2 >= C.PLAN_WARN_HITS;
+        if ((heavy || (army.concSince != null && sim.time - army.concSince >= C.PLAN_CONC_TIME)) && sim.time - (army.concWarn || -999) > 90) {
+          army.concWarn = sim.time;
+          const batteryCount = Math.max(batteries, firingGuns.size);
+          sim.events.push({ t: sim.time, side: army.side, big: true, conc: true, text: army.name + ' is under heavy fire from ' + batteryCount + ' enemy batteries: an attack may be coming' });
         }
       }
     }
@@ -2603,9 +2603,9 @@ const Sim = (() => {
   const COSTS = { gun: C.GUN_COST, army: C.COST_ARMY, scout: C.COST_SCOUT, fighter: C.COST_FIGHTER };
   // Why an item cannot be bought now, or '' if it can.
   function cantBuy(sim, side, item) {
-    if (item === 'gun' && sim.guns.filter(g => g.alive && g.side === side).length >= C.GUN_MAX) return 'You have ' + C.GUN_MAX + ' batteries, the most allowed';
-    if (item === 'army' && sim.armies.filter(a => a.alive && a.side === side && !a.parent).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
-    if ((item === 'scout' || item === 'fighter') && sim.planes.filter(p => p.alive && p.side === side).length >= C.PLANE_MAX) return 'You have ' + C.PLANE_MAX + ' aircraft, the most allowed';
+    if (item === 'gun' && sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return 'You have ' + C.GUN_MAX + ' batteries, the most allowed';
+    if (item === 'army' && sim.armies.filter(army => army.alive && army.side === side && !army.parent).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
+    if ((item === 'scout' || item === 'fighter') && sim.planes.filter(plane => plane.alive && plane.side === side).length >= C.PLANE_MAX) return 'You have ' + C.PLANE_MAX + ' aircraft, the most allowed';
     if (sim.points[side] < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
     return '';
   }
@@ -2618,16 +2618,16 @@ const Sim = (() => {
   }
   // A replacement army comes on from the supply base along the road with the fewest columns on it.
   function buyArmy(sim, side) {
-    const a = makeArmy(sim, side, 300, side === 0 ? 0 : C.W, C.H / 2, side === 0 ? 0 : Math.PI);
-    let best = sim.roads[0], bn = Infinity;
-    for (const r of sim.roads) {
-      const n = sim.armies.filter(o => o.alive && o !== a && o.side === side && Math.abs(o.y - roadY(r, o.x)) < 60 && (side === 0 ? o.x < 700 : o.x > C.W - 700)).length;
-      if (n < bn) { bn = n; best = r; }
+    const army = makeArmy(sim, side, 300, side === 0 ? 0 : C.W, C.H / 2, side === 0 ? 0 : Math.PI);
+    let bestRoad = sim.roads[0], fewest = Infinity;
+    for (const road of sim.roads) {
+      const count = sim.armies.filter(other => other.alive && other !== army && other.side === side && Math.abs(other.y - roadY(road, other.x)) < 60 && (side === 0 ? other.x < 700 : other.x > C.W - 700)).length;
+      if (count < fewest) { fewest = count; bestRoad = road; }
     }
-    putOnRoad(sim, a, best, -60);
+    putOnRoad(sim, army, bestRoad, -60);
     sim.armiesBought[side]++;
-    sim.events.push({ t: sim.time, side, text: a.name + ' (3,000 troops) is coming up the road from the supply base' });
-    return a;
+    sim.events.push({ t: sim.time, side, text: army.name + ' (3,000 troops) is coming up the road from the supply base' });
+    return army;
   }
 
   // FILE sim/aircraft.js : scouts and fighters: launching, orders, circling, dogfights, repair.
@@ -2636,78 +2636,78 @@ const Sim = (() => {
   // Aircraft are based off the map, behind each side's own edge. They fly on from there and leave that way for repairs.
   const airfield = (sim, side) => ({ x: side === 0 ? -70 : C.W + 70, y: C.H / 2 });
   function buyPlane(sim, side, kind) {
-    const T = kind === 'scout' ? C.SCOUT : C.FIGHTER, f = airfield(sim, side);
-    const n = sim.planes.filter(p => p.side === side && p.kind === kind).length + 1;
-    const p = { id: sim.nextId++, plane: true, kind, side, name: ordinal(n) + (kind === 'scout' ? ' Scout' : ' Fighter'), x: f.x, y: f.y, heading: side === 0 ? 0 : Math.PI,
-      hp: T.hp, state: 'landed', order: null, next: null, target: null, alive: true, firing: false, ai: {} };
-    sim.planes.push(p);
+    const specs = kind === 'scout' ? C.SCOUT : C.FIGHTER, base = airfield(sim, side);
+    const number = sim.planes.filter(plane => plane.side === side && plane.kind === kind).length + 1;
+    const plane = { id: sim.nextId++, plane: true, kind, side, name: ordinal(number) + (kind === 'scout' ? ' Scout' : ' Fighter'), x: base.x, y: base.y, heading: side === 0 ? 0 : Math.PI,
+      hp: specs.hp, state: 'landed', order: null, next: null, target: null, alive: true, firing: false, ai: {} };
+    sim.planes.push(plane);
     sim.planesBought[side]++;
-    sim.events.push({ t: sim.time, side, text: p.name + ' is ready to fly' });
-    return p;
+    sim.events.push({ t: sim.time, side, text: plane.name + ' is ready to fly' });
+    return plane;
   }
   // Send an aircraft somewhere. It circles there until told otherwise. One still under repair goes when repaired.
-  function planeTo(sim, p, x, y) {
-    if (!p.alive) return false;
+  function planeTo(sim, plane, x, y) {
+    if (!plane.alive) return false;
     x = clamp(x, 60, C.W - 60); y = clamp(y, 60, C.H - 60);
-    const T = p.kind === 'scout' ? C.SCOUT : C.FIGHTER;
-    if (p.state === 'landed' && p.hp < T.hp) { p.next = { x, y }; return true; }
-    p.state = 'air'; p.order = { x, y }; p.next = null; return true;
+    const specs = plane.kind === 'scout' ? C.SCOUT : C.FIGHTER;
+    if (plane.state === 'landed' && plane.hp < specs.hp) { plane.next = { x, y }; return true; }
+    plane.state = 'air'; plane.order = { x, y }; plane.next = null; return true;
   }
-  function planeHome(sim, p) { if (!p.alive || p.state === 'landed') return false; p.state = 'returning'; p.target = null; return true; }
+  function planeHome(sim, plane) { if (!plane.alive || plane.state === 'landed') return false; plane.state = 'returning'; plane.target = null; return true; }
   function updatePlanes(sim, dt) {
-    for (const p of sim.planes) if (p.alive) { p.firing = false; p.hit = false; }
-    for (const p of sim.planes) if (p.alive) {
-      const T = p.kind === 'scout' ? C.SCOUT : C.FIGHTER, home = airfield(sim, p.side);
-      if (p.state === 'landed') {
-        p.x = home.x; p.y = home.y; p.target = null;
-        p.hp = Math.min(T.hp, p.hp + T.hp * dt / C.PLANE_REPAIR);
-        if (p.hp >= T.hp && p.next) { const n = p.next; p.next = null; planeTo(sim, p, n.x, n.y); }
+    for (const plane of sim.planes) if (plane.alive) { plane.firing = false; plane.hit = false; }
+    for (const plane of sim.planes) if (plane.alive) {
+      const specs = plane.kind === 'scout' ? C.SCOUT : C.FIGHTER, home = airfield(sim, plane.side);
+      if (plane.state === 'landed') {
+        plane.x = home.x; plane.y = home.y; plane.target = null;
+        plane.hp = Math.min(specs.hp, plane.hp + specs.hp * dt / C.PLANE_REPAIR);
+        if (plane.hp >= specs.hp && plane.next) { const nextMove = plane.next; plane.next = null; planeTo(sim, plane, nextMove.x, nextMove.y); }
         continue;
       }
-      if (p.state === 'air' && p.hp < T.hp * C.PLANE_LOW) { p.state = 'returning'; p.target = null; sim.events.push({ t: sim.time, side: p.side, text: p.name + ' is badly hit and heading home' }); }
+      if (plane.state === 'air' && plane.hp < specs.hp * C.PLANE_LOW) { plane.state = 'returning'; plane.target = null; sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' is badly hit and heading home' }); }
       // Enemy aircraft in sight: a fighter goes after the nearest; a scout only takes pot shots at anything close.
-      let foe = null, fd = Infinity;
-      for (const q of sim.planes) if (q.alive && q.side !== p.side && q.state !== 'landed' && q.x > 0 && q.y > 0 && q.x < C.W && q.y < C.H) { const d = dist(p.x, p.y, q.x, q.y); if (d < fd) { fd = d; foe = q; } }
-      const sight = p.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER;
-      p.target = p.kind === 'fighter' && p.state === 'air' && foe && fd < sight ? foe.id : null;
-      let want;
-      if (p.state === 'returning') {
-        want = Math.atan2(home.y - p.y, home.x - p.x);
-        if (dist(p.x, p.y, home.x, home.y) < 30) { p.state = 'landed'; p.order = null; sim.events.push({ t: sim.time, side: p.side, text: p.name + ' has landed for repairs' }); continue; }
-      } else if (p.target) {
+      let foe = null, foeDist = Infinity;
+      for (const other of sim.planes) if (other.alive && other.side !== plane.side && other.state !== 'landed' && other.x > 0 && other.y > 0 && other.x < C.W && other.y < C.H) { const distance = dist(plane.x, plane.y, other.x, other.y); if (distance < foeDist) { foeDist = distance; foe = other; } }
+      const sight = plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER;
+      plane.target = plane.kind === 'fighter' && plane.state === 'air' && foe && foeDist < sight ? foe.id : null;
+      let wantHeading;
+      if (plane.state === 'returning') {
+        wantHeading = Math.atan2(home.y - plane.y, home.x - plane.x);
+        if (dist(plane.x, plane.y, home.x, home.y) < 30) { plane.state = 'landed'; plane.order = null; sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has landed for repairs' }); continue; }
+      } else if (plane.target) {
         // Lead the target a little.
-        const lead = fd / T.speed * 0.5 * (foe.kind === 'scout' ? C.SCOUT : C.FIGHTER).speed, tx = foe.x + Math.cos(foe.heading) * lead, ty = foe.y + Math.sin(foe.heading) * lead;
-        want = Math.atan2(ty - p.y, tx - p.x);
-      } else if (p.order) {
-        const o = p.order, d = dist(p.x, p.y, o.x, o.y), toC = Math.atan2(o.y - p.y, o.x - p.x);
+        const lead = foeDist / specs.speed * 0.5 * (foe.kind === 'scout' ? C.SCOUT : C.FIGHTER).speed, leadX = foe.x + Math.cos(foe.heading) * lead, leadY = foe.y + Math.sin(foe.heading) * lead;
+        wantHeading = Math.atan2(leadY - plane.y, leadX - plane.x);
+      } else if (plane.order) {
+        const order = plane.order, distance = dist(plane.x, plane.y, order.x, order.y), toCentre = Math.atan2(order.y - plane.y, order.x - plane.x);
         // Far off: fly straight there. Near: fly round the circle, steering in or out to hold its radius.
-        want = d > C.ORBIT * 1.6 ? toC : toC - Math.PI / 2 + clamp((d - C.ORBIT) / C.ORBIT, -0.6, 0.6) * 1.2;
-      } else want = p.heading;
+        wantHeading = distance > C.ORBIT * 1.6 ? toCentre : toCentre - Math.PI / 2 + clamp((distance - C.ORBIT) / C.ORBIT, -0.6, 0.6) * 1.2;
+      } else wantHeading = plane.heading;
       // Near the edge of the map an aircraft turns back in, whatever it is chasing, so a dogfight cannot
       // pin it in a corner. (One going home for repairs is let out.)
-      if (p.state !== 'returning') {
-        const m = 70, out = p.x < m || p.y < m || p.x > C.W - m || p.y > C.H - m;
-        if (out) { p.edge = sim.time; }
-        if (sim.time - (p.edge === undefined ? -99 : p.edge) < 1.2) want = Math.atan2(clamp(p.y, 300, C.H - 300) - p.y, clamp(p.x, 300, C.W - 300) - p.x);
+      if (plane.state !== 'returning') {
+        const margin = 70, out = plane.x < margin || plane.y < margin || plane.x > C.W - margin || plane.y > C.H - margin;
+        if (out) { plane.edge = sim.time; }
+        if (sim.time - (plane.edge === undefined ? -99 : plane.edge) < 1.2) wantHeading = Math.atan2(clamp(plane.y, 300, C.H - 300) - plane.y, clamp(plane.x, 300, C.W - 300) - plane.x);
       }
       // Aircraft of one side keep out of each other's way instead of flying stacked on top of one another.
-      for (const q of sim.planes) if (q !== p && q.alive && q.side === p.side && q.state !== 'landed') {
-        const d = dist(p.x, p.y, q.x, q.y);
-        if (d < 55) { const away = d > 0.5 ? Math.atan2(p.y - q.y, p.x - q.x) : p.heading + (p.id > q.id ? 1.5 : -1.5); want += clamp(Math.atan2(Math.sin(away - want), Math.cos(away - want)), -0.9, 0.9) * (1 - d / 55); }
+      for (const other of sim.planes) if (other !== plane && other.alive && other.side === plane.side && other.state !== 'landed') {
+        const distance = dist(plane.x, plane.y, other.x, other.y);
+        if (distance < 55) { const away = distance > 0.5 ? Math.atan2(plane.y - other.y, plane.x - other.x) : plane.heading + (plane.id > other.id ? 1.5 : -1.5); wantHeading += clamp(Math.atan2(Math.sin(away - wantHeading), Math.cos(away - wantHeading)), -0.9, 0.9) * (1 - distance / 55); }
       }
-      p.heading = turnToward(p.heading, want, T.turn * dt);
-      const sp = T.speed * (p.state === 'returning' ? 1.2 : 1) * (1 - 0.06 * (p.id % 3));   // a damaged aircraft heading home dives for it at full throttle; no two fly at quite the same speed
-      p.x = clamp(p.x + Math.cos(p.heading) * sp * dt, -90, C.W + 90); p.y = clamp(p.y + Math.sin(p.heading) * sp * dt, 10, C.H - 10);
+      plane.heading = turnToward(plane.heading, wantHeading, specs.turn * dt);
+      const speed = specs.speed * (plane.state === 'returning' ? 1.2 : 1) * (1 - 0.06 * (plane.id % 3));   // a damaged aircraft heading home dives for it at full throttle; no two fly at quite the same speed
+      plane.x = clamp(plane.x + Math.cos(plane.heading) * speed * dt, -90, C.W + 90); plane.y = clamp(plane.y + Math.sin(plane.heading) * speed * dt, 10, C.H - 10);
       // Shooting.
-      if (foe && fd < T.range && (p.state === 'air' || p.kind === 'scout')) {
-        const ang = Math.cos(Math.atan2(foe.y - p.y, foe.x - p.x) - p.heading);
-        if (ang >= T.arc) { foe.hp -= T.dps * dt; foe.hit = true; foe.shotBy = p.id; p.firing = true; p.firingAt = foe.id; }
+      if (foe && foeDist < specs.range && (plane.state === 'air' || plane.kind === 'scout')) {
+        const aimCos = Math.cos(Math.atan2(foe.y - plane.y, foe.x - plane.x) - plane.heading);
+        if (aimCos >= specs.arc) { foe.hp -= specs.dps * dt; foe.hit = true; foe.shotBy = plane.id; plane.firing = true; plane.firingAt = foe.id; }
       }
     }
-    for (const p of sim.planes) if (p.alive && p.hp <= 0) {
-      p.alive = false; p.hp = 0;
-      sim.events.push({ t: sim.time, side: p.side, text: p.name + ' has been shot down', big: true });
-      sim.impacts.push({ x: p.x, y: p.y, t: sim.time, r: 20, crash: true });
+    for (const plane of sim.planes) if (plane.alive && plane.hp <= 0) {
+      plane.alive = false; plane.hp = 0;
+      sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has been shot down', big: true });
+      sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true });
     }
   }
 
@@ -2717,39 +2717,39 @@ const Sim = (() => {
   // What one side can see, as a grid of squares: 1 = in sight. Every army, battery and aircraft in the air sees a
   // circle round it. An army touching a road also sees that road, and a strip either side, all the way back to its base.
   function vision(sim, side, out) {
-    const st = C.VIS_CELL, nx = Math.ceil(C.W / st), ny = Math.ceil(C.H / st);
+    const cellSize = C.VIS_CELL, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
     // 1 = in sight, but not into thick woods; 2 = close enough to see into woods too.
-    const v = out && out.v.length === nx * ny ? out.v.fill(0) : new Uint8Array(nx * ny);
-    const stamp = (x, y, r, val) => {
-      val = val || 1;
-      const i0 = Math.max(0, Math.floor((x - r) / st)), i1 = Math.min(nx - 1, Math.floor((x + r) / st));
-      const j0 = Math.max(0, Math.floor((y - r) / st)), j1 = Math.min(ny - 1, Math.floor((y + r) / st));
-      for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * st - y; for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * st - x; if (cx * cx + cy * cy <= r * r && v[j * nx + i] < val) v[j * nx + i] = val; } }
+    const grid = out && out.v.length === cols * rows ? out.v.fill(0) : new Uint8Array(cols * rows);
+    const stamp = (x, y, radius, level) => {
+      level = level || 1;
+      const i0 = Math.max(0, Math.floor((x - radius) / cellSize)), i1 = Math.min(cols - 1, Math.floor((x + radius) / cellSize));
+      const j0 = Math.max(0, Math.floor((y - radius) / cellSize)), j1 = Math.min(rows - 1, Math.floor((y + radius) / cellSize));
+      for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * cellSize - y; for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * cellSize - x; if (cx * cx + cy * cy <= radius * radius && grid[j * cols + i] < level) grid[j * cols + i] = level; } }
     };
-    for (const a of sim.armies) if (a.alive && a.side === side) {
-      const b = a.body.length ? a.body : [{ x: a.x, y: a.y }];
-      for (let k = 0; k < b.length; k += b.length > 4 ? 2 : 1) { stamp(b[k].x, b[k].y, C.VIS_ARMY); stamp(b[k].x, b[k].y, C.VIS_WOOD_ARMY, 2); }
-      stamp(b[b.length - 1].x, b[b.length - 1].y, C.VIS_ARMY); stamp(b[b.length - 1].x, b[b.length - 1].y, C.VIS_WOOD_ARMY, 2);
+    for (const army of sim.armies) if (army.alive && army.side === side) {
+      const body = army.body.length ? army.body : [{ x: army.x, y: army.y }];
+      for (let k = 0; k < body.length; k += body.length > 4 ? 2 : 1) { stamp(body[k].x, body[k].y, C.VIS_ARMY); stamp(body[k].x, body[k].y, C.VIS_WOOD_ARMY, 2); }
+      stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_ARMY); stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_WOOD_ARMY, 2);
     }
-    for (const g of sim.guns) if (g.alive && g.side === side) { stamp(g.x, g.y, C.VIS_GUN); stamp(g.x, g.y, C.VIS_WOOD_ARMY, 2); }
-    for (const t of sim.towns || []) if (t.owner === side) stamp(t.x, t.y, C.VIS_TOWN);
-    for (const t of sim.depots || []) if (t.owner === side) stamp(t.x, t.y, C.VIS_TOWN);
-    for (const p of sim.planes) if (p.alive && p.side === side && p.state !== 'landed') { stamp(p.x, p.y, p.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(p.x, p.y, Math.min(C.VIS_WOOD_AIR, p.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
+    for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
+    for (const place of sim.towns || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
+    for (const place of sim.depots || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
+    for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
     sim.roadSight = sim.roadSight || [[], []];
-    sim.roadSight[side] = sim.roads.map(r => {
+    sim.roadSight[side] = sim.roads.map(road => {
       // The furthest forward point where one of this side's armies touches the road.
       let reach = null;
-      for (const a of sim.armies) if (a.alive && a.side === side) for (const q of a.body) {
-        if (Math.abs(q.y - roadY(r, q.x)) < C.ROAD_WIDTH + 30 && (reach === null || (side === 0 ? q.x > reach : q.x < reach))) reach = q.x;
+      for (const army of sim.armies) if (army.alive && army.side === side) for (const point of army.body) {
+        if (Math.abs(point.y - roadY(road, point.x)) < C.ROAD_WIDTH + 30 && (reach === null || (side === 0 ? point.x > reach : point.x < reach))) reach = point.x;
       }
-      if (reach !== null) for (let x = side === 0 ? 0 : C.W; side === 0 ? x <= reach : x >= reach; x += side === 0 ? st / 2 : -st / 2) stamp(x, roadY(r, x), C.VIS_ROAD);
+      if (reach !== null) for (let x = side === 0 ? 0 : C.W; side === 0 ? x <= reach : x >= reach; x += side === 0 ? cellSize / 2 : -cellSize / 2) stamp(x, roadY(road, x), C.VIS_ROAD);
       return reach;
     });
     // Enemies firing from the woods give themselves away to anyone who can see that far.
-    const show = (x, y) => { const i = Math.floor(x / st), j = Math.floor(y / st); if (i >= 0 && j >= 0 && i < nx && j < ny && v[j * nx + i] === 1) v[j * nx + i] = 2; };
-    for (const a of sim.armies) if (a.alive && a.side !== side && a.firing) for (const d of a.dots) show(d.x, d.y);
-    for (const g of sim.guns) if (g.alive && g.side !== side && g.firing && g.state === 'deployed') { show(g.x, g.y); for (const [ox, oy] of [[-st, 0], [st, 0], [0, -st], [0, st]]) show(g.x + ox, g.y + oy); }
-    return { st, nx, ny, v, forest: sim.forest };
+    const show = (x, y) => { const i = Math.floor(x / cellSize), j = Math.floor(y / cellSize); if (i >= 0 && j >= 0 && i < cols && j < rows && grid[j * cols + i] === 1) grid[j * cols + i] = 2; };
+    for (const army of sim.armies) if (army.alive && army.side !== side && army.firing) for (const dot of army.dots) show(dot.x, dot.y);
+    for (const gun of sim.guns) if (gun.alive && gun.side !== side && gun.firing && gun.state === 'deployed') { show(gun.x, gun.y); for (const [offsetX, offsetY] of [[-cellSize, 0], [cellSize, 0], [0, -cellSize], [0, cellSize]]) show(gun.x + offsetX, gun.y + offsetY); }
+    return { st: cellSize, nx: cols, ny: rows, v: grid, forest: sim.forest };
   }
   // What each side can see just now, worked out twice a second. Guns and the computer go by this.
   function updateSight(sim) {
@@ -2758,68 +2758,68 @@ const Sim = (() => {
     for (const side of [0, 1]) sim.sight[side] = vision(sim, side, sim.sight[side]);
   }
   // Can this side see that enemy unit (an army, a battery or an aircraft)?
-  function sees(sim, side, u) {
-    const vis = sim.sight && sim.sight[side]; if (!vis) return true;
-    if (u.dots) { for (let i = 0; i < u.dots.length; i += 4) if (seen(vis, u.dots[i].x, u.dots[i].y)) return true; return u.dots.length ? false : seen(vis, u.x, u.y); }
-    return seen(vis, u.x, u.y);
+  function sees(sim, side, unit) {
+    const view = sim.sight && sim.sight[side]; if (!view) return true;
+    if (unit.dots) { for (let i = 0; i < unit.dots.length; i += 4) if (seen(view, unit.dots[i].x, unit.dots[i].y)) return true; return unit.dots.length ? false : seen(view, unit.x, unit.y); }
+    return seen(view, unit.x, unit.y);
   }
-  const seen = (vis, x, y) => {
-    const i = Math.floor(x / vis.st), j = Math.floor(y / vis.st);
-    if (!(i >= 0 && j >= 0 && i < vis.nx && j < vis.ny)) return false;
-    const s = vis.v[j * vis.nx + i];
-    if (s !== 1) return s === 2;
-    const f = vis.forest; if (!f) return true;                 // only near enough sees into thick woods
-    const fi = Math.floor(x / f.st), fj = Math.floor(y / f.st);
-    return !(fi >= 0 && fj >= 0 && fi < f.nx && fj < f.ny && f.d[fj * f.nx + fi] >= C.WOOD_HIDE);
+  const seen = (view, x, y) => {
+    const i = Math.floor(x / view.st), j = Math.floor(y / view.st);
+    if (!(i >= 0 && j >= 0 && i < view.nx && j < view.ny)) return false;
+    const level = view.v[j * view.nx + i];
+    if (level !== 1) return level === 2;
+    const forest = view.forest; if (!forest) return true;                 // only near enough sees into thick woods
+    const forestCol = Math.floor(x / forest.st), forestRow = Math.floor(y / forest.st);
+    return !(forestCol >= 0 && forestRow >= 0 && forestCol < forest.nx && forestRow < forest.ny && forest.d[forestRow * forest.nx + forestCol] >= C.WOOD_HIDE);
   };
 
   // Can this battery hit that point from where it stands?
-  const gunReach = (g, x, y) => { const r = dist(g.x, g.y, x, y); return r >= C.GUN_MIN && r <= C.GUN_RANGE; };
+  const gunReach = (gun, x, y) => { const range = dist(gun.x, gun.y, x, y); return range >= C.GUN_MIN && range <= C.GUN_RANGE; };
 
   // FILE sim/step.js : step(): advances the whole battle by one tick, calling every system in order.
   function step(sim, dt) {
     if (sim.winner !== null) return;
-    const live = sim.armies.filter(a => a.alive);
-    for (const a of live) { computeBody(a); a.hgt = armyHeight(sim, a); a.wood = armyWood(sim, a); }
-    for (const a of live) {
-      a.near = null; a.nearDist = Infinity; a.nearPt = null;
+    const living = sim.armies.filter(army => army.alive);
+    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); }
+    for (const army of living) {
+      army.near = null; army.nearDist = Infinity; army.nearPt = null;
       // The nearest enemy battery, too: infantry fights guns it runs into like any other enemy.
-      a.gunNear = null; a.gunDist = Infinity;
-      for (const g of sim.guns) if (g.alive && g.side !== a.side) { let r = Infinity; for (const p of a.body) { const q = dist(g.x, g.y, p.x, p.y); if (q < r) r = q; } if (r < a.gunDist) { a.gunDist = r; a.gunNear = g; } }
-      for (const b of live) if (b.side !== a.side) {
-        const r = bodyDist(a, b);
-        if (r.d < a.nearDist) { a.nearDist = r.d; a.near = b; a.nearPt = r.pt; }
+      army.gunNear = null; army.gunDist = Infinity;
+      for (const gun of sim.guns) if (gun.alive && gun.side !== army.side) { let closest = Infinity; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < closest) closest = distance; } if (closest < army.gunDist) { army.gunDist = closest; army.gunNear = gun; } }
+      for (const other of living) if (other.side !== army.side) {
+        const closest = bodyDist(army, other);
+        if (closest.d < army.nearDist) { army.nearDist = closest.d; army.near = other; army.nearPt = closest.pt; }
       }
     }
-    for (const a of live) if (a.alive) updateState(sim, a, dt);
-    for (const a of live) if (a.alive) updateDots(a, dt);
+    for (const army of living) if (army.alive) updateState(sim, army, dt);
+    for (const army of living) if (army.alive) updateDots(army, dt);
     interceptReinforcements(sim);
-    for (const a of live) { a.flanked = !!a.flankedNow; a.flankedNow = false; a.rear = !!a.rearNow; a.rearNow = false; }
-    for (const a of live) if (a.alive) fire(sim, a, dt);
-    for (const a of live) { a.flanked = a.flanked || !!a.flankedNow; a.rear = a.rear || !!a.rearNow; if (a.alive) applyLosses(sim, a); }
-    for (const a of live) if (a.alive) reface(sim, a, dt);
-    updateStamina(sim, live, dt);
+    for (const army of living) { army.flanked = !!army.flankedNow; army.flankedNow = false; army.rear = !!army.rearNow; army.rearNow = false; }
+    for (const army of living) if (army.alive) fire(sim, army, dt);
+    for (const army of living) { army.flanked = army.flanked || !!army.flankedNow; army.rear = army.rear || !!army.rearNow; if (army.alive) applyLosses(sim, army); }
+    for (const army of living) if (army.alive) reface(sim, army, dt);
+    updateStamina(sim, living, dt);
     updateSight(sim);
     updatePlans(sim, dt);
     updateGuns(sim, dt);
     updateConvoys(sim, dt);
     updatePlanes(sim, dt);
-    for (const a of live) if (a.alive) {
-      if (a.supp) { a.supp *= Math.exp(-dt / C.SUPP_DECAY); if (a.supp < 0.01) a.supp = 0; }
+    for (const army of living) if (army.alive) {
+      if (army.suppression) { army.suppression *= Math.exp(-dt / C.SUPP_DECAY); if (army.suppression < 0.01) army.suppression = 0; }
       // A wrecked trench is rebuilt slowly, and only once the charges have stopped for a while.
-      if (a.entrenched && a.trench < 1 && sim.time - (a.hitAt || -999) > C.TRENCH_REST) a.trench = Math.min(1, a.trench + (1 - C.TRENCH_FLOOR) * dt / C.TRENCH_REPAIR);
+      if (army.entrenched && army.trench < 1 && sim.time - (army.hitAt || -999) > C.TRENCH_REST) army.trench = Math.min(1, army.trench + (1 - C.TRENCH_FLOOR) * dt / C.TRENCH_REPAIR);
       // Short supply grinds an army down: the more of its roads are cut, the faster it wastes away.
-      const src = a.parent ? armyById(sim, a.parent) || a : a;
-      const roads = src && src.roads;
-      a.short = roads ? 1 - roads.length / sim.roads.length : 0;
-      if (a.short > 0) {
-        a.grindAcc += C.GRIND * a.short * a.dots.length * dt;
-        while (a.grindAcc >= 1 && a.dots.length > 1) {
-          a.grindAcc -= 1;
-          const d = a.dots.splice(Math.floor(sim.rand() * a.dots.length), 1)[0];
-          sim.corpses.push({ x: d.x, y: d.y, side: a.side, t: sim.time });
+      const supplier = army.parent ? armyById(sim, army.parent) || army : army;
+      const roads = supplier && supplier.roads;
+      army.supplyShortfall = roads ? 1 - roads.length / sim.roads.length : 0;
+      if (army.supplyShortfall > 0) {
+        army.pendingSupplyLoss += C.GRIND * army.supplyShortfall * army.dots.length * dt;
+        while (army.pendingSupplyLoss >= 1 && army.dots.length > 1) {
+          army.pendingSupplyLoss -= 1;
+          const d = army.dots.splice(Math.floor(sim.rand() * army.dots.length), 1)[0];
+          sim.corpses.push({ x: d.x, y: d.y, side: army.side, t: sim.time });
         }
-        if (a.dots.length <= Math.max(5, C.BREAK_FRAC * a.n0)) applyLosses(sim, a);
+        if (army.dots.length <= Math.max(5, C.BREAK_FRAC * army.startDots)) applyLosses(sim, army);
       }
     }
     sim.time += dt;
@@ -2827,21 +2827,21 @@ const Sim = (() => {
     if (!sim.railAt || sim.time - sim.railAt >= 0.5) { sim.railAt = sim.time; updateRail(sim); }
     // A supply train runs in along the track ahead of each reinforcement, for every side that holds the railway.
     for (const side of [0, 1]) {
-      if (!sim.rail.held[side] || sim.nextReinf - sim.time > C.TRAIN_TIME || sim.trains.some(t => t.side === side && t.due === sim.nextReinf)) continue;
+      if (!sim.rail.held[side] || sim.nextReinf - sim.time > C.TRAIN_TIME || sim.trains.some(train => train.side === side && train.due === sim.nextReinf)) continue;
       // One train to each depot it holds, from whichever end of the line is nearer.
       for (const d of sim.depots) if (d.owner === side) sim.trains.push({ side, end: d.y < C.H / 2 ? 0 : C.H, y: d.y, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf });
     }
     for (let i = sim.trains.length - 1; i >= 0; i--) if (sim.time > sim.trains[i].t1 + C.TRAIN_TIME + 6) sim.trains.splice(i, 1);
     if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); }
-    const s0 = sim.armies.some(a => a.alive && a.side === 0), s1 = sim.armies.some(a => a.alive && a.side === 1);
-    if (!s0 || !s1) sim.winner = s0 ? 0 : s1 ? 1 : -1;
+    const side0Alive = sim.armies.some(army => army.alive && army.side === 0), side1Alive = sim.armies.some(army => army.alive && army.side === 1);
+    if (!side0Alive || !side1Alive) sim.winner = side0Alive ? 0 : side1Alive ? 1 : -1;
   }
 
   // FILE sim/end.js : closes the Sim module and lists the functions the AI and UI may call.
-  const strength = (sim, side) => sim.armies.reduce((s, a) => s + (a.alive && a.side === side ? a.dots.length : 0), 0);
+  const strength = (sim, side) => sim.armies.reduce((total, army) => total + (army.alive && army.side === side ? army.dots.length : 0), 0);
 
-  return { C, forestAt, forestCover, create, step, orderMove, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeom, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
+  return { C, forestAt, forestCover, create, step, orderMove, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLen, retreat, setFallback, fortify, cantFortify, workAt, segClosest, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, stamina,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax };
 })();

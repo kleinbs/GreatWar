@@ -7,17 +7,17 @@
   const C = Sim.C;
   const $ = id => document.getElementById(id);
   const canvas = $('map'), ctx = canvas.getContext('2d');
-  const COL = { field: '#8fae66', grid: 'rgba(28,48,18,0.08)', edge: '#4f6a34', side: ['#1d4f91', '#a82e25'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
+  const COLOURS = { field: '#8fae66', grid: 'rgba(28,48,18,0.08)', edge: '#4f6a34', side: ['#1d4f91', '#a82e25'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
   let sim, ai, seed = Math.floor(Math.random() * 1e6) + 1;
-  let speedIdx = 1, paused = true, started = false, showEnemyNumbers = false;
+  let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
   let armed = null;              // 'dig' | 'connect' | 'draw': what the next click or drag on the map will do
   const cam = { x: C.W / 2, y: C.H / 2, scale: 1 };
-  let cw = 0, ch = 0, dpr = 1;
+  let viewWidth = 0, viewHeight = 0, pixelRatio = 1;
   const toasts = [];
   let eventCursor = 0;
   const queue = new Map();       // army id -> stops still to march through after its current order (Shift + right click)
@@ -32,8 +32,8 @@
     sim = Sim.create(seed++);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vis = null; visAt = -1; spot.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); smoke.length = 0; smokeAt = 0; drag = null; if (armed) arm(null);
-    queue.clear(); groups.clear(); ghosts.clear(); prevSpot = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
+    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();

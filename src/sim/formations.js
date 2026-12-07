@@ -2,170 +2,170 @@
   /* ---------- formations ---------- */
 
   // Position of every rank of a column, walking back along the trail the head has travelled.
-  function computeRanks(a) {
-    const nRanks = Math.ceil(a.dots.length / C.COL_ABREAST);
-    const ranks = a.ranks; ranks.length = 0;
-    let px = a.x, py = a.y, acc = 0, next = 0;
-    let dx = Math.cos(a.heading), dy = Math.sin(a.heading);
+  function computeRanks(army) {
+    const nRanks = Math.ceil(army.dots.length / C.COL_ABREAST);
+    const ranks = army.ranks; ranks.length = 0;
+    let px = army.x, py = army.y, walked = 0, nextAt = 0;
+    let dx = Math.cos(army.heading), dy = Math.sin(army.heading);
     ranks.push({ x: px, y: py, dx, dy });
-    next = C.COL_RANK;
-    for (let i = a.trail.length - 1; i >= 0 && ranks.length < nRanks; i--) {
-      const q = a.trail[i];
-      const seg = Math.hypot(px - q.x, py - q.y);
-      if (seg < 1e-6) continue;
-      const ux = (px - q.x) / seg, uy = (py - q.y) / seg;
-      while (acc + seg >= next && ranks.length < nRanks) {
-        const t = next - acc;
-        ranks.push({ x: px - ux * t, y: py - uy * t, dx: ux, dy: uy });
-        next += C.COL_RANK;
+    nextAt = C.COL_RANK;
+    for (let i = army.trail.length - 1; i >= 0 && ranks.length < nRanks; i--) {
+      const trailPoint = army.trail[i];
+      const segLength = Math.hypot(px - trailPoint.x, py - trailPoint.y);
+      if (segLength < 1e-6) continue;
+      const ux = (px - trailPoint.x) / segLength, uy = (py - trailPoint.y) / segLength;
+      while (walked + segLength >= nextAt && ranks.length < nRanks) {
+        const back = nextAt - walked;
+        ranks.push({ x: px - ux * back, y: py - uy * back, dx: ux, dy: uy });
+        nextAt += C.COL_RANK;
       }
-      acc += seg; px = q.x; py = q.y;
+      walked += segLength; px = trailPoint.x; py = trailPoint.y;
     }
   }
 
-  function columnSlot(a, i) {
-    const r = a.ranks[Math.floor(i / C.COL_ABREAST)];
-    if (!r) return null;                       // column has not marched far enough yet: wait
-    const d = a.dots[i];
-    const lat = ((i % C.COL_ABREAST) - (C.COL_ABREAST - 1) / 2) * C.COL_LAT + d.jx * 2;
-    return { x: r.x - r.dy * lat + r.dx * d.jy * 2, y: r.y + r.dx * lat + r.dy * d.jy * 2 };
+  function columnSlot(army, i) {
+    const rank = army.ranks[Math.floor(i / C.COL_ABREAST)];
+    if (!rank) return null;                       // column has not marched far enough yet: wait
+    const dot = army.dots[i];
+    const lateral = ((i % C.COL_ABREAST) - (C.COL_ABREAST - 1) / 2) * C.COL_LAT + dot.jitterX * 2;
+    return { x: rank.x - rank.dy * lateral + rank.dx * dot.jitterY * 2, y: rank.y + rank.dx * lateral + rank.dy * dot.jitterY * 2 };
   }
 
   // A battle line is a box `width` wide and LINE_DEPTH deep. The same box with fewer
   // dots gives wider gaps, so a stretched army looks visibly thinner.
-  function lineGeom(a) {
-    const n = Math.max(1, a.dots.length);
-    const s = Math.sqrt(a.width * a.depth / n);
-    const R = Math.max(1, Math.round(a.depth / s));
-    const F = Math.ceil(n / R);
-    return { R, F, lat: a.width / F, dep: a.depth / R, fx: Math.cos(a.facing), fy: Math.sin(a.facing) };
+  function lineGeometry(army) {
+    const count = Math.max(1, army.dots.length);
+    const spacing = Math.sqrt(army.width * army.depth / count);
+    const ranks = Math.max(1, Math.round(army.depth / spacing));
+    const files = Math.ceil(count / ranks);
+    return { R: ranks, F: files, lat: army.width / files, dep: army.depth / ranks, fx: Math.cos(army.facing), fy: Math.sin(army.facing) };
   }
-  function lineSlot(a, i, g) {
-    const d = a.dots[i];
-    const file = Math.floor(i / g.R), rank = i % g.R;
-    const lat = (file + 0.5) * g.lat - a.width / 2 + d.jx * g.lat * 0.5;
-    const dep = (rank + 0.5) * g.dep - a.depth / 2 + d.jy * g.dep * 0.5;
-    const fwd = bendAt(a, lat) - dep;
-    return { x: a.x - g.fy * lat + g.fx * fwd, y: a.y + g.fx * lat + g.fy * fwd };
+  function lineSlot(army, i, geom) {
+    const dot = army.dots[i];
+    const file = Math.floor(i / geom.R), rank = i % geom.R;
+    const lateral = (file + 0.5) * geom.lat - army.width / 2 + dot.jitterX * geom.lat * 0.5;
+    const depthOffset = (rank + 0.5) * geom.dep - army.depth / 2 + dot.jitterY * geom.dep * 0.5;
+    const forward = bendAt(army, lateral) - depthOffset;
+    return { x: army.x - geom.fy * lateral + geom.fx * forward, y: army.y + geom.fx * lateral + geom.fy * forward };
   }
 
-  function unTrench(a) { a.depth = C.LINE_DEPTH; a.bend = null; a.pin = null; a.digAt = null; a.redug = false; a.trench = 1; a.clear = null; }
+  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; }
 
   // Earthworks outlast the men: a trench an army leaves stays on the map, with its wear, wire and bunkers,
   // and either side can move into it later.
-  function leaveTrench(sim, a) {
-    if (!(a.width > 20)) return;
-    sim.works.push({ id: sim.nextWork++, x: a.x, y: a.y, facing: a.facing, width: a.width, bend: a.bend ? a.bend.slice() : null,
-      depth: C.TRENCH_DEPTH, trench: a.trench, wire: a.wire || 0, bunker: !!a.bunker, side: a.side, t: sim.time, from: a.id });
+  function leaveTrench(sim, army) {
+    if (!(army.width > 20)) return;
+    sim.works.push({ id: sim.nextWork++, x: army.x, y: army.y, facing: army.facing, width: army.width, bend: army.bend ? army.bend.slice() : null,
+      depth: C.TRENCH_DEPTH, trench: army.trench, wire: army.wire || 0, bunker: !!army.bunker, side: army.side, t: sim.time, from: army.id });
     if (sim.works.length > C.WORKS_MAX) sim.works.shift();
-    a.wire = 0; a.bunker = false;
+    army.wire = 0; army.bunker = false;
   }
   // The old trench nearest a point, if one is close enough to move into.
   function workAt(sim, x, y, reach) {
-    let best = null, bd = reach === undefined ? C.REOCCUPY : reach;
-    for (const w of sim.works) { const c = segClosest(w, x, y), d = dist(c.x, c.y, x, y); if (d < bd) { bd = d; best = w; } }
+    let best = null, bestDist = reach === undefined ? C.REOCCUPY : reach;
+    for (const work of sim.works) { const closest = closestOnLine(work, x, y), distance = dist(closest.x, closest.y, x, y); if (distance < bestDist) { bestDist = distance; best = work; } }
     return best;
   }
   // Move into an old trench: its line, shape and works become the army's. If it is too long the army
   // takes the stretch nearest it and the rest stays empty. Wire only guards the side it was strung on.
-  function takeWork(sim, a, rec, w, want) {
-    const rx = -Math.sin(rec.facing), ry = Math.cos(rec.facing), lat = (a.x - rec.x) * rx + (a.y - rec.y) * ry;
-    sim.works.splice(sim.works.indexOf(rec), 1);
-    const piece = (from, to) => { const o = { x: rec.x, y: rec.y, facing: rec.facing, width: rec.width, bend: rec.bend ? rec.bend.slice() : null }; cutTrench(o, from, to); return o; };
-    let me = rec; const maxW = w * 1.5, W2 = rec.width / 2;
-    if (rec.width > maxW) {
-      const from = clamp(lat - maxW / 2, -W2, W2 - maxW), to = from + maxW;
-      me = piece(from, to);
-      if (from + W2 > 80) sim.works.push(Object.assign({}, rec, piece(-W2, from), { id: sim.nextWork++ }));
-      if (W2 - to > 80) sim.works.push(Object.assign({}, rec, piece(to, W2), { id: sim.nextWork++ }));
+  function takeWork(sim, army, work, width, wantFacing) {
+    const sideX = -Math.sin(work.facing), sideY = Math.cos(work.facing), lateral = (army.x - work.x) * sideX + (army.y - work.y) * sideY;
+    sim.works.splice(sim.works.indexOf(work), 1);
+    const piece = (from, to) => { const part = { x: work.x, y: work.y, facing: work.facing, width: work.width, bend: work.bend ? work.bend.slice() : null }; cutTrench(part, from, to); return part; };
+    let taken = work; const maxWidth = width * 1.5, halfWidth = work.width / 2;
+    if (work.width > maxWidth) {
+      const from = clamp(lateral - maxWidth / 2, -halfWidth, halfWidth - maxWidth), to = from + maxWidth;
+      taken = piece(from, to);
+      if (from + halfWidth > 80) sim.works.push(Object.assign({}, work, piece(-halfWidth, from), { id: sim.nextWork++ }));
+      if (halfWidth - to > 80) sim.works.push(Object.assign({}, work, piece(to, halfWidth), { id: sim.nextWork++ }));
     }
-    a.x = me.x; a.y = me.y; a.facing = me.facing; a.width = me.width; a.bend = me.bend ? me.bend.slice() : null; a.pin = null;
-    a.trench = rec.trench; a.wire = rec.wire; a.bunker = rec.bunker;
-    if (Math.cos(want - a.facing) < 0) { a.facing += Math.PI; if (a.bend) a.bend = a.bend.map(v => -v).reverse(); a.wire = 0; }
+    army.x = taken.x; army.y = taken.y; army.facing = taken.facing; army.width = taken.width; army.bend = taken.bend ? taken.bend.slice() : null; army.pin = null;
+    army.trench = work.trench; army.wire = work.wire; army.bunker = work.bunker;
+    if (Math.cos(wantFacing - army.facing) < 0) { army.facing += Math.PI; if (army.bend) army.bend = army.bend.map(offset => -offset).reverse(); army.wire = 0; }
   }
 
   // How long a trench really is, following its bends.
-  function trenchLen(g) {
-    let L = 0, px = 0, py = 0;
-    for (let k = 0; k <= 14; k++) { const s = (k / 14 - 0.5) * g.width, o = bendAt(g, s); if (k) L += Math.hypot(s - px, o - py); px = s; py = o; }
-    return L;
+  function trenchLength(trench) {
+    let length = 0, px = 0, py = 0;
+    for (let k = 0; k <= 14; k++) { const lateral = (k / 14 - 0.5) * trench.width, forward = bendAt(trench, lateral); if (k) length += Math.hypot(lateral - px, forward - py); px = lateral; py = forward; }
+    return length;
   }
   // How well a trench is manned: 1 at its proper length for the men in it (with a little slack), falling
   // as it is stretched. Twice the length, about half the strength. `n` = men, for a trench not yet occupied.
-  function trenchHold(g, n) {
-    if (n === undefined) { if (!(g.entrenched || g.digging) || !g.dots) return 1; n = g.dots.length; }
-    const proper = n * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH, L = trenchLen(g);
-    return L > 1 ? clamp(C.THIN_SLACK * proper / L, C.THIN_FLOOR, 1) : 1;
+  function trenchHold(trench, men) {
+    if (men === undefined) { if (!(trench.entrenched || trench.digging) || !trench.dots) return 1; men = trench.dots.length; }
+    const properLength = men * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH, length = trenchLength(trench);
+    return length > 1 ? clamp(C.THIN_SLACK * properLength / length, C.THIN_FLOOR, 1) : 1;
   }
 
   // A trench is not straight: `bend` holds how far forward each control point along the
   // line sits, and the line curves smoothly through them.
-  function bendAt(a, lat) {
-    const b = a.bend; if (!b) return 0;
-    const t = clamp(lat / a.width + 0.5, 0, 1) * (b.length - 1);
-    const i = Math.min(b.length - 2, Math.floor(t)), u = t - i;
-    const p0 = b[Math.max(0, i - 1)], p1 = b[i], p2 = b[i + 1], p3 = b[Math.min(b.length - 1, i + 2)];
-    return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+  function bendAt(line, lat) {
+    const bend = line.bend; if (!bend) return 0;
+    const along = clamp(lat / line.width + 0.5, 0, 1) * (bend.length - 1);
+    const i = Math.min(bend.length - 2, Math.floor(along)), frac = along - i;
+    const p0 = bend[Math.max(0, i - 1)], p1 = bend[i], p2 = bend[i + 1], p3 = bend[Math.min(bend.length - 1, i + 2)];
+    return 0.5 * (2 * p1 + (p2 - p0) * frac + (2 * p0 - 5 * p1 + 4 * p2 - p3) * frac * frac + (3 * p1 - p0 - 3 * p2 + p3) * frac * frac * frac);
   }
 
-  function computeBody(a) {
-    const b = a.body; b.length = 0;
-    if (a.mode === 'line') {
-      const rx = -Math.sin(a.facing), ry = Math.cos(a.facing);
-      const N = a.bend ? Math.max(7, a.bend.length) : 7, fx = Math.cos(a.facing), fy = Math.sin(a.facing);
-      for (let k = 0; k < N; k++) {
-        const lat = (k / (N - 1) - 0.5) * a.width, o = bendAt(a, lat);
-        b.push({ x: a.x + rx * lat + fx * o, y: a.y + ry * lat + fy * o });
+  function computeBody(army) {
+    const body = army.body; body.length = 0;
+    if (army.mode === 'line') {
+      const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing);
+      const pointCount = army.bend ? Math.max(7, army.bend.length) : 7, fx = Math.cos(army.facing), fy = Math.sin(army.facing);
+      for (let k = 0; k < pointCount; k++) {
+        const lateral = (k / (pointCount - 1) - 0.5) * army.width, forward = bendAt(army, lateral);
+        body.push({ x: army.x + sideX * lateral + fx * forward, y: army.y + sideY * lateral + fy * forward });
       }
     } else {
-      computeRanks(a);
-      for (let k = 0; k < a.ranks.length; k += 6) b.push(a.ranks[k]);
-      if (a.ranks.length) b.push(a.ranks[a.ranks.length - 1]);
+      computeRanks(army);
+      for (let k = 0; k < army.ranks.length; k += 6) body.push(army.ranks[k]);
+      if (army.ranks.length) body.push(army.ranks[army.ranks.length - 1]);
     }
   }
 
-  function bodyDist(a, b) {
-    let best = Infinity, pt = null;
-    for (const p of a.body) for (const q of b.body) {
-      const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
-      if (d < best) { best = d; pt = q; }
+  function bodyDist(army, other) {
+    let bestSq = Infinity, closest = null;
+    for (const ownPoint of army.body) for (const otherPoint of other.body) {
+      const distSq = (ownPoint.x - otherPoint.x) * (ownPoint.x - otherPoint.x) + (ownPoint.y - otherPoint.y) * (ownPoint.y - otherPoint.y);
+      if (distSq < bestSq) { bestSq = distSq; closest = otherPoint; }
     }
-    return { d: Math.sqrt(best), pt };
+    return { d: Math.sqrt(bestSq), pt: closest };
   }
 
-  const aimPoint = (a, e) => e.mode === 'line' ? e : (a.nearPt || e);
+  const aimPoint = (army, enemy) => enemy.mode === 'line' ? enemy : (army.nearPt || enemy);
 
-  function desiredWidth(a, e) {
-    const nat = naturalWidth(a.dots.length);
-    return clamp(Math.max(nat, e && e.dots ? naturalWidth(e.dots.length) : 0), nat, nat * C.MAX_STRETCH);
+  function desiredWidth(army, enemy) {
+    const natural = naturalWidth(army.dots.length);
+    return clamp(Math.max(natural, enemy && enemy.dots ? naturalWidth(enemy.dots.length) : 0), natural, natural * C.MAX_STRETCH);
   }
 
   /* ---------- changing formation ---------- */
 
-  function deploy(sim, a, e) {
+  function deploy(sim, army, enemy) {
     // Head of the column becomes the centre of the line; the tail fans out to both flanks.
     const left = [], right = [];
-    const nR = Math.ceil(a.dots.length / C.COL_ABREAST);
-    for (let r = 0; r < nR; r++) {
-      const chunk = a.dots.slice(r * C.COL_ABREAST, (r + 1) * C.COL_ABREAST);
-      (r % 2 ? right : left).push(chunk);
+    const rankCount = Math.ceil(army.dots.length / C.COL_ABREAST);
+    for (let rank = 0; rank < rankCount; rank++) {
+      const chunk = army.dots.slice(rank * C.COL_ABREAST, (rank + 1) * C.COL_ABREAST);
+      (rank % 2 ? right : left).push(chunk);
     }
-    a.dots = [].concat(...left.reverse(), ...right);
-    if (a.order && a.order.entrench) sim.events.push({ t: sim.time, side: a.side, text: a.name + ' met the enemy and dropped its order to entrench' });
-    a.mode = 'line';
-    if (e) { const p = aimPoint(a, e); a.facing = Math.atan2(p.y - a.y, p.x - a.x); }
-    else a.facing = a.heading;
-    a.width = desiredWidth(a, e && a.nearDist < C.RELEASE ? e : null);
-    const rally = a.routed != null && sim.time - a.routed < 90 && a.order && a.order.entrench;
-    a.order = null; a.withdraw = false; a.trail.length = 0; a.entering = false;
-    if (rally) entrench(sim, a);               // a beaten army caught on its way back digs in where it stands
+    army.dots = [].concat(...left.reverse(), ...right);
+    if (army.order && army.order.entrench) sim.events.push({ t: sim.time, side: army.side, text: army.name + ' met the enemy and dropped its order to entrench' });
+    army.mode = 'line';
+    if (enemy) { const point = aimPoint(army, enemy); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
+    else army.facing = army.heading;
+    army.width = desiredWidth(army, enemy && army.nearDist < C.RELEASE ? enemy : null);
+    const rally = army.routed != null && sim.time - army.routed < 90 && army.order && army.order.entrench;
+    army.order = null; army.withdraw = false; army.trail.length = 0; army.entering = false;
+    if (rally) entrench(sim, army);               // a beaten army caught on its way back digs in where it stands
   }
 
-  function toColumn(a) {
-    const cx = a.x, cy = a.y;
-    a.dots.sort((p, q) => ((p.x - cx) ** 2 + (p.y - cy) ** 2) - ((q.x - cx) ** 2 + (q.y - cy) ** 2));
-    a.mode = 'column'; a.trail.length = 0;
-    a.digging = false; a.dig = 0; unTrench(a);
-    if (a.order) { const w = a.order.path && a.order.path[0] || a.order; a.heading = Math.atan2(w.y - a.y, w.x - a.x); }
+  function toColumn(army) {
+    const centerX = army.x, centerY = army.y;
+    army.dots.sort((first, second) => ((first.x - centerX) ** 2 + (first.y - centerY) ** 2) - ((second.x - centerX) ** 2 + (second.y - centerY) ** 2));
+    army.mode = 'column'; army.trail.length = 0;
+    army.digging = false; army.dig = 0; unTrench(army);
+    if (army.order) { const waypoint = army.order.path && army.order.path[0] || army.order; army.heading = Math.atan2(waypoint.y - army.y, waypoint.x - army.x); }
   }
 

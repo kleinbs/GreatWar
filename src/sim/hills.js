@@ -5,26 +5,26 @@
   function makeHills(sim) {
     sim.hills = [];
     for (let i = 0; i < C.HILLS; i++) {
-      const h = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: 0.65 + sim.rand() * 0.4 };
-      h.c = Math.cos(h.rot); h.s = Math.sin(h.rot);
-      sim.hills.push(h, Object.assign({}, h, { x: C.W - h.x, y: C.H - h.y }));
+      const hill = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: 0.65 + sim.rand() * 0.4 };
+      hill.c = Math.cos(hill.rot); hill.s = Math.sin(hill.rot);
+      sim.hills.push(hill, Object.assign({}, hill, { x: C.W - hill.x, y: C.H - hill.y }));
     }
   }
   function heightAt(sim, x, y) {
-    let v = 0;
-    for (const h of sim.hills) {
-      const dx = x - h.x, dy = y - h.y, u = (dx * h.c + dy * h.s) / h.rx, w = (-dx * h.s + dy * h.c) / h.ry, d2 = u * u + w * w;
-      if (d2 < 9) v += h.h * Math.exp(-d2);
+    let height = 0;
+    for (const hill of sim.hills) {
+      const dx = x - hill.x, dy = y - hill.y, along = (dx * hill.c + dy * hill.s) / hill.rx, across = (-dx * hill.s + dy * hill.c) / hill.ry, distSq = along * along + across * across;
+      if (distSq < 9) height += hill.h * Math.exp(-distSq);
     }
-    return v;
+    return height;
   }
   // How high an army stands: the average along its line, capped at one full hill.
-  function armyHeight(sim, a) {
-    if (!a.body.length) return 0;
-    let v = 0; for (const p of a.body) v += heightAt(sim, p.x, p.y);
-    return Math.min(1, v / a.body.length);
+  function armyHeight(sim, army) {
+    if (!army.body.length) return 0;
+    let total = 0; for (const point of army.body) total += heightAt(sim, point.x, point.y);
+    return Math.min(1, total / army.body.length);
   }
   // Height advantage of `a` over `e` (0 to 1), counted for more when `a` is dug in up there.
-  const highGround = (a, e) => clamp((a.hgt || 0) - (e.hgt || 0), 0, 1) * (a.entrenched ? C.HILL_DUG : 1);
-  const rangeOf = (a, e) => C.FIRE * (1 + C.HILL_RANGE * (e ? highGround(a, e) : 0));
+  const highGround = (army, enemy) => clamp((army.hillHeight || 0) - (enemy.hillHeight || 0), 0, 1) * (army.entrenched ? C.HILL_DUG : 1);
+  const rangeOf = (army, enemy) => C.FIRE * (1 + C.HILL_RANGE * (enemy ? highGround(army, enemy) : 0));
 
