@@ -1,0 +1,239 @@
+  // FILE sim/tuning.js : the C block: every tuning number in the game (C).
+  // Every number here is a tuning knob.
+  const C = {
+    W: 3200, H: 2000,          // map size in world units
+    MEN_PER_DOT: 10,
+    MAX_ARMY: 420,             // every army shares this maximum strength, in dots
+    REINF_EVERY: 30,           // seconds between reinforcement convoys
+    REINF_DOTS: 20,            // each army gets up to this many dots (200 troops) per convoy
+    ROADS: 3,                  // most supply roads a battle can have (each battle has 1 to this many)
+    INTERCEPT: 45,             // reinforcements on the march that come this close to an enemy formation are destroyed
+    ROAD_BLOCK: 70,            // an enemy formation this close to a road is sitting on it
+    COL_ABREAST: 5,            // dots side by side in a marching column
+    COL_LAT: 6, COL_RANK: 7,   // spacing inside a column
+    DOT_SP: 7,                 // natural spacing between dots in a battle line
+    LINE_DEPTH: 35,            // how deep a battle line is
+    MAX_STRETCH: 2.5,          // how far a small army can stretch its line to match a bigger one
+    CONTACT: 260,              // an enemy this close makes a column deploy
+    FIRE: 300,                 // firing range
+    RELEASE: 300,              // beyond this an army counts as out of contact
+    MIN_GAP: 90,               // lines advancing on the enemy stop this far away
+    FIRE_K: 0.010,             // casualties per second inflicted by each firing dot
+    COLUMN_FIRE: 0.12,         // a column fights at this fraction of its strength
+    COLUMN_VULN: 1.5,          // extra losses when caught in column
+    ENTRENCH_DEF: 0.12,        // entrenched armies take this fraction of losses from the front
+    FLANK_TAKEN: 1.6,          // extra losses when fired on from the flank or rear
+    FLANK_DEALT: 0.5,          // an army firing out to its flank fires at half strength
+    FLANK_COS: Math.cos(70 * Math.PI / 180),
+    REAR_COS: Math.cos(120 * Math.PI / 180),  // fire from further round than this comes from behind
+    REAR_TAKEN: 3.0,           // losses multiplier when hit from the rear: no cover of any kind helps
+    REAR_DEALT: 0.25,          // an army shooting at an enemy behind it fires at a quarter strength
+    REAR_MELEE: 2.0,           // chargers coming in from behind a line: extra losses for the defenders
+    DIG_TIME: 14, UNDIG_TIME: 5,
+    REFACE_AFTER: 3,           // seconds of fire from behind before a trench with no enemy in front is turned round (Brian 12-06) ...
+    REFACE_DIG: 0.6,           // ... starting this far dug, so it takes about 6 s
+    TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
+    LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
+    STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
+    CLEAR: 100,                // trenches and lines keep at least this far from any enemy formation
+    CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
+    SUPPORT_RANGE: 520,        // an idle line steps forward to help when an enemy this close is shooting
+    CHARGE_EXPOSED: 2.6,       // losses multiplier while crossing open ground in a charge
+    CHARGE_MELEE: 1.2,         // losses multiplier once the chargers are at the enemy trench
+    CHARGE_SHARE: 0.5,         // share of an army that goes over the top; the rest holds the line
+    TRENCH_BITE: 0.25,         // every charge that reaches a trench knocks this much off it, win or lose
+    TRENCH_WAVE: 20,           // charges that arrive within this many seconds of each other count as one for wrecking the trench
+    TRENCH_FLOOR: 0.4,         // a trench cannot be wrecked below this
+    TRENCH_REST: 45,           // seconds after the last charge before repair work can start
+    TRENCH_REPAIR: 180,        // seconds to rebuild a trench from the floor to whole
+    CHARGE_COOLDOWN: 60,       // seconds an army needs to reorganise before it can go over the top again
+    CHARGE_WRECKED: 1.5,       // losses multiplier crossing to a trench wrecked to the floor (CHARGE_EXPOSED against a whole one)
+    MELEE_FRONT: 0.75,         // only this many chargers per defender can get at a trench at once
+    MELEE_INTACT: 0.5,         // defenders' losses to chargers at a whole trench (a wrecked one gives CHARGE_DEFENDER)
+    OWN_LINE: 110,             // reinforcements this close to their own army's line are safe from interception
+    AUTO_DIG: 8,               // seconds a line with no orders shoots at a trench from the open before it digs in itself
+    GRIND: 0.0025,             // share of an army lost each second with every road cut (scaled by the share cut)
+    CHARGE_DEFENDER: 1.1,     // defenders hit by chargers at their line lose their cover but keep a small edge
+    CHARGE_RETREAT: 1.6,       // losses multiplier while falling back
+    CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
+    CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
+    CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
+    CHARGE_REACH: 55,          // chargers stop this close to the enemy line
+    TRENCH_BREAK: 0.2,        // defenders who lose this share of their men while chargers are in their trench are driven out of it
+    ROUT_FIRE: 0.4,            // a disordered army (see DISORDER) fires at this share of its strength
+    SUPP_HIT: 0.2,            // every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
+    SUPP_DECAY: 12,            // seconds for that to wear off to about a third once the shelling stops
+    SUPP_FIRE: 0.8,            // a fully pinned army fires this much less
+    ROAD_SPEED: 1.6,           // a column marching along a road moves this much faster
+    ROAD_WIDTH: 26,            // a column this close to a road is on it
+    UPHILL: 420,               // how hard a climb slows an army: speed is divided by 1 + UPHILL x the slope
+    NAV: 40,                   // size of the squares armies plan their routes on
+    HILLS: 3,                  // hills on each half of the map (the other half mirrors them, so neither side is favoured)
+    HILL_RANGE: 0.3,           // extra firing range for an army a full hill above its target
+    HILL_DEF: 0.4,             // share of losses spared an army a full hill above whoever is shooting at it
+    HILL_DUG: 1.6,             // both hill bonuses are multiplied by this for an army dug in on the height
+    ROAD_APART: 150,           // roads keep this far from each other, except where they cross
+    HILL_HOLD: 0.3,            // a stretch of trench dug this high up does not bend forward off the height
+    ROAD_HILL: 0.22,           // roads keep below this height, so they wind round the foot of a hill
+    SHAPE_CLEAR: 70,           // a trench the player shapes by hand may come this close to an enemy formation, no closer
+    SHAPE_MAX: 2.5,            // a hand-shaped trench can be stretched to this many times its proper length
+    MAX_BEND: 900,             // furthest a trench can bow forward or back from its straight line
+    JOIN_RANGE: 260,           // entrenching this close to the open end of a friendly trench extends that trench
+
+    // Artillery. Points are earned by killing enemy troops and spent on guns. All of these are first guesses.
+    GUN_POINT: 1,              // points earned for every enemy dot (10 troops) killed, by any means but short supply
+    GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
+    GUN_MAX: 8,                // most batteries a side can have on the field at once
+    GUN_HP: 100,               // a battery's health
+    GUN_SPEED: 24,             // march speed of a limbered battery (a 3,000 army marches about 41)
+    GUN_SETUP: 15,             // seconds to unlimber and lay the guns before they can fire
+    GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
+    GUN_RANGE: 1200,           // furthest a battery can fire
+    GUN_MIN: 220,              // closest it can fire: anything nearer is too close for the guns
+    GUN_RELOAD: 6,             // seconds between shells
+    GUN_SCATTER: 30,           // inaccuracy: shells land this far off on average, plus GUN_SCATTER_K x the range
+    GUN_SCATTER_K: 0.11,
+    GUN_SHELL_SPEED: 650,      // world units a second a shell flies (it lands a second or two after firing)
+    GUN_BLAST: 45,             // radius of a shell burst
+    GUN_KILL_OPEN: 0.35,       // chance a man in the burst is hit, standing in a line in the open
+    GUN_KILL_COLUMN: 0.5,      // ... marching in column
+    GUN_KILL_DUG: 0.06,        // ... in a whole trench
+    GUN_KILL_WRECKED: 0.14,    // ... in a trench wrecked to the floor
+    GUN_TRENCH: 0.012,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
+    GUN_SHELL_DMG: 45,         // damage to a battery at the centre of a burst (half that at the edge)
+    GUN_RIFLE: 0.04,           // damage per second to a battery from each enemy dot firing on it from rifle range
+    GUN_OVERRUN: 45,           // enemy infantry this close to a battery overruns it
+    GUN_CLEAR: 80,             // a battery on the march stops this far short of an enemy formation
+    GUN_WORN: 0.4,             // a battery shot to pieces fires at this share of its full rate (and scatters 60% wider)
+    GUN_ZERO_TIME: 90,         // seconds deployed in one place for the gunners to range in fully
+    GUN_ZERO_GAIN: 0.5,        // fully ranged in, shells scatter this much less (half as far off)
+    GUN_AMMO: 30,              // shells a battery can hold
+    GUN_AMMO_RATE: 0.2,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
+    // Shell convoys (Brian 12-06): wagons bring the shells up from the base. All first guesses.
+    CONVOY_EVERY: 30,          // seconds between convoys to each battery, while it has room for more shells
+    CONVOY_LOAD: 6,            // shells a convoy carries with every road open (6 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
+    CONVOY_SPEED: 70,          // march speed of a convoy (a limbered battery does 24, a fresh army about 41)
+    TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
+    TRACK_FULL: 20,            // ... and this many make it a well-worn track
+    TRACK_SPEED: 1.2,          // anything moving along a worn track goes this much faster (roads 1.6)
+
+    // The store. Prices in points (a point for every 10 enemy troops killed). First guesses.
+    COST_ARMY: 600,            // a replacement army of 3,000 troops
+    COST_SCOUT: 120,
+    COST_FIGHTER: 180,
+    ARMY_LIMIT: 8,             // most armies a side can have in the field (Brian 12-06: start with 4, build up to 8)
+    PLANE_MAX: 4,              // most aircraft a side can have, in the air or at the airfield
+    ROAD_PLAN: 2.4,            // marches are planned as if roads were this much faster, so armies keep to the roads
+
+    // Fog of war: how far each kind of unit can see.
+    VIS_ARMY: 650,
+    VIS_GUN: 450,
+    VIS_SCOUT: 950,
+    VIS_FIGHTER: 475,          // half a scout's
+    VIS_ROAD: 170,             // an army on a road sees this far either side of it, all the way back to its base
+    VIS_CELL: 20,
+    WOOD_HIDE: 0.35,           // woods at least this thick hide what is in them (Brian 12-06) ...
+    VIS_WOOD_ARMY: 250,        // ... from all but units this close: an army or a battery ...
+    VIS_WOOD_AIR: 400,         // ... or an aircraft overhead. Men firing, or guns firing, give themselves away at full sight
+
+    // Aircraft.
+    SCOUT: { hp: 60, speed: 150, turn: 1.3, range: 120, dps: 2.5, arc: -1 },      // pot shots in any direction
+    FIGHTER: { hp: 80, speed: 190, turn: 1.9, range: 170, dps: 14, arc: 0.85 },  // must point at its target
+    ORBIT: 220,                // radius aircraft circle at once they reach where they were sent
+    PLANE_LOW: 0.35,           // below this share of health an aircraft heads home on its own
+    PLANE_REPAIR: 20,          // seconds at the airfield to repair from nothing to full
+
+    // Tiredness. Stamina runs from 1 (fresh) to 0 (exhausted). All first guesses.
+    TIRE_OPEN: 150,            // seconds of fighting in the open, outside a trench, to go from fresh to exhausted
+    TIRE_CHARGE: 70,           // ... of charging: crossing, fighting at the enemy line, falling back (the half left behind tires with them)
+    TIRE_STORMED: 110,         // ... of having chargers at or coming at your trench
+    REST_TRENCH: 150,          // seconds sitting in a trench, not charged and not pinned, to recover from exhausted to fresh
+    REST_IDLE: 240,            // ... out of the fighting altogether, in the open or on the march
+    TIRED_FIRE: 0.4,           // an exhausted army fires this much less
+
+    // Forests (Brian 2026-12-06). All numbers first guesses.
+    FORESTS: 3,                // forest patches on each half of the map (mirrored, like the hills)
+    FOREST_ST: 20,             // size of the squares the forest is kept in
+    FOREST_SLOW: 1.6,          // speed is divided by 1 + this x forest thickness (full forest: 38% speed). Roads stay clear
+    FOREST_COVER: 0.55,        // an army in the open in full forest takes this much less rifle fire
+    FOREST_DUG: 0.6,           // ... dug in there, this much less on top of the trench (very high defence)
+    FOREST_COLUMN: 0.3,        // ... a column marching through it, this much less
+    FOREST_SHELL_COVER: 0.5,   // shells kill this much less among trees, at full thickness
+    FOREST_SHELL: 0.07,        // a shell burst strips this much thickness at its centre, less towards the edge
+    FOREST_CLEAR: 70,          // forests keep this far from roads, the railway, towns and depots
+
+    // The railway and the towns. All first guesses.
+    DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
+    DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
+    RAIL_BONUS: 2,             // reinforcements and shells are multiplied by this for a side that holds the railway with a clear run to a map edge
+    TRAIN_TIME: 14,            // seconds a supply train takes to run in before each reinforcement
+    TOWN_HOLD: 170,            // an army this close to a town, with no enemy as close, holds it
+    TOWN_POINTS: 12,           // points each town pays its holder with every reinforcement (every 30 s)
+    VIS_TOWN: 260,             // a town you hold sees this far
+
+    // Old trenches, wire and bunkers. All first guesses.
+    WORKS_MAX: 60,             // abandoned trenches kept on the map (the oldest goes first)
+    REOCCUPY: 90,              // an army told to dig in this close to an old trench moves into it instead
+    REOCCUPY_DIG: 0.75,        // ... and starts with this share of the digging already done
+    COST_WIRE: 100,            // points to wire the front of one army's trench
+    COST_BUNKER: 200,          // points to build bunkers in one army's trench
+    WIRE_DEPTH: 130,           // chargers are in the wire for this far in front of the trench
+    WIRE_SLOW: 0.6,            // whole wire slows them by this share of their speed
+    WIRE_SHELL: 0.04,          // every shell burst on the trench cuts this much of its wire
+    WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
+    BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
+
+    // Retreat and disorder. All first guesses but ROUT_CONTROL, which is Brian's.
+    ROUT_CONTROL: 30,          // seconds a retreating army takes no orders
+    ROUT_NEAR: 250,            // ... or until it is this close to where it is running to
+    ROUT_COVER: 0.35,          // a running army is a poor target: it takes this share of rifle fire and shell hits
+    DISORDER: 75,              // seconds from the moment it ran that an army stays disordered
+    DISORDER_TAKEN: 1.5,       // a disordered army that has stopped running takes this much more from rifle fire
+
+    SPOT_RADIUS: 300,          // a scout this close to where a battery is firing spots for it
+    SPOT_GAIN: 2.3,            // spotted shells land this many times closer (130% more accurate)
+
+    // A trench is as strong as it is well manned. First guesses.
+    THIN_SLACK: 1.25,          // a trench up to this many times its proper length (for the men in it) is at full strength
+    THIN_FLOOR: 0.35,          // the weakest a stretched trench gets, as a share of full strength
+    THIN_OK: 0.85, THIN_WEAK: 0.6,   // strength shown green at or above the first, yellow down to the second, red below
+
+ // Planned offensives (plan of 2026-12-06). All first guesses.
+    PLAN_HURRICANE: 30, PLAN_STANDARD: 75, PLAN_LONG: 150,   // seconds of barrage before zero hour
+    PLAN_MIN: 45,              // shortest countdown from confirming a plan to zero hour
+    PLAN_WAIT: 120,            // seconds between one offensive ending and the next being confirmed ...
+    PLAN_WAIT_WON: 60,         // ... after one that succeeded
+    PLAN_BIG: 6,               // a side with this many armies can run PLAN_MAX_BIG offensives at once (1 otherwise)
+    PLAN_MAX_BIG: 2,
+    PLAN_MOVE_MAX: 120,        // guns still not up after this long: the barrage opens with those that are
+    PLAN_STRETCH: 900,         // widest stretch of trench an offensive can aim at
+    PLAN_ASSAULT_MAX: 3,       // most assault armies in one offensive
+    PLAN_FOLLOW: 900,          // a follow-up army must be this close to the target
+    PLAN_REST: 0.5,            // an assault army needs at least this much stamina
+    PLAN_DRUMFIRE: 0.5,        // reward: during the barrage plan guns reload in this share of the time (3 s, not 6)
+    PLAN_SURPRISE: 1.5,        // reward: pinning per burst is multiplied by this for the first PLAN_SURPRISE_TIME s of a barrage ...
+    PLAN_SURPRISE_TIME: 20,
+    PLAN_SURPRISE_QUIET: 60,   // ... on defenders not shelled for this long before it opened
+    PLAN_BREAK: 0.38,          // reward: a rehearsed assault breaks off at this share of losses (30% otherwise)
+    PLAN_LIFT: 150,            // at zero hour most guns lift this far behind the trench
+    PLAN_LIFT_AT: 120,         // the guns kept on the trench lift when the chargers are this close to it
+    PLAN_EXPLOIT: 75,          // seconds of exploitation after a trench is taken
+    PLAN_HOLD_RELOAD: 3,       // a held barrage fires this many times slower
+    PLAN_CONC_GUNS: 3,         // warning: this many enemy batteries landing shells on one army ...
+    PLAN_CONC_WINDOW: 20,      // ... each within this many seconds ...
+    PLAN_CONC_TIME: 10,        // ... kept up for this long; or
+    PLAN_WARN_GUNS: 2,         // warning: this many batteries landing PLAN_WARN_HITS shells on one army ...
+    PLAN_WARN_HITS: 5,
+    PLAN_WARN_WINDOW: 10,      // ... within this many seconds
+    PLAN_COVER: 1.5,           // forecast: a whole, unpinned trench makes the defenders count this much more again
+    PLAN_ODDS_K: 1,            // forecast tuning: the forecast score is scaled by this ...
+    PLAN_EVEN: 1.2, PLAN_GOOD: 2.4,   // ... and called poor below the first, even below the second, good above
+
+    BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
+    LINE_TURN: 0.2,            // radians per second a deployed line can wheel
+    LINE_ADV: 0.4,             // a deployed line advances at this share of march speed
+    WIDTH_RATE: 30,
+    MAX_CORPSES: 1400
+  };
+

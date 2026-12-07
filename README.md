@@ -19,34 +19,42 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Store.** Kills earn points to spend on batteries, scout and fighter planes, and replacement armies.
 - **Aircraft.** Scouts see far, fighters hunt planes. Planes fly off the map for repairs and launch from the tiles at the top right.
 - **Fog of war.** You only see near your own units and along roads your armies touch. Seen-then-lost enemies show as fading ghosts. The computer plays under the same fog.
+- **Railway and towns.** Rail depots decide who runs the north-south railway, which doubles supply. Towns pay points.
+- **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
+- **Trench works.** Wire, bunkers, old trenches either side can re-occupy, retreats and fall-back lines, and a tiredness meter.
+- **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.
 - **Interface.** Army roster, warnings, clickable event log, hover tips, waypoints and groups, and distinct move and attack markers.
 
 ## Build
 
-The game is plain JavaScript. `index.html` is built by concatenating `src/sim.js`, `src/ai.js` and `src/ui.js` into `src/shell.html`.
+The game is plain JavaScript with no dependencies. The source is split into one file per system:
+
+- `src/sim/`: the rules and simulation (no DOM). `tuning.js` holds every tuning number, `step.js` runs one tick.
+- `src/ai/`: the computer opponent. It uses the same commands as the player, under the same fog.
+- `src/ui/`: drawing and input.
+- `src/shell.html`: page markup and CSS.
+- `src/files.json`: the order the files are joined in.
+
+`src/build.sh` joins them into `src/sim.js`, `src/ai.js`, `src/ui.js` (generated, read by the headless checks) and `src/index.html`. Edit the files in the folders, never the generated ones.
 
 ```sh
 sh src/build.sh && mv src/index.html index.html
 ```
 
-This needs `python3`. The script writes `index.html` next to itself, so move it up to the repo root.
+This needs `python3`. See `src/README.md` for where each system lives and how to add a new one.
 
-## Layout
+## Checks
 
-- `src/sim.js`: the rules and simulation (no DOM).
-- `src/ai.js`: the computer opponent. It uses the same commands as the player, under the same fog.
-- `src/ui.js`: drawing and input.
-- `src/shell.html`: page markup and CSS.
 - `src/test.js`: headless matches.
-- `src/charge.js`, `src/cross.js`, `src/review-checks.js`: headless checks for charges, for lines never crossing, and for earlier bug fixes.
+- `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
+- `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh
 node src/test.js aivai    # also: turtle, rush, idle
 node src/cross.js
 node src/review-checks.js # every line should say ok
+node src/fingerprint.js src 3 600
 ```
-
-Tuning numbers are in the `C` block at the top of `src/sim.js`.
 
 ## Controls
 
