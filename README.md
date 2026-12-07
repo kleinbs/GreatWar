@@ -1,4 +1,4 @@
-# Great War Game
+# The Great War
 
 A real-time strategy prototype set in the Great War. You command armies on rolling hills against a computer opponent. Armies march in columns, deploy into lines when they meet the enemy, and can dig in to hold a continuous trench line across the map.
 
