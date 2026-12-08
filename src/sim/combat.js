@@ -69,7 +69,8 @@
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));   // shooting uphill: the height shelters them, more so in a trench
-    enemy.pending += C.FIRE_K * men * firepower * exposure * dt;
+    const hurt = C.FIRE_K * men * firepower * exposure * dt;
+    enemy.pending += hurt; credit(sim, army, 'army', 'men', hurt); enemy.lastHitBy = { unit: army, kind: 'army' };
   }
 
   const disordered = (sim, army) => army.routed != null && sim.time - army.routed < C.DISORDER;
@@ -102,7 +103,7 @@
       army.pendingLosses -= 1;
       const victim = Math.floor(sim.rand() * army.dots.length);
       const dot = army.dots[victim];
-      army.dots.splice(victim, 1); army.lost++;
+      army.dots.splice(victim, 1); army.lost++; tallyDeath(sim, army, 'rifles');
       sim.points[1 - army.side] += C.GUN_POINT;
       sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
     }
@@ -111,6 +112,7 @@
       for (const dot of army.dots) sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
       if (army.entrenched) leaveTrench(sim, army);
       army.dots.length = 0; army.alive = false;
+      if (!army.parent) { tallyLoss(sim, army.side, army.engineer ? 'engineers' : 'armies'); if (army.lastHitBy) credit(sim, army.lastHitBy.unit, army.lastHitBy.kind, 'armies'); }
       sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.parent ? ' has been wiped out' : ' has broken'), big: true });
     }
     if (sim.corpses.length > C.MAX_CORPSES) sim.corpses.splice(0, sim.corpses.length - C.MAX_CORPSES);

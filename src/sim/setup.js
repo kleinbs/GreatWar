@@ -67,6 +67,7 @@
       plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: [],
       lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true
     };
+    sim.stats = newStats(sim.points);
     const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
     const rowShares = [0.2, 0.42, 0.62, 0.82];
     const order = [0, 1, 2, 3];

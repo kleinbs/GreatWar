@@ -1,4 +1,4 @@
-# Great War: Columns and Lines — source
+# Empire of the Infantry — source
 
 Plain JavaScript, no framework. `sh build.sh` joins the files below into one page, `index.html`,
 which is what gets published. Edit the files in `sim/`, `ai/`, `ui/` and `shell.html`;

@@ -68,7 +68,7 @@
       const back = side === 0 ? -1 : 1;
       for (let k = 0; k < arriving; k++) {
         const x = path[0].x + back * (4 + k * 5);   // they come up the road in a file
-        army.dots.push({ x, y: path[0].y, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, path, leg: 0, reinf: true });
+        army.dots.push({ x, y: path[0].y, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, path, leg: 0, reinf: true }); sim.stats.lost[army.side].reinforced++;
       }
       total += arriving;
     }
@@ -91,7 +91,7 @@
       for (let i = army.dots.length - 1; i >= 0; i--) {
         const dot = army.dots[i];
         if (dot.reinf && enemyClear(sim, army.side, dot.x, dot.y, true) < C.INTERCEPT && !nearOwnLine(army, dot.x, dot.y)) {
-          army.dots.splice(i, 1); lost++;
+          army.dots.splice(i, 1); lost++; tallyDeath(sim, army, 'caught');
           sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
         }
       }

@@ -69,7 +69,7 @@
     GUN_RUSH: 1,               // an army in line with an enemy battery in rifle range and no enemy troops near rushes it (1 = on)
     TRENCH_BREAK: 0.2,        // defenders who lose this share of their men while chargers are in their trench are driven out of it
     ROUT_FIRE: 0.4,            // a disordered army (see DISORDER) fires at this share of its strength
-    SUPP_HIT: 0.2,            // every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
+    SUPP_HIT: 0.16,           // (12-08 Brian: shells 0.8 as effective, was 0.2) every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
     SUPP_DECAY: 12,            // seconds for that to wear off to about a third once the shelling stops
     SUPP_FIRE: 0.8,            // a fully pinned army fires this much less
     ROAD_SPEED: 1.6,           // a column marching along a road moves this much faster
@@ -92,6 +92,12 @@
     GUN_POINT: 1,              // points earned for every enemy dot (10 troops) killed, by any means but short supply
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
+    // (12-08) Storm of steel: for a short time a battery fires as fast as the crews can load, emptying its stock. All guesses.
+    STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
+    STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
+    STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
+    STORM_SCATTER: 1.25,       // shells fired that fast land this much wider
+    STORM_MIN_AMMO: 10,        // shells needed to start one
     GUN_HP: 100,               // a battery's health
     GUN_UNDER_RIFLES: 2,       // (12-08) a battery under rifle fire takes this many times longer between shells: the crews are being shot down
     // (Brian 12-08) Repairing a battery. Guesses: its crews mend it once it has been left alone for a while and
@@ -106,28 +112,28 @@
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
     GUN_RANGE: 1200,           // furthest a battery can fire
     GUN_MIN: 220,              // closest it can fire: anything nearer is too close for the guns
-    GUN_RELOAD: 6,             // seconds between shells
+    GUN_RELOAD: 3,             // seconds between shells (12-08 Brian: fire rate doubled, was 6)
     GUN_SCATTER: 30,           // inaccuracy: shells land this far off on average, plus GUN_SCATTER_K x the range
     GUN_SCATTER_K: 0.11,
     GUN_SHELL_SPEED: 650,      // world units a second a shell flies (it lands a second or two after firing)
     GUN_BLAST: 45,             // radius of a shell burst
-    GUN_KILL_OPEN: 0.35,       // chance a man in the burst is hit, standing in a line in the open
-    GUN_KILL_COLUMN: 0.5,      // ... marching in column
-    GUN_KILL_DUG: 0.06,        // ... in a whole trench
-    GUN_KILL_WRECKED: 0.14,    // ... in a trench wrecked to the floor
-    GUN_TRENCH: 0.012,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
-    GUN_SHELL_DMG: 45,         // damage to a battery at the centre of a burst (half that at the edge)
+    GUN_KILL_OPEN: 0.28,         // chance a man in the burst is hit, standing in a line in the open
+    GUN_KILL_COLUMN: 0.4,      // ... marching in column
+    GUN_KILL_DUG: 0.048,        // ... in a whole trench
+    GUN_KILL_WRECKED: 0.112,    // ... in a trench wrecked to the floor
+    GUN_TRENCH: 0.0096,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
+    GUN_SHELL_DMG: 36,         // damage to a battery at the centre of a burst (half that at the edge)
     GUN_RIFLE: 0.04,           // damage per second to a battery from each enemy dot firing on it from rifle range
     GUN_OVERRUN: 45,           // enemy infantry this close to a battery overruns it
     GUN_CLEAR: 80,             // a battery on the march stops this far short of an enemy formation
     GUN_WORN: 0.4,             // a battery shot to pieces fires at this share of its full rate (and scatters 60% wider)
     GUN_ZERO_TIME: 90,         // seconds deployed in one place for the gunners to range in fully
     GUN_ZERO_GAIN: 0.5,        // fully ranged in, shells scatter this much less (half as far off)
-    GUN_AMMO: 30,              // shells a battery can hold
-    GUN_AMMO_RATE: 0.2,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
+    GUN_AMMO: 80,              // shells a battery can hold (12-08: room to stockpile for a storm of steel, was 30)
+    GUN_AMMO_RATE: 0.4,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
     // Shell convoys (Brian 12-06): wagons bring the shells up from the base. All first guesses.
     CONVOY_EVERY: 30,          // seconds between convoys to each battery, while it has room for more shells
-    CONVOY_LOAD: 6,            // shells a convoy carries with every road open (6 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
+    CONVOY_LOAD: 12,           // shells a convoy carries with every road open (12 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
     CONVOY_SPEED: 70,          // march speed of a convoy (a limbered battery does 24, a fresh army about 41)
     TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
     TRACK_FULL: 20,            // ... and this many make it a well-worn track
@@ -194,7 +200,7 @@
     // (Brian 12-08) Trains can be destroyed, and armoured trains come now and then. All guesses.
     TRAIN_HP: 100,             // a supply train's strength
     TRAIN_RIFLE: 2,            // damage a second from every 100 dots (1,000 men) with a car in range
-    TRAIN_SHELL: 40,           // damage from a shell bursting on a train (half at the edge of the blast)
+    TRAIN_SHELL: 32,           // damage from a shell bursting on a train (half at the edge of the blast)
     TRAIN_POINTS: 20,          // points for destroying an enemy supply train
     TRAIN_WRECK_TIME: 90,      // seconds the burnt-out cars stay on the line
     ARMOURED_HP: 400,
@@ -224,7 +230,7 @@
     COST_BUNKER: 200,          // points to build bunkers in one army's trench
     WIRE_DEPTH: 130,           // chargers are in the wire for this far in front of the trench
     WIRE_SLOW: 0.6,            // whole wire slows them by this share of their speed
-    WIRE_SHELL: 0.04,          // every shell burst on the trench cuts this much of its wire
+    WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
 

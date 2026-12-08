@@ -37,6 +37,8 @@
       for (let i = 0; i <= 14; i++) { const angle = i / 14 * Math.PI * 2, edgeRadius = size * (1 - jaggedness + nextRandom() * jaggedness * 2); i ? sheet.lineTo(Math.cos(angle) * edgeRadius, Math.sin(angle) * edgeRadius) : sheet.moveTo(edgeRadius, 0); }
       sheet.closePath(); sheet.fill();
     };
+    // (12-08) Churned mud round every hole: where the shells keep falling the grass goes, and no man's land turns brown.
+    if (!impact.crash) { sheet.fillStyle = 'rgba(104,82,52,0.10)'; blob(radius * 2.3, 0.3); sheet.fillStyle = 'rgba(92,72,46,0.08)'; blob(radius * 1.7, 0.25); }
     sheet.fillStyle = 'rgba(136,134,124,0.3)'; blob(radius * 1.25, 0.22);          // spoil ring
     sheet.fillStyle = 'rgba(108,106,100,0.45)'; blob(radius * 0.85, 0.15);
     sheet.fillStyle = 'rgba(64,63,60,0.6)'; blob(radius * 0.48, 0.12);            // the pit

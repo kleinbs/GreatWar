@@ -14,7 +14,7 @@
   function buy(sim, side, item) {
     if (cantBuy(sim, side, item)) return null;
     if (item === 'gun') return buyGun(sim, side);
-    sim.points[side] -= COSTS[item];
+    sim.points[side] -= COSTS[item]; spend(sim, side, COSTS[item]);
     if (item === 'army') return buyArmy(sim, side);
     if (item === 'engineers') return buyEngineers(sim, side);
     return buyPlane(sim, side, item);

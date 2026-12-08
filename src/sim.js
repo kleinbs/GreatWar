@@ -77,7 +77,7 @@ const Sim = (() => {
     GUN_RUSH: 1,               // an army in line with an enemy battery in rifle range and no enemy troops near rushes it (1 = on)
     TRENCH_BREAK: 0.2,        // defenders who lose this share of their men while chargers are in their trench are driven out of it
     ROUT_FIRE: 0.4,            // a disordered army (see DISORDER) fires at this share of its strength
-    SUPP_HIT: 0.2,            // every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
+    SUPP_HIT: 0.16,           // (12-08 Brian: shells 0.8 as effective, was 0.2) every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
     SUPP_DECAY: 12,            // seconds for that to wear off to about a third once the shelling stops
     SUPP_FIRE: 0.8,            // a fully pinned army fires this much less
     ROAD_SPEED: 1.6,           // a column marching along a road moves this much faster
@@ -100,6 +100,12 @@ const Sim = (() => {
     GUN_POINT: 1,              // points earned for every enemy dot (10 troops) killed, by any means but short supply
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
+    // (12-08) Storm of steel: for a short time a battery fires as fast as the crews can load, emptying its stock. All guesses.
+    STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
+    STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
+    STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
+    STORM_SCATTER: 1.25,       // shells fired that fast land this much wider
+    STORM_MIN_AMMO: 10,        // shells needed to start one
     GUN_HP: 100,               // a battery's health
     GUN_UNDER_RIFLES: 2,       // (12-08) a battery under rifle fire takes this many times longer between shells: the crews are being shot down
     // (Brian 12-08) Repairing a battery. Guesses: its crews mend it once it has been left alone for a while and
@@ -114,28 +120,28 @@ const Sim = (() => {
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
     GUN_RANGE: 1200,           // furthest a battery can fire
     GUN_MIN: 220,              // closest it can fire: anything nearer is too close for the guns
-    GUN_RELOAD: 6,             // seconds between shells
+    GUN_RELOAD: 3,             // seconds between shells (12-08 Brian: fire rate doubled, was 6)
     GUN_SCATTER: 30,           // inaccuracy: shells land this far off on average, plus GUN_SCATTER_K x the range
     GUN_SCATTER_K: 0.11,
     GUN_SHELL_SPEED: 650,      // world units a second a shell flies (it lands a second or two after firing)
     GUN_BLAST: 45,             // radius of a shell burst
-    GUN_KILL_OPEN: 0.35,       // chance a man in the burst is hit, standing in a line in the open
-    GUN_KILL_COLUMN: 0.5,      // ... marching in column
-    GUN_KILL_DUG: 0.06,        // ... in a whole trench
-    GUN_KILL_WRECKED: 0.14,    // ... in a trench wrecked to the floor
-    GUN_TRENCH: 0.012,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
-    GUN_SHELL_DMG: 45,         // damage to a battery at the centre of a burst (half that at the edge)
+    GUN_KILL_OPEN: 0.28,         // chance a man in the burst is hit, standing in a line in the open
+    GUN_KILL_COLUMN: 0.4,      // ... marching in column
+    GUN_KILL_DUG: 0.048,        // ... in a whole trench
+    GUN_KILL_WRECKED: 0.112,    // ... in a trench wrecked to the floor
+    GUN_TRENCH: 0.0096,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
+    GUN_SHELL_DMG: 36,         // damage to a battery at the centre of a burst (half that at the edge)
     GUN_RIFLE: 0.04,           // damage per second to a battery from each enemy dot firing on it from rifle range
     GUN_OVERRUN: 45,           // enemy infantry this close to a battery overruns it
     GUN_CLEAR: 80,             // a battery on the march stops this far short of an enemy formation
     GUN_WORN: 0.4,             // a battery shot to pieces fires at this share of its full rate (and scatters 60% wider)
     GUN_ZERO_TIME: 90,         // seconds deployed in one place for the gunners to range in fully
     GUN_ZERO_GAIN: 0.5,        // fully ranged in, shells scatter this much less (half as far off)
-    GUN_AMMO: 30,              // shells a battery can hold
-    GUN_AMMO_RATE: 0.2,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
+    GUN_AMMO: 80,              // shells a battery can hold (12-08: room to stockpile for a storm of steel, was 30)
+    GUN_AMMO_RATE: 0.4,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
     // Shell convoys (Brian 12-06): wagons bring the shells up from the base. All first guesses.
     CONVOY_EVERY: 30,          // seconds between convoys to each battery, while it has room for more shells
-    CONVOY_LOAD: 6,            // shells a convoy carries with every road open (6 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
+    CONVOY_LOAD: 12,           // shells a convoy carries with every road open (12 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
     CONVOY_SPEED: 70,          // march speed of a convoy (a limbered battery does 24, a fresh army about 41)
     TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
     TRACK_FULL: 20,            // ... and this many make it a well-worn track
@@ -202,7 +208,7 @@ const Sim = (() => {
     // (Brian 12-08) Trains can be destroyed, and armoured trains come now and then. All guesses.
     TRAIN_HP: 100,             // a supply train's strength
     TRAIN_RIFLE: 2,            // damage a second from every 100 dots (1,000 men) with a car in range
-    TRAIN_SHELL: 40,           // damage from a shell bursting on a train (half at the edge of the blast)
+    TRAIN_SHELL: 32,           // damage from a shell bursting on a train (half at the edge of the blast)
     TRAIN_POINTS: 20,          // points for destroying an enemy supply train
     TRAIN_WRECK_TIME: 90,      // seconds the burnt-out cars stay on the line
     ARMOURED_HP: 400,
@@ -232,7 +238,7 @@ const Sim = (() => {
     COST_BUNKER: 200,          // points to build bunkers in one army's trench
     WIRE_DEPTH: 130,           // chargers are in the wire for this far in front of the trench
     WIRE_SLOW: 0.6,            // whole wire slows them by this share of their speed
-    WIRE_SHELL: 0.04,          // every shell burst on the trench cuts this much of its wire
+    WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
 
@@ -385,6 +391,7 @@ const Sim = (() => {
       plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: [],
       lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true
     };
+    sim.stats = newStats(sim.points);
     const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
     const rowShares = [0.2, 0.42, 0.62, 0.82];
     const order = [0, 1, 2, 3];
@@ -420,6 +427,67 @@ const Sim = (() => {
     return sim;
   }
 
+  // FILE sim/stats.js : the battle's tally: what each side lost and to what, and which unit did the
+  // killing. Feeds the offensive report and the end-of-battle stats. Counts only; it changes no rule.
+  const LOSS_CAUSES = ['rifles', 'shells', 'air', 'train', 'supply', 'caught'];
+  function newTally() {
+    const byCause = {}; for (const cause of LOSS_CAUSES) byCause[cause] = 0;
+    return { men: 0, byCause, armies: 0, engineers: 0, guns: 0, planes: 0, supplyTrains: 0, armoured: 0, convoys: 0, reinforced: 0, charges: 0, chargesWon: 0, offensives: 0, offensivesWon: 0, spent: 0 };
+  }
+  function newStats(points) { return { lost: [newTally(), newTally()], units: {}, startPoints: points.slice() }; }
+
+  // A unit's record of what it has destroyed. Assault parties count for the army they came from.
+  function unitKey(sim, unit, kind) {
+    if (!unit) return null;
+    if (kind === 'army') { const parent = unit.parent ? armyById(sim, unit.parent) : null; return 'army' + (parent || unit).id; }
+    return kind + unit.id;
+  }
+  function unitRecord(sim, unit, kind) {
+    const key = unitKey(sim, unit, kind); if (!key) return null;
+    let record = sim.stats.units[key];
+    if (!record) {
+      const owner = kind === 'army' && unit.parent ? armyById(sim, unit.parent) || unit : unit;
+      const type = kind === 'army' ? (owner.engineer ? 'engineers' : 'army') : kind === 'plane' ? owner.kind : kind === 'train' ? 'armoured train' : kind;
+      record = sim.stats.units[key] = { key, kind, type, id: owner.id, side: owner.side, name: owner.name || (kind === 'train' ? 'Armoured train' : 'Unit'), men: 0, armies: 0, guns: 0, planes: 0, trains: 0 };
+    }
+    return record;
+  }
+  function credit(sim, unit, kind, what, amount) {
+    const record = unitRecord(sim, unit, kind); if (record) record[what] += amount === undefined ? 1 : amount;
+  }
+  // Who an id written on a shell belongs to: a battery, or an armoured train ('train' + id).
+  function shellOwner(sim, from) {
+    if (typeof from === 'string' && from.startsWith('train')) { const train = sim.trains.find(t => t.id === Number(from.slice(5))); return train ? { unit: train, kind: 'train' } : null; }
+    const gun = sim.guns.find(g => g.id === from); return gun ? { unit: gun, kind: 'gun' } : null;
+  }
+  function creditShell(sim, from, what, amount) { const owner = shellOwner(sim, from); if (owner) credit(sim, owner.unit, owner.kind, what, amount); }
+  // A man killed: on his side's tally by cause, and (when known) to the killer's credit.
+  function tallyDeath(sim, army, cause) {
+    const tally = sim.stats.lost[army.side]; tally.men++; tally.byCause[cause]++;
+  }
+  // The other units each side lost. `side` is the side that lost it.
+  function tallyLoss(sim, side, what) { sim.stats.lost[side][what]++; }
+  // A copy of both sides' counts, for working out what happened between two moments.
+  function statsNow(sim) {
+    return sim.stats.lost.map((tally, side) => ({ men: tally.men, armies: tally.armies + tally.engineers, guns: tally.guns, planes: tally.planes, earned: sim.points[side] + tally.spent }));
+  }
+  function spend(sim, side, cost) { sim.stats.lost[side].spent += cost; }
+  // Points a side has earned over the battle: what it has now plus what it spent, less what it started with.
+  const pointsEarned = (sim, side) => Math.round(sim.points[side] + sim.stats.lost[side].spent - sim.stats.startPoints[side]);
+  // Each side's units ranked by men killed, with other kills worth a set number of men (guesses).
+  const KILL_WORTH = { armies: 500, guns: 300, planes: 200, trains: 100 };
+  function unitScore(record) { return record.men * C.MEN_PER_DOT + record.armies * KILL_WORTH.armies + record.guns * KILL_WORTH.guns + record.planes * KILL_WORTH.planes + record.trains * KILL_WORTH.trains; }
+  function battleStats(sim) {
+    const ranked = [0, 1].map(side => Object.values(sim.stats.units).filter(record => record.side === side && unitScore(record) > 0)
+      .map(record => ({ ...record, men: Math.round(record.men * C.MEN_PER_DOT / 10) * 10, score: Math.round(unitScore(record)), alive: unitAlive(sim, record) }))
+      .sort((a, b) => b.score - a.score));
+    return { lost: sim.stats.lost.map(tally => ({ ...tally, men: tally.men * C.MEN_PER_DOT, reinforced: tally.reinforced * C.MEN_PER_DOT, byCause: Object.fromEntries(LOSS_CAUSES.map(cause => [cause, tally.byCause[cause] * C.MEN_PER_DOT])) })),
+      earned: [0, 1].map(side => pointsEarned(sim, side)), standing: [0, 1].map(side => strength(sim, side) * C.MEN_PER_DOT), ranked, time: sim.time };
+  }
+  function unitAlive(sim, record) {
+    const list = record.kind === 'army' ? sim.armies : record.kind === 'gun' ? sim.guns : record.kind === 'plane' ? sim.planes : sim.trains;
+    const unit = list.find(u => u.id === record.id); return !!(unit && unit.alive);
+  }
   // FILE sim/rail-towns.js : the north-south railway, its depots, who holds the line, and the towns.
   /* ---------- the railway and the towns ---------- */
 
@@ -764,7 +832,7 @@ const Sim = (() => {
       const back = side === 0 ? -1 : 1;
       for (let k = 0; k < arriving; k++) {
         const x = path[0].x + back * (4 + k * 5);   // they come up the road in a file
-        army.dots.push({ x, y: path[0].y, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, path, leg: 0, reinf: true });
+        army.dots.push({ x, y: path[0].y, jitterX: sim.rand() - 0.5, jitterY: sim.rand() - 0.5, path, leg: 0, reinf: true }); sim.stats.lost[army.side].reinforced++;
       }
       total += arriving;
     }
@@ -787,7 +855,7 @@ const Sim = (() => {
       for (let i = army.dots.length - 1; i >= 0; i--) {
         const dot = army.dots[i];
         if (dot.reinf && enemyClear(sim, army.side, dot.x, dot.y, true) < C.INTERCEPT && !nearOwnLine(army, dot.x, dot.y)) {
-          army.dots.splice(i, 1); lost++;
+          army.dots.splice(i, 1); lost++; tallyDeath(sim, army, 'caught');
           sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
         }
       }
@@ -1661,6 +1729,7 @@ const Sim = (() => {
     army.order = null; army.withdraw = false; army.chargedAt = sim.time;
     army.charge = { open: true, target: enemy ? enemy.id : null, gun: gun ? gun.id : null, phase: 'advance', startDots: army.dots.length, lost0: army.lost, morale: 1, reached: false, breakShare: C.OPEN_CHARGE_BREAK,
       home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } };
+    tallyLoss(sim, army.side, 'charges');
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging ' + (gun ? 'the enemy guns' : enemy.entrenched ? 'the enemy trench' : 'the enemy line'), x: army.x, y: army.y });
     return true;
   }
@@ -1684,6 +1753,7 @@ const Sim = (() => {
     });
     computeBody(party);
     sim.armies.push(party); army.assaultPartyId = party.id;
+    tallyLoss(sim, army.side, 'charges');
     sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.entrenched || army.digging ? ' sends half its men over the top' : ' sends half its men forward in a charge') });
     return true;
   }
@@ -1795,6 +1865,7 @@ const Sim = (() => {
       if (!target.shock || sim.time - target.shock.last > 6) target.shock = { startDots: target.dots.length, lost0: target.lost };
       target.shock.last = sim.time;
       if (target.lost - target.shock.lost0 >= C.OPEN_SHOCK * clamp(target.shock.startDots / Math.max(1, army.dots.length), 0.5, 2) * target.shock.startDots && rout(sim, target)) {
+        tallyLoss(sim, army.side, 'chargesWon');
         sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been broken by the charge and is running', big: true, x: target.x, y: target.y });
         target.shock = null;
       }
@@ -1806,6 +1877,7 @@ const Sim = (() => {
         if (!target.storm || sim.time - target.storm.last > 6) target.storm = { startDots: target.dots.length, lost0: target.lost };
         target.storm.last = sim.time;
         if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+          tallyLoss(sim, army.side, 'chargesWon');
           sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
           // Every party in that trench stops fighting; this one holds it until the army can move up.
           for (const other of sim.armies) if (other !== army && other.alive && other.charge && other.charge.target === target.id && other.charge.phase !== 'retreat') other.charge.phase = 'retreat';
@@ -1897,7 +1969,7 @@ const Sim = (() => {
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
-    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
+    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER; spend(sim, army.side, what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
     if (what === 'wire') army.wire = 1; else army.bunker = true;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
     return true;
@@ -2346,7 +2418,8 @@ const Sim = (() => {
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));   // shooting uphill: the height shelters them, more so in a trench
-    enemy.pending += C.FIRE_K * men * firepower * exposure * dt;
+    const hurt = C.FIRE_K * men * firepower * exposure * dt;
+    enemy.pending += hurt; credit(sim, army, 'army', 'men', hurt); enemy.lastHitBy = { unit: army, kind: 'army' };
   }
 
   const disordered = (sim, army) => army.routed != null && sim.time - army.routed < C.DISORDER;
@@ -2379,7 +2452,7 @@ const Sim = (() => {
       army.pendingLosses -= 1;
       const victim = Math.floor(sim.rand() * army.dots.length);
       const dot = army.dots[victim];
-      army.dots.splice(victim, 1); army.lost++;
+      army.dots.splice(victim, 1); army.lost++; tallyDeath(sim, army, 'rifles');
       sim.points[1 - army.side] += C.GUN_POINT;
       sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
     }
@@ -2388,6 +2461,7 @@ const Sim = (() => {
       for (const dot of army.dots) sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
       if (army.entrenched) leaveTrench(sim, army);
       army.dots.length = 0; army.alive = false;
+      if (!army.parent) { tallyLoss(sim, army.side, army.engineer ? 'engineers' : 'armies'); if (army.lastHitBy) credit(sim, army.lastHitBy.unit, army.lastHitBy.kind, 'armies'); }
       sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.parent ? ' has been wiped out' : ' has broken'), big: true });
     }
     if (sim.corpses.length > C.MAX_CORPSES) sim.corpses.splice(0, sim.corpses.length - C.MAX_CORPSES);
@@ -2400,7 +2474,7 @@ const Sim = (() => {
   // Buy a battery with points earned from kills. It comes in from that side's supply base, at the head of a road.
   function buyGun(sim, side) {
     if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
-    sim.points[side] -= C.GUN_COST;
+    sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
     const road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
     const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
@@ -2436,6 +2510,27 @@ const Sim = (() => {
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // Storm of steel: fire as fast as the crews can load for a short time. Why it cannot start now, or '' if it can.
+  function cantStorm(sim, gun) {
+    if (!gun.alive) return 'destroyed';
+    if (gun.state !== 'deployed') return 'deploy it first';
+    if (storming(sim, gun)) return 'already firing a storm';
+    if (sim.time < (gun.stormReady || 0)) return 'crews recovering: ' + Math.ceil(gun.stormReady - sim.time) + ' s';
+    if (gun.ammo < C.STORM_MIN_AMMO) return 'needs at least ' + C.STORM_MIN_AMMO + ' shells';
+    return '';
+  }
+  function gunStorm(sim, gun) {
+    if (cantStorm(sim, gun)) return false;
+    gun.stormUntil = sim.time + C.STORM_TIME; gun.stormReady = gun.stormUntil + C.STORM_COOLDOWN; gun.reload = Math.min(gun.reload, 0.3);
+    sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' opens a storm of steel (' + Math.floor(gun.ammo) + ' shells)', x: gun.x, y: gun.y });
+    return true;
+  }
+  const storming = (sim, gun) => gun.stormUntil != null && sim.time < gun.stormUntil;
+  // A storm ends early when the shells run out or the battery stops being deployed.
+  function updateStorm(sim, gun) {
+    if (gun.stormUntil == null || sim.time >= gun.stormUntil) return;
+    if (gun.ammo < 1 || gun.state !== 'deployed') { gun.stormUntil = sim.time; gun.stormReady = sim.time + C.STORM_COOLDOWN; }
+  }
 
   const gunById = (sim, id) => sim.guns.find(gun => gun.id === id && gun.alive);
   const armyById = (sim, id) => sim.armies.find(army => army.id === id && army.alive);
@@ -2494,13 +2589,16 @@ const Sim = (() => {
   // A scout in the air over the target watches the fall of shot and corrects it.
   const spotted = (sim, side, x, y) => sim.planes.some(plane => plane.alive && plane.side === side && plane.kind === 'scout' && plane.state !== 'landed' && dist(plane.x, plane.y, x, y) < C.SPOT_RADIUS);
   // How far off a battery's shells land, as a share of normal: wider when it is shot up, tighter the longer it has been ranging in.
-  const gunSpread = gun => (1 + 0.6 * (1 - gun.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, gun.laid / C.GUN_ZERO_TIME));
+  const gunSpread = gun => (1 + 0.6 * (1 - gun.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, gun.laid / C.GUN_ZERO_TIME)) * (gun.stormNow ? C.STORM_SCATTER : 1);
   // Seconds between shells: a damaged battery has lost guns and crews.
   const gunReload = gun => C.GUN_RELOAD / (C.GUN_WORN + (1 - C.GUN_WORN) * Math.max(0, gun.hp) / C.GUN_HP);
-  function killDot(sim, army, index) {
+  function killDot(sim, army, index, shell) {
     const dot = army.dots[index];
     army.dots.splice(index, 1); army.lost++;
     sim.points[1 - army.side] += C.GUN_POINT; sim.gunKills[1 - army.side]++;
+    const owner = shell && shellOwner(sim, shell.from);
+    tallyDeath(sim, army, owner && owner.kind === 'train' ? 'train' : 'shells');
+    if (owner) { credit(sim, owner.unit, owner.kind, 'men'); army.lastHitBy = owner; }
     sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
   }
   function burst(sim, shell) {
@@ -2523,7 +2621,7 @@ const Sim = (() => {
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
         const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
-        if (q < blastSq) { hit = true; if (sim.rand() < killChance * (1 - 0.4 * q / blastSq)) killDot(sim, army, k); }
+        if (q < blastSq) { hit = true; if (sim.rand() < killChance * (1 - 0.4 * q / blastSq)) killDot(sim, army, k, shell); }
       }
       if (hit) {
         // Surprise: a planned barrage pins men harder in its first seconds, if they had not been shelled for a while.
@@ -2538,7 +2636,7 @@ const Sim = (() => {
     }
     for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== shell.side) {
       const d = dist(enemyGun.x, enemyGun.y, shell.x, shell.y);
-      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; }
+      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; const owner = shellOwner(sim, shell.from); if (owner) enemyGun.lastHitBy = owner; }
     }
   }
   // FILE sim/convoys.js : shell convoys that keep the guns supplied, and per-tick gun updates.
@@ -2616,18 +2714,18 @@ const Sim = (() => {
         let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
         const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
-        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time;
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time; gun.lastHitBy = { unit: army, kind: 'army' };
         army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
         if (r < C.GUN_OVERRUN) overrun = army;
       }
       // Infantry in among the guns takes them: no battery survives being walked over.
       if (overrun && gun.hp > 0) {
-        gun.alive = false; gun.hp = 0; gun.order = null;
+        gun.alive = false; gun.hp = 0; gun.order = null; tallyLoss(sim, gun.side, 'guns'); credit(sim, overrun, 'army', 'guns');
         sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been overrun by enemy infantry', big: true });
         continue;
       }
       if (gun.hp <= 0) {
-        gun.alive = false; gun.hp = 0; gun.order = null;
+        gun.alive = false; gun.hp = 0; gun.order = null; tallyLoss(sim, gun.side, 'guns'); if (gun.lastHitBy) credit(sim, gun.lastHitBy.unit, gun.lastHitBy.kind, 'guns');
         sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been destroyed', big: true });
         continue;
       }
@@ -2656,17 +2754,21 @@ const Sim = (() => {
         }
       } else if (gun.state === 'deployed') {
         gun.reload -= dt;
+        updateStorm(sim, gun); gun.stormNow = storming(sim, gun);
+        const stormRate = gun.stormNow ? C.STORM_RELOAD : 1;
         // A battery in a planned offensive does what the plan says: hold its fire to stock shells, or shell the stretch.
         const planAim = planGunAim(sim, gun);
         if (planAim) {
           const plan = planAim.plan;
+          // The last seconds before zero hour: every plan battery with the shells for it fires a storm of steel.
+          if (plan.phase === 'barrage' && !plan.held && plan.zero != null && plan.zero - sim.time <= C.STORM_TIME && !gun.stormNow && !cantStorm(sim, gun)) { gunStorm(sim, gun); gun.stormNow = true; }
           gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
           let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
           if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
           gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
           if (spot && gun.reload <= 0 && gun.ammo >= 1) {
             fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;
-            gun.reload = gunReload(gun) * (planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
+            gun.reload = gunReload(gun) * (gun.stormNow ? C.STORM_RELOAD : planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
             sim.shells[sim.shells.length - 1].plan = plan.id;
           }
           continue;
@@ -2681,7 +2783,7 @@ const Sim = (() => {
         else gun.target = gun.aim;
         gun.laid += dt;
         gun.firing = !!point && gun.ammo >= 1;
-        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * stormRate * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
       }
     }
   }
@@ -2801,20 +2903,22 @@ const Sim = (() => {
         damage += C.TRAIN_RIFLE * army.dots.length / 100 * (1 - C.SUPP_FIRE * (army.suppression || 0)) * dt;
         (train.shotBy = train.shotBy || []).push(army.id); army.trainTarget = train.id; army.trainAt = sim.time;
       }
-      if (damage) hurtTrain(sim, train, damage * (train.kind === 'armoured' ? C.ARMOURED_RIFLE : 1), 1 - train.side);
+      if (damage) { const shooter = armyById(sim, train.shotBy[0]); hurtTrain(sim, train, damage * (train.kind === 'armoured' ? C.ARMOURED_RIFLE : 1), 1 - train.side, shooter ? { unit: shooter, kind: 'army' } : null); }
     }
   }
   // A shell bursting by a train.
   function shellTrains(sim, shell) {
     for (const train of sim.trains) if (train.alive && train.side !== shell.side) {
       const d = trainDist(sim, train, shell.x, shell.y);
-      if (d < C.GUN_BLAST + 12) hurtTrain(sim, train, C.TRAIN_SHELL * (1 - 0.5 * Math.min(1, d / C.GUN_BLAST)) * (train.kind === 'armoured' ? C.ARMOURED_SHELL : 1), shell.side);
+      if (d < C.GUN_BLAST + 12) hurtTrain(sim, train, C.TRAIN_SHELL * (1 - 0.5 * Math.min(1, d / C.GUN_BLAST)) * (train.kind === 'armoured' ? C.ARMOURED_SHELL : 1), shell.side, shellOwner(sim, shell.from));
     }
   }
-  function hurtTrain(sim, train, amount, bySide) {
+  function hurtTrain(sim, train, amount, bySide, by) {
     train.hp -= amount; train.hitAt = sim.time;
     if (train.hp > 0) return;
     train.alive = false;
+    tallyLoss(sim, train.side, train.kind === 'armoured' ? 'armoured' : 'supplyTrains');
+    if (by) credit(sim, by.unit, by.kind, 'trains');
     const armoured = train.kind === 'armoured', depot = sim.depots.find(other => other.id === train.depot);
     sim.points[bySide] += armoured ? C.ARMOURED_POINTS : train.arrived ? Math.round(C.TRAIN_POINTS / 4) : C.TRAIN_POINTS;   // an empty train going back is worth less
     for (const car of trainCars(sim, train)) if (onMap(car.y)) sim.trainWrecks.push({ x: car.x, y: car.y, t: sim.time, side: train.side, armoured, angle: (sim.rand() - 0.5) * 0.9 });
@@ -2962,7 +3066,9 @@ const Sim = (() => {
       const fireFor = Math.max(0, duration - Math.max(0, arrivalTime[id] - openAt));
       if (fireFor < duration) late++;
       const reload = gunReload(gun) * C.PLAN_DRUMFIRE;
-      const shellCount = Math.min(fireFor / reload, gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
+      // The last STORM_TIME before zero hour the battery fires a storm of steel, if it has the shells to start one.
+      const stormFor = gun.ammo >= C.STORM_MIN_AMMO ? Math.min(C.STORM_TIME, fireFor) : 0;
+      const shellCount = Math.min((fireFor - stormFor) / reload + stormFor / (gunReload(gun) * C.STORM_RELOAD), gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
       shells += shellCount;
       // Share of shells that burst among the men on the stretch: tighter the nearer and better ranged in, much tighter spotted.
       const clampedRange = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
@@ -3004,9 +3110,9 @@ const Sim = (() => {
     const p = {
       id: sim.nextId++, side, target: target.id, targetName: target.name, stretch: { x: stretch.x, y: stretch.y, half: stretch.half }, assault, follow, followTo: follow != null ? spec.followTo || null : null,
       guns, scout: scoutPlane ? scoutPlane.id : null, barrage: barrage, phase: 'moving', t0: sim.time, barrageAt: null, zero: null, held: false, rehearsed: true,
-      lost0: lossesAtStart, shells: 0, forecast: planForecast(sim, side, Object.assign({}, spec, { assault, guns, stretch: stretch, barrage: barrage })), sent: [], ai: !!spec.ai
+      lost0: lossesAtStart, statsAt: statsNow(sim), shells: 0, forecast: planForecast(sim, side, Object.assign({}, spec, { assault, guns, stretch: stretch, barrage: barrage })), sent: [], ai: !!spec.ai
     };
-    sim.plans.push(p);
+    sim.plans.push(p); tallyLoss(sim, side, 'offensives');
     stretchNow(sim, p);
     for (const id of guns) { const gun = gunById(sim, id); gun.aim = null; }
     const names = assault.map(id => armyById(sim, id).name.replace(' Army', '')).join(' and ');
@@ -3051,7 +3157,15 @@ const Sim = (() => {
     for (const id of plan.sent) { const party = findArmy(id); if (party) mine += party.lost || 0; }
     const stretch = plan.seen || plan.stretch;
     const tired = plan.assault.map(id => armyById(sim, id)).filter(Boolean).map(army => army.name.replace(' Army', '') + ' ' + Math.round(stamina(sim, army) * 100) + '%');
-    plan.report = { id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
+    // The whole front over the same time, not just the armies in it: guns, aircraft, armies broken, points.
+    const before = plan.statsAt || statsNow(sim), after = statsNow(sim), other = 1 - plan.side;
+    const change = (what, side) => Math.round(after[side][what] - before[side][what]);
+    const targetArmy = findArmy(plan.target);
+    const front = { menMine: change('men', plan.side) * C.MEN_PER_DOT, menTheirs: change('men', other) * C.MEN_PER_DOT, gunsMine: change('guns', plan.side), gunsTheirs: change('guns', other),
+      armiesMine: change('armies', plan.side), armiesTheirs: change('armies', other), planesMine: change('planes', plan.side), planesTheirs: change('planes', other), earned: change('earned', plan.side),
+      targetFate: !targetArmy || !targetArmy.alive ? 'destroyed' : won || targetArmy.rout ? 'driven out' : 'held', assaultNames: plan.assault.map(id => findArmy(id)).filter(Boolean).map(army => army.name) };
+    if (won) tallyLoss(sim, plan.side, 'offensivesWon');
+    plan.report = { front, id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
     sim.reports.push(plan.report);
     for (const id of plan.guns) { const gun = gunById(sim, id); if (gun) gun.aim = null; }
     const i = sim.plans.indexOf(plan); if (i >= 0) sim.plans.splice(i, 1);
@@ -3225,7 +3339,7 @@ const Sim = (() => {
   function buy(sim, side, item) {
     if (cantBuy(sim, side, item)) return null;
     if (item === 'gun') return buyGun(sim, side);
-    sim.points[side] -= COSTS[item];
+    sim.points[side] -= COSTS[item]; spend(sim, side, COSTS[item]);
     if (item === 'army') return buyArmy(sim, side);
     if (item === 'engineers') return buyEngineers(sim, side);
     return buyPlane(sim, side, item);
@@ -3334,7 +3448,7 @@ const Sim = (() => {
     if (!fromQueue || !army.jobQueue) army.jobQueue = [];
     const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
     if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
-    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; job.paid = JOB_COST[job.kind]; }
+    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; spend(sim, army.side, JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
     army.job = job;
     return true;
   }
@@ -3530,8 +3644,8 @@ const Sim = (() => {
     plane.firing = true; plane.firingAt = null; plane.strafing = sim.time; plane.strafeAt = { x: hitColumn.x, y: hitColumn.y };
     if (hitColumn.convoy) {
       const convoy = hitColumn.convoy; convoy.load -= rates.shells * dt; convoy.strafed = sim.time;
-      if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
-    } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side); }
+      if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); tallyLoss(sim, convoy.side, 'convoys'); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
+    } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side, { unit: plane, kind: 'plane' }); }
     else {
       const army = hitColumn.army;
       plane.strafeKills = (plane.strafeKills || 0) + rates.men * dt;
@@ -3540,7 +3654,7 @@ const Sim = (() => {
         let index = -1, best = C.STRAFE_RANGE * 1.5;
         army.dots.forEach((dot, i) => { if (dot.reinf) { const d = dist(dot.x, dot.y, hitColumn.x, hitColumn.y); if (d < best) { best = d; index = i; } } });
         if (index < 0 || army.dots.length <= 1) break;
-        const dot = army.dots.splice(index, 1)[0]; army.lost++; sim.points[plane.side] += C.GUN_POINT;
+        const dot = army.dots.splice(index, 1)[0]; army.lost++; sim.points[plane.side] += C.GUN_POINT; tallyDeath(sim, army, 'air'); credit(sim, plane, 'plane', 'men');
         sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
       }
     }
@@ -3601,7 +3715,8 @@ const Sim = (() => {
       strafe(sim, plane, columns, dt);
     }
     for (const plane of sim.planes) if (plane.alive && plane.hp <= 0) {
-      plane.alive = false; plane.hp = 0;
+      plane.alive = false; plane.hp = 0; tallyLoss(sim, plane.side, 'planes');
+      const killer = plane.shotBy != null && sim.planes.find(other => other.id === plane.shotBy); if (killer) credit(sim, killer, 'plane', 'planes');
       sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has been shot down', big: true });
       sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true });
     }
@@ -3713,7 +3828,7 @@ const Sim = (() => {
         army.pendingSupplyLoss += C.GRIND * army.supplyShortfall * army.dots.length * dt;
         while (army.pendingSupplyLoss >= 1 && army.dots.length > 1) {
           army.pendingSupplyLoss -= 1;
-          const d = army.dots.splice(Math.floor(sim.rand() * army.dots.length), 1)[0];
+          const d = army.dots.splice(Math.floor(sim.rand() * army.dots.length), 1)[0]; tallyDeath(sim, army, 'supply');
           sim.corpses.push({ x: d.x, y: d.y, side: army.side, t: sim.time });
         }
         if (army.dots.length <= Math.max(5, C.BREAK_FRAC * army.startDots)) applyLosses(sim, army);
@@ -3736,5 +3851,5 @@ const Sim = (() => {
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
-    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax };
+    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming };
 })();

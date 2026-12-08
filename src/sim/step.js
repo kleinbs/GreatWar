@@ -38,7 +38,7 @@
         army.pendingSupplyLoss += C.GRIND * army.supplyShortfall * army.dots.length * dt;
         while (army.pendingSupplyLoss >= 1 && army.dots.length > 1) {
           army.pendingSupplyLoss -= 1;
-          const d = army.dots.splice(Math.floor(sim.rand() * army.dots.length), 1)[0];
+          const d = army.dots.splice(Math.floor(sim.rand() * army.dots.length), 1)[0]; tallyDeath(sim, army, 'supply');
           sim.corpses.push({ x: d.x, y: d.y, side: army.side, t: sim.time });
         }
         if (army.dots.length <= Math.max(5, C.BREAK_FRAC * army.startDots)) applyLosses(sim, army);
