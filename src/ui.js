@@ -122,6 +122,8 @@
       for (let i = 0; i <= 14; i++) { const angle = i / 14 * Math.PI * 2, edgeRadius = size * (1 - jaggedness + nextRandom() * jaggedness * 2); i ? sheet.lineTo(Math.cos(angle) * edgeRadius, Math.sin(angle) * edgeRadius) : sheet.moveTo(edgeRadius, 0); }
       sheet.closePath(); sheet.fill();
     };
+    // (12-08) Churned mud round every hole: where the shells keep falling the grass goes, and no man's land turns brown.
+    if (!impact.crash) { sheet.fillStyle = 'rgba(104,82,52,0.10)'; blob(radius * 2.3, 0.3); sheet.fillStyle = 'rgba(92,72,46,0.08)'; blob(radius * 1.7, 0.25); }
     sheet.fillStyle = 'rgba(136,134,124,0.3)'; blob(radius * 1.25, 0.22);          // spoil ring
     sheet.fillStyle = 'rgba(108,106,100,0.45)'; blob(radius * 0.85, 0.15);
     sheet.fillStyle = 'rgba(64,63,60,0.6)'; blob(radius * 0.48, 0.12);            // the pit
@@ -394,6 +396,16 @@
         const progress = 1 - gun.t / (gun.state === 'setup' ? C.GUN_SETUP : C.GUN_TEARDOWN);
         ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2.5 * onePixel; ctx.beginPath(); ctx.arc(gun.x, gun.y, size * 3.2, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); ctx.stroke();
       }
+      // (12-08) Shell meter beside your own batteries: brass when stocked, red when nearly out, glowing during a storm of steel.
+      if (gun.side === 0) {
+        const meterH = size * 4.6, meterW = Math.max(5 * onePixel, size * 0.75), meterX = gun.x + size * (gun.state === 'limbered' ? 2 : 4.4), meterY = gun.y - meterH / 2, share = Math.max(0, Math.min(1, gun.ammo / C.GUN_AMMO));
+        const stormNow = Sim.storming(sim, gun);
+        if (stormNow) { ctx.fillStyle = 'rgba(255,170,60,' + (0.35 + 0.25 * Math.sin(now / 90)) + ')'; ctx.fillRect(meterX - meterW, meterY - meterW, meterW * 3, meterH + meterW * 2); }
+        ctx.fillStyle = 'rgba(22,27,23,0.85)'; ctx.fillRect(meterX, meterY, meterW, meterH);
+        ctx.fillStyle = share < 0.15 ? '#d8594d' : share < 0.4 ? '#e0a040' : '#d9b54a';
+        ctx.fillRect(meterX + onePixel, meterY + (meterH - 2 * onePixel) * (1 - share) + onePixel, meterW - 2 * onePixel, (meterH - 2 * onePixel) * share);
+        ctx.strokeStyle = 'rgba(230,220,190,0.55)'; ctx.lineWidth = onePixel; ctx.strokeRect(meterX, meterY, meterW, meterH);
+      }
       if (gun.hp < C.GUN_HP) {
         const w = size * 2.4, y = gun.y + size * (gun.state === 'limbered' ? 1.5 : 2.9);
         ctx.fillStyle = 'rgba(22,27,23,0.8)'; ctx.fillRect(gun.x - w / 2, y, w, 3.5 * onePixel + 2);
@@ -404,7 +416,7 @@
   function gunLabels() {
     for (const gun of sim.guns) if (gun.alive && shown(gun)) {
       const rangingText = gun.side === 0 ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
-      const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
+      const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : Sim.storming(sim, gun) ? 'STORM OF STEEL' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
       const text = gun.name.replace(' Battery', ' Bty') + ' · ' + status;
       const point = toScreen(gun.x, gun.y), size = Math.max(10, 7 / cam.scale) * cam.scale, labelY = point.y - size * (gun.state === 'limbered' ? 2 : 3.4) - 10;
       const width = ctx.measureText(text).width + 10;
@@ -1552,6 +1564,14 @@
     $('pBody').innerHTML = (plane.kind === 'scout' ? 'Scout: sees far, takes pot shots at aircraft' : 'Fighter: hunts enemy aircraft') + ' · health <b>' + Math.ceil(plane.hp) + '</b> / ' + maxHp + ' · ' + planeState(plane) +
       (plane.hit ? ' · <span class="warn">under fire</span>' : '');
   }
+  // (12-08) Storm of steel for the selected batteries.
+  function cmdStorm() {
+    const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
+    const started = guns.filter(gun => Sim.gunStorm(sim, gun));
+    if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
+    else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    refreshPanel();
+  }
   function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === 0 && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
@@ -1559,7 +1579,7 @@
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'
-    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
+    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : Sim.storming(sim, gun) ? 'Storm of steel: ' + Math.ceil(gun.stormUntil - sim.time) + ' s left' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
   function gunTargetText(gun) {
     const target = gun.aim || (gun.state === 'deployed' && gun.target);
     if (!target) return '';
@@ -1597,7 +1617,8 @@
       const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
       $('gDeploy').textContent = allUp ? 'Limber up (E)' : 'Deploy here (E)';
       disableIf($('gDeploy'), guns.every(gun => gun.state === 'packing') ? 'Already limbering up.' : '');
-      $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      $('gFire').hidden = $('gFree').hidden = $('gStorm').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      const stormWhy = guns.map(gun => Sim.cantStorm(sim, gun)); disableIf($('gStorm'), stormWhy.every(Boolean) ? stormWhy[0].replace(/^./, ch => ch.toUpperCase()) + '.' : '');
       disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
     }
     $('eActions').hidden = true;
@@ -2551,6 +2572,7 @@
   $('gDeploy').addEventListener('click', cmdEntrench);
   $('gMarch').addEventListener('click', () => arm('dig'));
   $('gFire').addEventListener('click', () => arm('fire'));
+  $('gStorm').addEventListener('click', () => cmdStorm());
   $('gFree').addEventListener('click', cmdFreeFire);
   $('gHalt').addEventListener('click', cmdHalt);
   $('bend').addEventListener('click', cmdBend);
@@ -2611,6 +2633,7 @@
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') setSpeed(speedIndex + 1);
     else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setSpeed(speedIndex - 1);
     else if (k === 'i') toggleStats();
+    else if (k === 'm') cmdStorm();
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
     else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }

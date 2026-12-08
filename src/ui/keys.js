@@ -81,6 +81,7 @@
   $('gDeploy').addEventListener('click', cmdEntrench);
   $('gMarch').addEventListener('click', () => arm('dig'));
   $('gFire').addEventListener('click', () => arm('fire'));
+  $('gStorm').addEventListener('click', () => cmdStorm());
   $('gFree').addEventListener('click', cmdFreeFire);
   $('gHalt').addEventListener('click', cmdHalt);
   $('bend').addEventListener('click', cmdBend);
@@ -141,6 +142,7 @@
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') setSpeed(speedIndex + 1);
     else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setSpeed(speedIndex - 1);
     else if (k === 'i') toggleStats();
+    else if (k === 'm') cmdStorm();
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
     else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }

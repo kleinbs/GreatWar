@@ -47,6 +47,14 @@
     $('pBody').innerHTML = (plane.kind === 'scout' ? 'Scout: sees far, takes pot shots at aircraft' : 'Fighter: hunts enemy aircraft') + ' · health <b>' + Math.ceil(plane.hp) + '</b> / ' + maxHp + ' · ' + planeState(plane) +
       (plane.hit ? ' · <span class="warn">under fire</span>' : '');
   }
+  // (12-08) Storm of steel for the selected batteries.
+  function cmdStorm() {
+    const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
+    const started = guns.filter(gun => Sim.gunStorm(sim, gun));
+    if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
+    else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    refreshPanel();
+  }
   function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === 0 && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
@@ -54,7 +62,7 @@
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'
-    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
+    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : Sim.storming(sim, gun) ? 'Storm of steel: ' + Math.ceil(gun.stormUntil - sim.time) + ' s left' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
   function gunTargetText(gun) {
     const target = gun.aim || (gun.state === 'deployed' && gun.target);
     if (!target) return '';
@@ -92,7 +100,8 @@
       const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
       $('gDeploy').textContent = allUp ? 'Limber up (E)' : 'Deploy here (E)';
       disableIf($('gDeploy'), guns.every(gun => gun.state === 'packing') ? 'Already limbering up.' : '');
-      $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      $('gFire').hidden = $('gFree').hidden = $('gStorm').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      const stormWhy = guns.map(gun => Sim.cantStorm(sim, gun)); disableIf($('gStorm'), stormWhy.every(Boolean) ? stormWhy[0].replace(/^./, ch => ch.toUpperCase()) + '.' : '');
       disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
     }
     $('eActions').hidden = true;

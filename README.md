@@ -1,114 +1,129 @@
-# The Great War
+# Empire of the Infantry
 
-A real-time strategy prototype set in the Great War. You command armies on rolling hills against a computer opponent. Armies march in columns, deploy into lines when they meet the enemy, and can dig in to hold a continuous trench line across the map.
+A real-time strategy game of trench warfare on the Western Front, played in the browser against a computer opponent. The name comes from Ernst Jünger's account of Operation Michael, the German spring offensive of 1918.
 
 ![Two trench lines face each other across hills, woods and a railway, under fog of war](docs/screenshots/4-the-trench-line.jpg)
 
-Each army is drawn as many small dots, and each dot is 10 troops. Judge strength by how many dots there are and how thickly they stand. Big armies hit harder but march slower. Small armies are faster but weaker.
+## Play
 
-## What a battle looks like
+Open `index.html` in a browser. It is one self-contained page with no dependencies. Every battle starts paused so you can look over the field; press `Space` to begin and `?` for every key. You win by destroying the enemy's armies.
 
-**Columns on the march.** Each army starts off-map and marches in along the roads as a column of dots. Every dot is ten men.
+## How the game works
+
+### Armies are dots
+
+Each army is drawn as many small dots, and every dot is 10 men. You read an army's strength by how many dots it has and how thickly they stand. The enemy's numbers are hidden unless you tick Enemy numbers. Each side starts with four armies of 3,000 men, which march onto the map along the roads in columns. A big army hits harder; a column is fast on a road and slow uphill or through woods, and armies pick the quickest route on their own.
 
 ![Columns marching along a road past a town](docs/screenshots/1-columns-on-the-march.jpg)
 
-**First contact.** When columns meet the enemy, both sides deploy into firing lines and start to dig. Dashed arrows show who is firing on whom.
+### Contact, lines and trenches
+
+When columns meet the enemy, both sides shake out into firing lines and start shooting. Dashed arrows show who is firing on whom. Press `E` to dig in. A dug-in army cannot move, but it is very hard to shift from the front. Hit from the flank or rear it takes far heavier losses.
 
 ![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
 
-**Over the top.** Half of a dug-in army charges across no man's land while the other half holds the trench. Charges are costly and only sometimes break through.
+Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops.
 
-![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
-
-**The trench line.** Within minutes the front settles into a continuous line of trenches across hills, woods and the railway. Fog of war hides everything your troops and aircraft cannot see.
-
-![A wide view of opposing trench lines across the map, edged by fog of war](docs/screenshots/4-the-trench-line.jpg)
-
-**Artillery.** Batteries deploy behind the line and range in over time. Their craters scar the ground for the rest of the battle.
-
-![Batteries behind the line and shell craters around a rail depot](docs/screenshots/5-artillery-and-craters.jpg)
-
-**Aircraft.** Scouts circle over the front to spot for the guns, and fighters hunt enemy planes.
-
-![Scout planes circling over the trenches](docs/screenshots/6-aircraft-over-the-front.jpg)
-
-**The interface.** A roster of your armies and batteries with warnings, a clickable battle log, and the command bar.
-
-![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
-
-**Roads.** Besides the main roads, side roads join neighbouring main roads and lead to every rail depot. Supply runs along any open road.
-
-![The whole map with main roads, a side road joining them, and roads to the rail depots](docs/screenshots/8-road-network.jpg)
-
-**Engineers.** An engineering company of 500 men builds, breaks and repairs roads, digs reserve trenches, wires trenches, builds bunkers, and wrecks or repairs rail depots. Here a company lays a road round the end of the enemy line to an army out on a wide flank. The dashed line is the road still to be laid, and the ring shows how far the job has got.
-
-![Engineers laying a road toward a cut-off army on the flank](docs/screenshots/9-road-to-a-flank.jpg)
-
-Once the road reaches the flanking army, it is supplied along it again, and its reinforcements and shell convoys come that way.
-
-![The finished road reaching the flanking army](docs/screenshots/10-flank-supplied.jpg)
-
-**Falling back.** Engineers wreck a rail depot before the enemy can take it, break the road behind the line, and dig an empty reserve trench for the army to fall back into. A wrecked depot pays nobody until engineers repair it.
-
-![A wrecked depot, a broken road and a reserve trench being dug](docs/screenshots/11-depot-wrecked-road-broken.jpg)
-
-**Occupying an old trench.** With armies selected, hover an empty old trench: it lights up and the cursor turns into a spade over a trench. A right click marches the army there and moves it in, most of the digging already done. Several armies split the trench between them, and meeting the enemy on the way does not cancel the order.
+Trenches stay on the map after an army leaves. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 
 ![Hovering an old trench with an army selected: the trench lights up and the cursor changes](docs/screenshots/13-occupy-old-trench.jpg)
 
-**Job queue.** Hold Shift while giving engineers a job and it joins their queue. Here a company is digging a reserve trench, with three more jobs queued: wire that trench (2), then a road off the main road (3), then a second road on from the end of the first (4).
+### Supply: roads, railway and trains
 
-![An engineering company with a reserve trench under way and three numbered jobs queued](docs/screenshots/14-engineer-job-queue.jpg)
+Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it. An enemy army sitting on a road closes it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away.
 
-**Trains under fire.** Rifles and shells can destroy trains. A supply train shot up on its way in never arrives, and its depot's share of the next reinforcements is lost. Every five to nine minutes each side also gets an armoured train. It runs along the line and stops to fire a short-range cannon at troops it can see, then pulls back when it has fought long enough or is badly hurt.
+![The whole map with main roads, a side road joining them, and roads to the rail depots](docs/screenshots/8-road-network.jpg)
+
+A railway runs north to south with three rail depots on it. Each depot adds a third to its holder's reinforcements and shells. A supply train runs in to each paying depot before every reinforcement, and rifles and shells can destroy it: a train lost on the way in costs its depot's share. Every five to nine minutes each side also gets an armoured train, which stops to fire a short-range cannon at troops it can see and pulls back when it has fought long enough. Towns on the map pay points to whoever holds them.
 
 ![An enemy armoured train shelling a dug-in army beside the railway](docs/screenshots/15-armoured-train.jpg)
 
 ![The burnt-out wreck of a supply train shot up by riflemen beside the track](docs/screenshots/16-supply-train-wrecked.jpg)
 
-**Strafing.** An aircraft sent over the enemy's roads dives on the supply columns it can see. Shell convoys lose shells, reinforcements still on the march lose men, and supply trains are shot up. The computer sends a fighter hunting when the sky is clear.
+### Attacking
 
-![A fighter strafing a column of enemy reinforcements on the road](docs/screenshots/17-strafing.jpg)
+**Over the top.** Press `T` with a dug-in army and half of it charges across no man's land while the other half holds the trench. The chargers take heavy losses crossing open ground. Every charge wears the trench down, win or lose. If the defenders lose about a fifth of their men while chargers are in their trench, they are driven out and run for the rear, and your army moves up to hold the trench. At 30% losses the chargers fall back.
 
-**Charging in the open.** An army that is not dug in charges with `T` instead of going over the top. The whole army goes in, closes fast and fights hand to hand; if it loses about a quarter of its men it breaks off. Lines in the open rush any enemy battery within rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so a lone deployed gun can no longer beat an infantry column. The computer charges in the open and rushes guns too.
+![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
+
+**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand, and breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun.
 
 ![An army charging across open ground into an enemy line](docs/screenshots/18-charge-in-the-open.jpg)
 
-**Repairing guns.** A battery that has not been hit for 30 seconds is slowly mended by its crew: a full repair takes about five minutes, half pace while firing, three times faster with engineers standing by. The computer pulls badly hurt batteries back to mend.
+**Planned offensives.** Press `O`, click a stretch of enemy trench, and the game proposes a force: assault armies, every battery for the barrage, a scout to spot and a follow-up army. Pick a barrage length and confirm. The guns move up and stock shells, the barrage opens, the batteries fire a storm of steel in its last 30 seconds, and at zero hour every assault army goes over the top at once. Preparation is rewarded: guns fire faster in the barrage, a surprise barrage pins harder, and armies that waited out the countdown hold on longer.
 
-**Battle stats.** When an offensive ends, a report card says whether it succeeded and what it cost: men lost in the attack and along the whole front on both sides, armies broken, batteries and aircraft lost, and the exchange rate. Enemy offensives against your line get a card too. Press `I` at any time for the whole battle's losses by unit type and cause; the end-of-battle card shows the same with the enemy's numbers and each side's most effective units.
+When an offensive ends, a report card says whether it succeeded and what it cost: men lost in the attack and along the whole front on both sides, armies broken, batteries and aircraft lost, and the exchange rate. Enemy offensives against your line get a card too.
 
-![The report card after a failed offensive](docs/screenshots/20-offensive-report.jpg)
+![The report card after an offensive](docs/screenshots/20-offensive-report.jpg)
 
-![The end-of-battle stats](docs/screenshots/19-end-of-battle-stats.jpg)
+### Artillery
 
-Engineering companies are bought in the store, at most two at a time.
+Batteries are bought in the store. They must deploy (`E`) before they fire and limber up before they move. They range in over time, so a battery left in one place gets steadily more accurate. A burst is devastating to men in the open or in column and light against men in a trench, but every burst pins the men it lands among, knocks a little off a trench, cuts wire and strips woods. A long bombardment softens a trench for a charge, and the shell holes it leaves churn no man's land into brown mud for the rest of the battle.
+
+![Batteries behind the line and shell craters around a rail depot](docs/screenshots/5-artillery-and-craters.jpg)
+
+A battery fires every 3 seconds and holds 80 shells, which come up by wagon along the roads. The gold meter beside each of your batteries shows its stock. **Storm of steel** (`M`) makes a battery fire four times as fast for 30 seconds, a little less accurately, burning through its stock. After a storm the crews need 90 seconds before they can do it again, so stockpile shells before an attack.
+
+![A battery firing a storm of steel, its shell meter glowing, over a cratered no man's land](docs/screenshots/21-storm-of-steel.jpg)
+
+Batteries take damage from shells and from rifles in range, and a damaged battery fires slower and scatters wider. Once it has gone 30 seconds without being hit, its crew mends it. A full repair takes about five minutes, and it goes three times faster with engineers standing by.
+
+### Aircraft
+
+Scouts see far and spot for the guns: shells land far closer to the mark while a scout circles over the target. Fighters hunt enemy planes. Both strafe supply columns near where they are sent, so shell convoys lose shells, marching reinforcements lose men and supply trains are shot up. Planes fly off the map to be repaired and launch again from the tiles at the top right.
+
+![Scout planes circling over the trenches](docs/screenshots/6-aircraft-over-the-front.jpg)
+
+![A fighter strafing a column of enemy reinforcements on the road](docs/screenshots/17-strafing.jpg)
+
+### Engineers
+
+An engineering company is 500 men. It fights and can hold a short trench, but never charges. Its jobs:
+- build roads, which wind round hills and can supply an army out on a wide flank;
+- break enemy roads, and repair broken ones;
+- dig empty reserve trenches;
+- wire trenches against charges and build bunkers against shells;
+- wreck a rail depot before the enemy takes it, or repair one.
+
+Hold `Shift` to queue jobs.
+
+![Engineers laying a road toward a cut-off army on the flank](docs/screenshots/9-road-to-a-flank.jpg)
+
+![A wrecked depot, a broken road and a reserve trench being dug](docs/screenshots/11-depot-wrecked-road-broken.jpg)
+
+![An engineering company with a reserve trench under way and three numbered jobs queued](docs/screenshots/14-engineer-job-queue.jpg)
+
+### Falling back
+
+Losing ground does not have to lose the battle. Set a fall-back line (`Z`) or order a general retreat (`V`): the army falls back in good order. An army that retreats from a depot it held alone wrecks it, and a wrecked depot pays nobody until engineers repair it.
+
+### Points and the store
+
+Every 10 enemy men killed earns a point, and towns and trains earn more. Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on wire and bunkers.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
 
-## Play
+### Fog of war and the computer
 
-Open `index.html` in a browser. It is a single self-contained page with no dependencies. Every battle starts paused so you can look over the field. Press `?` in the game for the full key list.
+You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops.
 
-## Features
+### Stats
 
-- **Columns and lines.** Armies march in columns, deploy into lines on contact, and dig in to hold trenches that are very hard to shift from the front.
-- **Free trench shaping.** Drag any handle in any direction, draw a new shape, curve a trench to face the enemy, or join two trenches into one line. Only the enemy blocks you.
-- **Over the top.** Half a dug-in army charges. Chargers take heavy losses, every charge wears the trench down, and defenders who lose about a fifth of their men are driven out. Barrages pin defenders and give charges a real chance.
-- **Hills and roads.** A topographic map with hills. Hills give defence and range, more when dug in. Armies pick the quickest route: slow uphill, fast on roads. One to three roads per match.
-- **Supply and roads.** Off-map bases send reinforcements along the main roads. Side roads join main roads and lead to every depot, and supply runs along any open road: an army is supplied when a route along open roads leads home to it. An enemy army sitting on a road closes it there, and reinforcements on the march are destroyed if they meet an enemy.
-- **Charging in the open.** Armies out of trenches charge with the whole army and overrun guns they reach. Lines rush unguarded batteries in rifle range.
-- **Artillery.** Batteries deploy before firing, range in over time, need shells by road, and can counter-battery. Guns pin down trenches. Crews repair a battery when it has been left alone for a while; engineers speed it up.
-- **Store.** Kills earn points to spend on batteries, scout and fighter planes, replacement armies and engineering companies.
-- **Engineers.** A 500-man company that fights and holds a short trench but never charges. Its jobs: build roads (they wind round hills and can supply an army on a wide flank), break roads (open ground for marching, half supply over the break), repair roads, dig empty reserve trenches, wire and bunker any of your trenches, and wreck or repair rail depots. Shift + click queues jobs: the company works through them in order. The computer uses engineers too, under the same rules and fog.
-- **Aircraft.** Scouts see far, fighters hunt planes, and both strafe supply columns (shell convoys, marching reinforcements, supply trains) near where they are sent. Planes fly off the map for repairs and launch from the tiles at the top right.
-- **Fog of war.** You only see near your own units and along roads your armies touch. Seen-then-lost enemies show as fading ghosts. The computer plays under the same fog.
-- **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked or shut by shelling; a captured depot pays as soon as you hold it. Every depot has a road leading to it. An army that retreats from a depot wrecks it. Trains can be shot up by rifles and shells (a lost supply train costs its depot's share of the next reinforcements), and now and then an armoured train with a short-range cannon comes onto the line for each side. Towns pay points.
-- **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
-- **Trench works.** Wire, bunkers, old trenches either side can re-occupy (right click one to march in), retreats and fall-back lines, and a tiredness meter.
-- **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.
-- **Stats.** Offensive report cards with losses on both sides, and battle stats (`I`, and at the end) with losses by unit type and cause and the most effective units.
-- **Interface.** Army roster, warnings, clickable event log, hover tips, waypoints and groups, and distinct move and attack markers.
+Press `I` at any time to see the battle so far:
+- losses on each side, by cause and by unit type;
+- reinforcements received and points earned;
+- charges and offensives won;
+- your most effective units.
+
+The end-of-battle card shows the same with the enemy's numbers, and names each side's best unit.
+
+![The end-of-battle stats](docs/screenshots/19-end-of-battle-stats.jpg)
+
+### The screen
+
+The roster on the left lists your armies, batteries and engineers with warnings. Below it is a battle log you can click to jump to an event. The command bar along the bottom shows what the selected unit can do.
+
+![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
 
 ## Build
 
@@ -159,6 +174,7 @@ node src/checks6/flank.js
 | `L`, then click | Join two of your trenches |
 | `T` | Charge (over the top from a trench) / call the charge off |
 | `X`, then click | Guns: pick a target |
+| `M` | Guns: storm of steel |
 | `I` | Battle stats |
 | `N`, then drag from a road | Engineers: build a road |
 | `Shift` + any engineer job | Add the job to the company's queue (the job mode stays on) |

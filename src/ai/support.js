@@ -156,6 +156,14 @@
         if (gun.underFire || foeDist(foes, gun.x, gun.y) < C.FIRE + 60) { Sim.gunPack(sim, gun); notes.wait = 0; continue; }
         if (gun.state === 'deployed' && sim.time - (notes.aimed || -99) > 8) { notes.aimed = sim.time; Sim.gunTarget(sim, gun, notes.counterBatteryUntil > sim.time && notes.counterBatteryGun != null && sim.guns.some(other => other.id === notes.counterBatteryGun && other.alive) ? { gun: notes.counterBatteryGun } : gunAim(ai, gun, foes)); }
         notes.idle = gun.firing ? 0 : (notes.idle || 0) + elapsed;
+        // (12-08) Storm of steel when it counts: enemy coming over the top within reach, or a fat target caught in the open,
+        // and only with a good stock of shells (the rest of the time it saves them).
+        if (gun.state === 'deployed' && gun.firing && gun.ammo >= C.GUN_AMMO * 0.5 && !Sim.cantStorm(sim, gun)) {
+          const inReach = foe => !foe.ghost && Sim.dist(foe.x, foe.y, gun.x, gun.y) <= C.GUN_RANGE && Sim.dist(foe.x, foe.y, gun.x, gun.y) >= C.GUN_MIN;
+          const charging = foes.some(foe => inReach(foe) && foe.charge && foe.charge.phase !== 'retreat');
+          const exposed = foes.some(foe => inReach(foe) && !foe.entrenched && !foe.digging && foe.dots.length >= 150 && (foe.mode === 'column' || foe.rout));
+          if (charging || exposed) Sim.gunStorm(sim, gun);
+        }
         // Nothing in reach for a while: move up to where it can do some good.
         if (notes.idle > 40) { Sim.gunPack(sim, gun); notes.idle = 0; continue; }
         // Shelled and badly hurt: shift a little way so their guns have to find it again.

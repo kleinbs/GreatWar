@@ -74,6 +74,16 @@
         const progress = 1 - gun.t / (gun.state === 'setup' ? C.GUN_SETUP : C.GUN_TEARDOWN);
         ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2.5 * onePixel; ctx.beginPath(); ctx.arc(gun.x, gun.y, size * 3.2, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); ctx.stroke();
       }
+      // (12-08) Shell meter beside your own batteries: brass when stocked, red when nearly out, glowing during a storm of steel.
+      if (gun.side === 0) {
+        const meterH = size * 4.6, meterW = Math.max(5 * onePixel, size * 0.75), meterX = gun.x + size * (gun.state === 'limbered' ? 2 : 4.4), meterY = gun.y - meterH / 2, share = Math.max(0, Math.min(1, gun.ammo / C.GUN_AMMO));
+        const stormNow = Sim.storming(sim, gun);
+        if (stormNow) { ctx.fillStyle = 'rgba(255,170,60,' + (0.35 + 0.25 * Math.sin(now / 90)) + ')'; ctx.fillRect(meterX - meterW, meterY - meterW, meterW * 3, meterH + meterW * 2); }
+        ctx.fillStyle = 'rgba(22,27,23,0.85)'; ctx.fillRect(meterX, meterY, meterW, meterH);
+        ctx.fillStyle = share < 0.15 ? '#d8594d' : share < 0.4 ? '#e0a040' : '#d9b54a';
+        ctx.fillRect(meterX + onePixel, meterY + (meterH - 2 * onePixel) * (1 - share) + onePixel, meterW - 2 * onePixel, (meterH - 2 * onePixel) * share);
+        ctx.strokeStyle = 'rgba(230,220,190,0.55)'; ctx.lineWidth = onePixel; ctx.strokeRect(meterX, meterY, meterW, meterH);
+      }
       if (gun.hp < C.GUN_HP) {
         const w = size * 2.4, y = gun.y + size * (gun.state === 'limbered' ? 1.5 : 2.9);
         ctx.fillStyle = 'rgba(22,27,23,0.8)'; ctx.fillRect(gun.x - w / 2, y, w, 3.5 * onePixel + 2);
@@ -84,7 +94,7 @@
   function gunLabels() {
     for (const gun of sim.guns) if (gun.alive && shown(gun)) {
       const rangingText = gun.side === 0 ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
-      const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
+      const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : Sim.storming(sim, gun) ? 'STORM OF STEEL' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
       const text = gun.name.replace(' Battery', ' Bty') + ' · ' + status;
       const point = toScreen(gun.x, gun.y), size = Math.max(10, 7 / cam.scale) * cam.scale, labelY = point.y - size * (gun.state === 'limbered' ? 2 : 3.4) - 10;
       const width = ctx.measureText(text).width + 10;

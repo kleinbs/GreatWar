@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Great War Columns and Lines</title>
+<title>Empire of the Infantry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Special+Elite&display=swap" rel="stylesheet">
 <style>
@@ -221,7 +221,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 </head>
 <body>
 <header>
-  <h1>Great War: Columns and Lines</h1>
+  <h1>Empire of the Infantry</h1>
   <div class="tally" aria-label="Men remaining on each side">
     <span class="b" id="blueMen">0</span>
     <div id="balance" role="img" aria-label="Balance of strength"></div>
@@ -284,6 +284,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
       <tr><th>B</th><td>store</td></tr>
       <tr><th>I</th><td>battle stats</td></tr>
+      <tr><th>M</th><td>guns: storm of steel</td></tr>
       <tr><th>O</th><td>plan an offensive · then 1 2 3 barrage, Enter confirm</td></tr>
       <tr><th>P · Enter</th><td>offensive under way: hold the countdown · go now</td></tr>
       <tr><th>Shift + 1–9</th><td>save the selection as a group</td></tr>
@@ -338,7 +339,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Deploying.</b> Press <kbd>E</kbd> to unlimber where it stands (15 seconds), or <kbd>G</kbd> then click to march there and deploy on arrival. Once deployed it fires on its own at whatever is worth most in range: troops in the open first, then enemy guns, then trenches. Press <kbd>E</kbd> again to limber up; that takes 25 seconds before it can move.</li>
         <li><b>Aiming.</b> Right click an enemy army or battery, or press <kbd>X</kbd> and click any spot, to make the selected deployed guns shell it. Free fire hands the choice back to them. The gold rings show the range: 220 to 1,200.</li>
         <li><b>Ranging in.</b> The longer a battery stays deployed in one place, the more accurate it gets: after a minute and a half its shells land about half as far off. Limber up and it starts again from scratch. A ring on the map round the spot your battery is shelling shows where its shells are landing: it starts wide and orange and draws in, turning yellow and then green when fully ranged in, and the battery's label shows how far it has got.</li>
-        <li><b>Shells.</b> A battery holds 30 shells. They come up from your base by wagon: a shell convoy sets out every 30 seconds for each battery that has room, carrying 6 shells, along an open road and then across country to the battery, wherever it stands. With roads cut a convoy carries fewer shells, and with every road cut none set out; holding the railway doubles them. A convoy that runs into enemy troops is destroyed, so a battery out on a flank can be starved. Once a battery runs out it stops firing.</li>
+        <li><b>Shells.</b> A battery fires a shell every 3 seconds and holds 80, so a quiet spell lets it stockpile. The gold meter beside each of your batteries shows its stock. Shells come up from your base by wagon: a shell convoy sets out every 30 seconds for each battery that has room, carrying 12 shells, along an open road and then across country to the battery, wherever it stands. With roads cut a convoy carries fewer shells, and with every road cut none set out; holding the railway doubles them. A convoy that runs into enemy troops is destroyed, so a battery out on a flank can be starved. Once a battery runs out it stops firing.</li>
+        <li><b>Storm of steel</b> (<kbd>M</kbd>): for 30 seconds the selected batteries fire four times as fast, a little less accurately, emptying their stock. Then the crews need 90 seconds before they can do it again. It needs at least 10 shells to start. Use it to catch an attack in the open or to smother a trench before a charge. In a planned offensive every battery with the shells for it fires a storm in the last 30 seconds before zero hour, so stockpiling before an offensive pays. The computer storms too.</li>
         <li><b>Dirt tracks.</b> Where convoys keep passing the same way (about 8 times) they wear a dirt track into the ground, drawn as wheel ruts. Anything moving along a worn track, armies, guns or wagons, goes a little faster (up to a fifth), and marches are planned to use them. You see the enemy's tracks once your units have seen that ground.</li>
         <li><b>Damage.</b> A damaged battery has lost guns and crews: the camp shows fewer guns, it fires slower (down to 40% of its rate) and its shells scatter wider.</li>
         <li><b>Effect.</b> Shells are inaccurate: they land further off the further they fly. A burst is devastating to men in the open or in column. Men in a trench take light losses, more in a wrecked trench, and every burst on a trench knocks a little off it and holds up repairs, so a long bombardment softens a trench for a charge. Every burst among an army's men also pins it down for a few seconds: it fires up to 80% less while the shells keep coming. Guns left to choose for themselves, and guns you point at an army, can only shell what your side can see.</li>
@@ -365,7 +367,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Plan offensive</b> (<kbd>O</kbd>, or the button at the top) and click a stretch of enemy trench you can see; drag along it to choose how much (up to 900). The game proposes a force: every dug-in army within charge range (700) that is at least half rested goes as an <b>assault</b> army (up to 3), every battery joins the <b>barrage</b>, and a scout in the air goes to <b>spot</b>. Click units on the map or in the panel to add or take them out. <kbd>Shift</kbd> + click an army to make it the <b>follow-up</b>, then <kbd>Shift</kbd> + click a spot, town or depot to send it there; otherwise it goes after the beaten defenders.</li>
         <li><b>Barrage</b> (<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>): Hurricane 30 s, Standard 75 s, Long 150 s. The panel forecasts wire and trench left at zero hour, how pinned the defenders will be, shells fired and the odds, from what your side has seen. The odds count the trench's cover (a whole trench whose men are not pinned is very hard to take) and only the shells guns can fire once they are up, so an attack with no guns on a fresh trench reads poor. Long cuts wire; Hurricane surprises.</li>
         <li><b>Confirm</b> (<kbd>Enter</kbd>). Guns out of reach move up and deploy, holding their fire and stocking shells; the countdown waits for them, and zero hour is never sooner than 45 s after you confirm. Then the barrage opens, and at zero hour every assault army sends half its men over the top in the same second while the guns lift: a third stay on the trench until the chargers are close, the rest shell behind it and any enemy battery in sight. An army that takes a trench turns it round to face the enemy behind it, with a short re-dig; any army in a trench shot from behind with no enemy in front does the same after a few seconds. If the trench is taken, the follow-up army goes through for 75 s of exploitation. If the barrage alone breaks the defenders or drives them out before zero hour, that is a win too, and the exploitation starts at once.</li>
-        <li><b>Rewards for preparing:</b> plan guns fire twice as fast during the barrage (drumfire); defenders not shelled for a minute are pinned half as hard again in the first 20 s (surprise); and assault armies that waited out the whole countdown hold on to 38% losses before breaking off, not 30% (rehearsed). <b>Go now</b> (<kbd>Enter</kbd> on a running plan) loses the rehearsal.</li>
+        <li><b>Rewards for preparing:</b> plan guns fire twice as fast during the barrage (drumfire), and fire a storm of steel in its last 30 s; defenders not shelled for a minute are pinned half as hard again in the first 20 s (surprise); and assault armies that waited out the whole countdown hold on to 38% losses before breaking off, not 30% (rehearsed). <b>Go now</b> (<kbd>Enter</kbd> on a running plan) loses the rehearsal.</li>
         <li><b>Report:</b> when an offensive ends, a card bottom left says whether it succeeded, the men each side lost in the attack and along the whole front, any armies broken and batteries or aircraft lost, and the exchange rate. Enemy offensives against your line get a card too. Press <kbd>I</kbd> or Stats at any time for the whole battle's losses by unit type and cause and your most effective units; the end-of-battle card shows the same, with the enemy's numbers.</li>
         <li>The bar at the top shows the phase. <kbd>P</kbd> holds the countdown (the guns keep up a slow fire). <b>Call off</b> before zero hour costs only the shells; after it, the chargers fall back. Giving a unit in the plan another order takes it out of the plan. One offensive at a time, or two at once (on different trenches, with different units) while you have 6 or more armies. 2 minutes between one ending and the next, 1 minute after a success. Planning works while paused.</li>
         <li><b>Warning:</b> when two enemy batteries land five shells on one of your armies within 10 s, or three keep landing shells on it for 10 s, you are told an attack may be coming. That is the time to buy bunkers, set a fall-back line, bring up a reserve or shell their guns. The computer plans its attacks the same way, under the same fog, countdown and limits, and gets the same warning about yours.</li>
@@ -487,6 +489,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="gDeploy" type="button" data-tip="Unlimber the guns where they stand. Guns must be deployed to fire; it takes a while either way.">Deploy here (E)</button>
       <button id="gMarch" type="button" data-tip="Then click the map: the battery marches there and deploys on arrival." aria-pressed="false">March &amp; deploy (G)</button>
       <button id="gFire" type="button" data-tip="Then click an enemy army, an enemy battery or a spot on the map to shell it." aria-pressed="false" hidden>Fire on (X)</button>
+      <button id="gStorm" type="button" data-tip="Storm of steel: for 30 s the guns fire four times as fast, a little less accurately, burning through their shells. Then the crews need 90 s before they can do it again. Stockpile shells first." hidden>Storm of steel (M)</button>
       <button id="gFree" type="button" data-tip="Let the guns pick their own targets again." hidden>Free fire</button>
       <button id="gHalt" type="button" data-tip="Stop the battery where it is.">Halt (H)</button>
     </div>
@@ -576,7 +579,7 @@ const Sim = (() => {
     GUN_RUSH: 1,               // an army in line with an enemy battery in rifle range and no enemy troops near rushes it (1 = on)
     TRENCH_BREAK: 0.2,        // defenders who lose this share of their men while chargers are in their trench are driven out of it
     ROUT_FIRE: 0.4,            // a disordered army (see DISORDER) fires at this share of its strength
-    SUPP_HIT: 0.2,            // every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
+    SUPP_HIT: 0.16,           // (12-08 Brian: shells 0.8 as effective, was 0.2) every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
     SUPP_DECAY: 12,            // seconds for that to wear off to about a third once the shelling stops
     SUPP_FIRE: 0.8,            // a fully pinned army fires this much less
     ROAD_SPEED: 1.6,           // a column marching along a road moves this much faster
@@ -599,6 +602,12 @@ const Sim = (() => {
     GUN_POINT: 1,              // points earned for every enemy dot (10 troops) killed, by any means but short supply
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
+    // (12-08) Storm of steel: for a short time a battery fires as fast as the crews can load, emptying its stock. All guesses.
+    STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
+    STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
+    STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
+    STORM_SCATTER: 1.25,       // shells fired that fast land this much wider
+    STORM_MIN_AMMO: 10,        // shells needed to start one
     GUN_HP: 100,               // a battery's health
     GUN_UNDER_RIFLES: 2,       // (12-08) a battery under rifle fire takes this many times longer between shells: the crews are being shot down
     // (Brian 12-08) Repairing a battery. Guesses: its crews mend it once it has been left alone for a while and
@@ -613,28 +622,28 @@ const Sim = (() => {
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
     GUN_RANGE: 1200,           // furthest a battery can fire
     GUN_MIN: 220,              // closest it can fire: anything nearer is too close for the guns
-    GUN_RELOAD: 6,             // seconds between shells
+    GUN_RELOAD: 3,             // seconds between shells (12-08 Brian: fire rate doubled, was 6)
     GUN_SCATTER: 30,           // inaccuracy: shells land this far off on average, plus GUN_SCATTER_K x the range
     GUN_SCATTER_K: 0.11,
     GUN_SHELL_SPEED: 650,      // world units a second a shell flies (it lands a second or two after firing)
     GUN_BLAST: 45,             // radius of a shell burst
-    GUN_KILL_OPEN: 0.35,       // chance a man in the burst is hit, standing in a line in the open
-    GUN_KILL_COLUMN: 0.5,      // ... marching in column
-    GUN_KILL_DUG: 0.06,        // ... in a whole trench
-    GUN_KILL_WRECKED: 0.14,    // ... in a trench wrecked to the floor
-    GUN_TRENCH: 0.012,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
-    GUN_SHELL_DMG: 45,         // damage to a battery at the centre of a burst (half that at the edge)
+    GUN_KILL_OPEN: 0.28,         // chance a man in the burst is hit, standing in a line in the open
+    GUN_KILL_COLUMN: 0.4,      // ... marching in column
+    GUN_KILL_DUG: 0.048,        // ... in a whole trench
+    GUN_KILL_WRECKED: 0.112,    // ... in a trench wrecked to the floor
+    GUN_TRENCH: 0.0096,         // every burst on a trench knocks this off it (and holds up repairs, like a charge)
+    GUN_SHELL_DMG: 36,         // damage to a battery at the centre of a burst (half that at the edge)
     GUN_RIFLE: 0.04,           // damage per second to a battery from each enemy dot firing on it from rifle range
     GUN_OVERRUN: 45,           // enemy infantry this close to a battery overruns it
     GUN_CLEAR: 80,             // a battery on the march stops this far short of an enemy formation
     GUN_WORN: 0.4,             // a battery shot to pieces fires at this share of its full rate (and scatters 60% wider)
     GUN_ZERO_TIME: 90,         // seconds deployed in one place for the gunners to range in fully
     GUN_ZERO_GAIN: 0.5,        // fully ranged in, shells scatter this much less (half as far off)
-    GUN_AMMO: 30,              // shells a battery can hold
-    GUN_AMMO_RATE: 0.2,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
+    GUN_AMMO: 80,              // shells a battery can hold (12-08: room to stockpile for a storm of steel, was 30)
+    GUN_AMMO_RATE: 0.4,        // shells a second the supply roads bring up with every road open: a bit more than it fires (used by the forecast)
     // Shell convoys (Brian 12-06): wagons bring the shells up from the base. All first guesses.
     CONVOY_EVERY: 30,          // seconds between convoys to each battery, while it has room for more shells
-    CONVOY_LOAD: 6,            // shells a convoy carries with every road open (6 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
+    CONVOY_LOAD: 12,           // shells a convoy carries with every road open (12 every 30 s = GUN_AMMO_RATE); fewer as roads are cut, double with the railway
     CONVOY_SPEED: 70,          // march speed of a convoy (a limbered battery does 24, a fresh army about 41)
     TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
     TRACK_FULL: 20,            // ... and this many make it a well-worn track
@@ -701,7 +710,7 @@ const Sim = (() => {
     // (Brian 12-08) Trains can be destroyed, and armoured trains come now and then. All guesses.
     TRAIN_HP: 100,             // a supply train's strength
     TRAIN_RIFLE: 2,            // damage a second from every 100 dots (1,000 men) with a car in range
-    TRAIN_SHELL: 40,           // damage from a shell bursting on a train (half at the edge of the blast)
+    TRAIN_SHELL: 32,           // damage from a shell bursting on a train (half at the edge of the blast)
     TRAIN_POINTS: 20,          // points for destroying an enemy supply train
     TRAIN_WRECK_TIME: 90,      // seconds the burnt-out cars stay on the line
     ARMOURED_HP: 400,
@@ -731,7 +740,7 @@ const Sim = (() => {
     COST_BUNKER: 200,          // points to build bunkers in one army's trench
     WIRE_DEPTH: 130,           // chargers are in the wire for this far in front of the trench
     WIRE_SLOW: 0.6,            // whole wire slows them by this share of their speed
-    WIRE_SHELL: 0.04,          // every shell burst on the trench cuts this much of its wire
+    WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
 
@@ -3003,6 +3012,27 @@ const Sim = (() => {
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // Storm of steel: fire as fast as the crews can load for a short time. Why it cannot start now, or '' if it can.
+  function cantStorm(sim, gun) {
+    if (!gun.alive) return 'destroyed';
+    if (gun.state !== 'deployed') return 'deploy it first';
+    if (storming(sim, gun)) return 'already firing a storm';
+    if (sim.time < (gun.stormReady || 0)) return 'crews recovering: ' + Math.ceil(gun.stormReady - sim.time) + ' s';
+    if (gun.ammo < C.STORM_MIN_AMMO) return 'needs at least ' + C.STORM_MIN_AMMO + ' shells';
+    return '';
+  }
+  function gunStorm(sim, gun) {
+    if (cantStorm(sim, gun)) return false;
+    gun.stormUntil = sim.time + C.STORM_TIME; gun.stormReady = gun.stormUntil + C.STORM_COOLDOWN; gun.reload = Math.min(gun.reload, 0.3);
+    sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' opens a storm of steel (' + Math.floor(gun.ammo) + ' shells)', x: gun.x, y: gun.y });
+    return true;
+  }
+  const storming = (sim, gun) => gun.stormUntil != null && sim.time < gun.stormUntil;
+  // A storm ends early when the shells run out or the battery stops being deployed.
+  function updateStorm(sim, gun) {
+    if (gun.stormUntil == null || sim.time >= gun.stormUntil) return;
+    if (gun.ammo < 1 || gun.state !== 'deployed') { gun.stormUntil = sim.time; gun.stormReady = sim.time + C.STORM_COOLDOWN; }
+  }
 
   const gunById = (sim, id) => sim.guns.find(gun => gun.id === id && gun.alive);
   const armyById = (sim, id) => sim.armies.find(army => army.id === id && army.alive);
@@ -3061,7 +3091,7 @@ const Sim = (() => {
   // A scout in the air over the target watches the fall of shot and corrects it.
   const spotted = (sim, side, x, y) => sim.planes.some(plane => plane.alive && plane.side === side && plane.kind === 'scout' && plane.state !== 'landed' && dist(plane.x, plane.y, x, y) < C.SPOT_RADIUS);
   // How far off a battery's shells land, as a share of normal: wider when it is shot up, tighter the longer it has been ranging in.
-  const gunSpread = gun => (1 + 0.6 * (1 - gun.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, gun.laid / C.GUN_ZERO_TIME));
+  const gunSpread = gun => (1 + 0.6 * (1 - gun.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, gun.laid / C.GUN_ZERO_TIME)) * (gun.stormNow ? C.STORM_SCATTER : 1);
   // Seconds between shells: a damaged battery has lost guns and crews.
   const gunReload = gun => C.GUN_RELOAD / (C.GUN_WORN + (1 - C.GUN_WORN) * Math.max(0, gun.hp) / C.GUN_HP);
   function killDot(sim, army, index, shell) {
@@ -3226,17 +3256,21 @@ const Sim = (() => {
         }
       } else if (gun.state === 'deployed') {
         gun.reload -= dt;
+        updateStorm(sim, gun); gun.stormNow = storming(sim, gun);
+        const stormRate = gun.stormNow ? C.STORM_RELOAD : 1;
         // A battery in a planned offensive does what the plan says: hold its fire to stock shells, or shell the stretch.
         const planAim = planGunAim(sim, gun);
         if (planAim) {
           const plan = planAim.plan;
+          // The last seconds before zero hour: every plan battery with the shells for it fires a storm of steel.
+          if (plan.phase === 'barrage' && !plan.held && plan.zero != null && plan.zero - sim.time <= C.STORM_TIME && !gun.stormNow && !cantStorm(sim, gun)) { gunStorm(sim, gun); gun.stormNow = true; }
           gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
           let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
           if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
           gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
           if (spot && gun.reload <= 0 && gun.ammo >= 1) {
             fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;
-            gun.reload = gunReload(gun) * (planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
+            gun.reload = gunReload(gun) * (gun.stormNow ? C.STORM_RELOAD : planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
             sim.shells[sim.shells.length - 1].plan = plan.id;
           }
           continue;
@@ -3251,7 +3285,7 @@ const Sim = (() => {
         else gun.target = gun.aim;
         gun.laid += dt;
         gun.firing = !!point && gun.ammo >= 1;
-        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * stormRate * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
       }
     }
   }
@@ -3534,7 +3568,9 @@ const Sim = (() => {
       const fireFor = Math.max(0, duration - Math.max(0, arrivalTime[id] - openAt));
       if (fireFor < duration) late++;
       const reload = gunReload(gun) * C.PLAN_DRUMFIRE;
-      const shellCount = Math.min(fireFor / reload, gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
+      // The last STORM_TIME before zero hour the battery fires a storm of steel, if it has the shells to start one.
+      const stormFor = gun.ammo >= C.STORM_MIN_AMMO ? Math.min(C.STORM_TIME, fireFor) : 0;
+      const shellCount = Math.min((fireFor - stormFor) / reload + stormFor / (gunReload(gun) * C.STORM_RELOAD), gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
       shells += shellCount;
       // Share of shells that burst among the men on the stretch: tighter the nearer and better ranged in, much tighter spotted.
       const clampedRange = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
@@ -3629,7 +3665,7 @@ const Sim = (() => {
     const targetArmy = findArmy(plan.target);
     const front = { menMine: change('men', plan.side) * C.MEN_PER_DOT, menTheirs: change('men', other) * C.MEN_PER_DOT, gunsMine: change('guns', plan.side), gunsTheirs: change('guns', other),
       armiesMine: change('armies', plan.side), armiesTheirs: change('armies', other), planesMine: change('planes', plan.side), planesTheirs: change('planes', other), earned: change('earned', plan.side),
-      targetFate: !targetArmy || !targetArmy.alive ? 'destroyed' : targetArmy.rout ? 'driven out' : 'held', assaultNames: plan.assault.map(id => findArmy(id)).filter(Boolean).map(army => army.name) };
+      targetFate: !targetArmy || !targetArmy.alive ? 'destroyed' : won || targetArmy.rout ? 'driven out' : 'held', assaultNames: plan.assault.map(id => findArmy(id)).filter(Boolean).map(army => army.name) };
     if (won) tallyLoss(sim, plan.side, 'offensivesWon');
     plan.report = { front, id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
     sim.reports.push(plan.report);
@@ -4317,7 +4353,7 @@ const Sim = (() => {
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
-    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned };
+    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming };
 })();
 
 /* GENERATED by build.sh from ai/*.js in the order listed in files.json. Edit those files, not this one. */
@@ -4611,6 +4647,14 @@ const AI = (() => {
         if (gun.underFire || foeDist(foes, gun.x, gun.y) < C.FIRE + 60) { Sim.gunPack(sim, gun); notes.wait = 0; continue; }
         if (gun.state === 'deployed' && sim.time - (notes.aimed || -99) > 8) { notes.aimed = sim.time; Sim.gunTarget(sim, gun, notes.counterBatteryUntil > sim.time && notes.counterBatteryGun != null && sim.guns.some(other => other.id === notes.counterBatteryGun && other.alive) ? { gun: notes.counterBatteryGun } : gunAim(ai, gun, foes)); }
         notes.idle = gun.firing ? 0 : (notes.idle || 0) + elapsed;
+        // (12-08) Storm of steel when it counts: enemy coming over the top within reach, or a fat target caught in the open,
+        // and only with a good stock of shells (the rest of the time it saves them).
+        if (gun.state === 'deployed' && gun.firing && gun.ammo >= C.GUN_AMMO * 0.5 && !Sim.cantStorm(sim, gun)) {
+          const inReach = foe => !foe.ghost && Sim.dist(foe.x, foe.y, gun.x, gun.y) <= C.GUN_RANGE && Sim.dist(foe.x, foe.y, gun.x, gun.y) >= C.GUN_MIN;
+          const charging = foes.some(foe => inReach(foe) && foe.charge && foe.charge.phase !== 'retreat');
+          const exposed = foes.some(foe => inReach(foe) && !foe.entrenched && !foe.digging && foe.dots.length >= 150 && (foe.mode === 'column' || foe.rout));
+          if (charging || exposed) Sim.gunStorm(sim, gun);
+        }
         // Nothing in reach for a while: move up to where it can do some good.
         if (notes.idle > 40) { Sim.gunPack(sim, gun); notes.idle = 0; continue; }
         // Shelled and badly hurt: shift a little way so their guns have to find it again.
@@ -5175,6 +5219,8 @@ const AI = (() => {
       for (let i = 0; i <= 14; i++) { const angle = i / 14 * Math.PI * 2, edgeRadius = size * (1 - jaggedness + nextRandom() * jaggedness * 2); i ? sheet.lineTo(Math.cos(angle) * edgeRadius, Math.sin(angle) * edgeRadius) : sheet.moveTo(edgeRadius, 0); }
       sheet.closePath(); sheet.fill();
     };
+    // (12-08) Churned mud round every hole: where the shells keep falling the grass goes, and no man's land turns brown.
+    if (!impact.crash) { sheet.fillStyle = 'rgba(104,82,52,0.10)'; blob(radius * 2.3, 0.3); sheet.fillStyle = 'rgba(92,72,46,0.08)'; blob(radius * 1.7, 0.25); }
     sheet.fillStyle = 'rgba(136,134,124,0.3)'; blob(radius * 1.25, 0.22);          // spoil ring
     sheet.fillStyle = 'rgba(108,106,100,0.45)'; blob(radius * 0.85, 0.15);
     sheet.fillStyle = 'rgba(64,63,60,0.6)'; blob(radius * 0.48, 0.12);            // the pit
@@ -5447,6 +5493,16 @@ const AI = (() => {
         const progress = 1 - gun.t / (gun.state === 'setup' ? C.GUN_SETUP : C.GUN_TEARDOWN);
         ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2.5 * onePixel; ctx.beginPath(); ctx.arc(gun.x, gun.y, size * 3.2, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); ctx.stroke();
       }
+      // (12-08) Shell meter beside your own batteries: brass when stocked, red when nearly out, glowing during a storm of steel.
+      if (gun.side === 0) {
+        const meterH = size * 4.6, meterW = Math.max(5 * onePixel, size * 0.75), meterX = gun.x + size * (gun.state === 'limbered' ? 2 : 4.4), meterY = gun.y - meterH / 2, share = Math.max(0, Math.min(1, gun.ammo / C.GUN_AMMO));
+        const stormNow = Sim.storming(sim, gun);
+        if (stormNow) { ctx.fillStyle = 'rgba(255,170,60,' + (0.35 + 0.25 * Math.sin(now / 90)) + ')'; ctx.fillRect(meterX - meterW, meterY - meterW, meterW * 3, meterH + meterW * 2); }
+        ctx.fillStyle = 'rgba(22,27,23,0.85)'; ctx.fillRect(meterX, meterY, meterW, meterH);
+        ctx.fillStyle = share < 0.15 ? '#d8594d' : share < 0.4 ? '#e0a040' : '#d9b54a';
+        ctx.fillRect(meterX + onePixel, meterY + (meterH - 2 * onePixel) * (1 - share) + onePixel, meterW - 2 * onePixel, (meterH - 2 * onePixel) * share);
+        ctx.strokeStyle = 'rgba(230,220,190,0.55)'; ctx.lineWidth = onePixel; ctx.strokeRect(meterX, meterY, meterW, meterH);
+      }
       if (gun.hp < C.GUN_HP) {
         const w = size * 2.4, y = gun.y + size * (gun.state === 'limbered' ? 1.5 : 2.9);
         ctx.fillStyle = 'rgba(22,27,23,0.8)'; ctx.fillRect(gun.x - w / 2, y, w, 3.5 * onePixel + 2);
@@ -5457,7 +5513,7 @@ const AI = (() => {
   function gunLabels() {
     for (const gun of sim.guns) if (gun.alive && shown(gun)) {
       const rangingText = gun.side === 0 ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
-      const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
+      const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : Sim.storming(sim, gun) ? 'STORM OF STEEL' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
       const text = gun.name.replace(' Battery', ' Bty') + ' · ' + status;
       const point = toScreen(gun.x, gun.y), size = Math.max(10, 7 / cam.scale) * cam.scale, labelY = point.y - size * (gun.state === 'limbered' ? 2 : 3.4) - 10;
       const width = ctx.measureText(text).width + 10;
@@ -6605,6 +6661,14 @@ const AI = (() => {
     $('pBody').innerHTML = (plane.kind === 'scout' ? 'Scout: sees far, takes pot shots at aircraft' : 'Fighter: hunts enemy aircraft') + ' · health <b>' + Math.ceil(plane.hp) + '</b> / ' + maxHp + ' · ' + planeState(plane) +
       (plane.hit ? ' · <span class="warn">under fire</span>' : '');
   }
+  // (12-08) Storm of steel for the selected batteries.
+  function cmdStorm() {
+    const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
+    const started = guns.filter(gun => Sim.gunStorm(sim, gun));
+    if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
+    else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    refreshPanel();
+  }
   function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === 0 && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
@@ -6612,7 +6676,7 @@ const AI = (() => {
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'
-    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
+    : gun.state === 'deployed' ? (gun.planFire === 'hold' ? 'Deployed, holding fire for the offensive' : Sim.storming(sim, gun) ? 'Storm of steel: ' + Math.ceil(gun.stormUntil - sim.time) + ' s left' : gun.planFire === 'barrage' ? 'Barrage' + (gun.firing ? ', drumfire' : ', out of shells') : gun.planFire && gun.firing ? 'Firing for the offensive' : gun.firing ? 'Deployed, firing' : 'Deployed, nothing in reach') : gun.order ? (gun.order.deploy ? 'Marching to deploy' : 'On the march') : 'Limbered';
   function gunTargetText(gun) {
     const target = gun.aim || (gun.state === 'deployed' && gun.target);
     if (!target) return '';
@@ -6650,7 +6714,8 @@ const AI = (() => {
       const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
       $('gDeploy').textContent = allUp ? 'Limber up (E)' : 'Deploy here (E)';
       disableIf($('gDeploy'), guns.every(gun => gun.state === 'packing') ? 'Already limbering up.' : '');
-      $('gFire').hidden = $('gFree').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      $('gFire').hidden = $('gFree').hidden = $('gStorm').hidden = !guns.some(gun => gun.state === 'deployed' || gun.state === 'setup');
+      const stormWhy = guns.map(gun => Sim.cantStorm(sim, gun)); disableIf($('gStorm'), stormWhy.every(Boolean) ? stormWhy[0].replace(/^./, ch => ch.toUpperCase()) + '.' : '');
       disableIf($('gFree'), !guns.some(gun => gun.aim) ? 'The guns already pick their own targets.' : '');
     }
     $('eActions').hidden = true;
@@ -7604,6 +7669,7 @@ const AI = (() => {
   $('gDeploy').addEventListener('click', cmdEntrench);
   $('gMarch').addEventListener('click', () => arm('dig'));
   $('gFire').addEventListener('click', () => arm('fire'));
+  $('gStorm').addEventListener('click', () => cmdStorm());
   $('gFree').addEventListener('click', cmdFreeFire);
   $('gHalt').addEventListener('click', cmdHalt);
   $('bend').addEventListener('click', cmdBend);
@@ -7664,6 +7730,7 @@ const AI = (() => {
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') setSpeed(speedIndex + 1);
     else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setSpeed(speedIndex - 1);
     else if (k === 'i') toggleStats();
+    else if (k === 'm') cmdStorm();
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
     else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }

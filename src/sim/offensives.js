@@ -120,7 +120,9 @@
       const fireFor = Math.max(0, duration - Math.max(0, arrivalTime[id] - openAt));
       if (fireFor < duration) late++;
       const reload = gunReload(gun) * C.PLAN_DRUMFIRE;
-      const shellCount = Math.min(fireFor / reload, gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
+      // The last STORM_TIME before zero hour the battery fires a storm of steel, if it has the shells to start one.
+      const stormFor = gun.ammo >= C.STORM_MIN_AMMO ? Math.min(C.STORM_TIME, fireFor) : 0;
+      const shellCount = Math.min((fireFor - stormFor) / reload + stormFor / (gunReload(gun) * C.STORM_RELOAD), gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
       shells += shellCount;
       // Share of shells that burst among the men on the stretch: tighter the nearer and better ranged in, much tighter spotted.
       const clampedRange = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
@@ -215,7 +217,7 @@
     const targetArmy = findArmy(plan.target);
     const front = { menMine: change('men', plan.side) * C.MEN_PER_DOT, menTheirs: change('men', other) * C.MEN_PER_DOT, gunsMine: change('guns', plan.side), gunsTheirs: change('guns', other),
       armiesMine: change('armies', plan.side), armiesTheirs: change('armies', other), planesMine: change('planes', plan.side), planesTheirs: change('planes', other), earned: change('earned', plan.side),
-      targetFate: !targetArmy || !targetArmy.alive ? 'destroyed' : targetArmy.rout ? 'driven out' : 'held', assaultNames: plan.assault.map(id => findArmy(id)).filter(Boolean).map(army => army.name) };
+      targetFate: !targetArmy || !targetArmy.alive ? 'destroyed' : won || targetArmy.rout ? 'driven out' : 'held', assaultNames: plan.assault.map(id => findArmy(id)).filter(Boolean).map(army => army.name) };
     if (won) tallyLoss(sim, plan.side, 'offensivesWon');
     plan.report = { front, id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
     sim.reports.push(plan.report);

@@ -113,17 +113,21 @@
         }
       } else if (gun.state === 'deployed') {
         gun.reload -= dt;
+        updateStorm(sim, gun); gun.stormNow = storming(sim, gun);
+        const stormRate = gun.stormNow ? C.STORM_RELOAD : 1;
         // A battery in a planned offensive does what the plan says: hold its fire to stock shells, or shell the stretch.
         const planAim = planGunAim(sim, gun);
         if (planAim) {
           const plan = planAim.plan;
+          // The last seconds before zero hour: every plan battery with the shells for it fires a storm of steel.
+          if (plan.phase === 'barrage' && !plan.held && plan.zero != null && plan.zero - sim.time <= C.STORM_TIME && !gun.stormNow && !cantStorm(sim, gun)) { gunStorm(sim, gun); gun.stormNow = true; }
           gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
           let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
           if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
           gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
           if (spot && gun.reload <= 0 && gun.ammo >= 1) {
             fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;
-            gun.reload = gunReload(gun) * (planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
+            gun.reload = gunReload(gun) * (gun.stormNow ? C.STORM_RELOAD : planAim.fast ? C.PLAN_DRUMFIRE : 1) * (plan.held ? C.PLAN_HOLD_RELOAD : 1);
             sim.shells[sim.shells.length - 1].plan = plan.id;
           }
           continue;
@@ -138,7 +142,7 @@
         else gun.target = gun.aim;
         gun.laid += dt;
         gun.firing = !!point && gun.ammo >= 1;
-        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * stormRate * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
       }
     }
   }
