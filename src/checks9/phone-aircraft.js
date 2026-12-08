@@ -1,0 +1,37 @@
+const { chromium, devices } = require('playwright');
+(async () => {
+  const out = process.argv[3];
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ ...devices['iPhone 13'] });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  await p.addInitScript(() => { let x = 777; Math.random = () => { x = (x * 16807) % 2147483647; return x / 2147483647; }; });
+  await p.goto('file://' + process.argv[2]); await p.waitForTimeout(800);
+  await p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (/begin/i.test(b.textContent) && b.offsetParent) b.click(); });
+  await p.evaluate(() => { window.__me = window.__game.AI.create(window.__game.sim, 0); });
+  const run = (secs) => p.evaluate((secs) => { const g = window.__game, S = g.Sim; for (let i = 0; i < secs * 30; i++) { g.AI.update(g.ai, 1 / 30); g.AI.update(window.__me, 1 / 30); S.step(g.sim, 1 / 30); } g.refreshAll(); return g.sim.time | 0; }, secs);
+  await run(240);
+  const plane = () => p.evaluate(() => { const pl = window.__game.sim.planes.find(q => q.side === 0 && q.alive); return pl && { id: pl.id, state: pl.state, hp: pl.hp, next: !!pl.next }; });
+  await p.evaluate(() => { const g = window.__game, pl = g.sim.planes.find(q => q.side === 0 && q.alive); pl.state = 'landed'; pl.hp = 40; g.refreshAll(); });
+  await p.waitForTimeout(300);
+  console.log('tile text (repairing):', await p.locator('#hangar .tile .st').first().textContent());
+  await p.locator('#hangar .tile').first().tap(); await p.waitForTimeout(200);
+  console.log('after tile tap while repairing', JSON.stringify(await plane()));
+  await p.evaluate(() => { const g = window.__game, pl = g.sim.planes.find(q => q.side === 0 && q.alive); pl.state = 'landed'; pl.next = null; pl.hp = (pl.kind === 'scout' ? g.Sim : g.Sim) && 1e3; g.refreshAll(); });
+  await p.evaluate(() => { const g = window.__game, pl = g.sim.planes.find(q => q.side === 0 && q.alive); pl.hp = 60; g.refreshAll(); });
+  // what is max hp? make it full via the step: run repair long enough
+  await p.evaluate(() => { const g = window.__game; for (let i = 0; i < 30 * 200; i++) g.Sim.step(g.sim, 1 / 30); g.refreshAll(); });
+  console.log('after repair', JSON.stringify(await plane()));
+  await p.evaluate(() => { const g = window.__game, pl = g.sim.planes.find(q => q.side === 0 && q.alive); pl.state = 'landed'; pl.next = null; g.refreshAll(); });
+  await p.waitForTimeout(300);
+  console.log('tile text (ready):', await p.locator('#hangar .tile .st').first().textContent());
+  await p.screenshot({ path: out + '-hangar.png' });
+  await p.locator('#unitsBtn').tap(); await p.waitForTimeout(300);
+  await p.evaluate(() => { document.querySelector('#roster .sub:last-of-type')?.scrollIntoView(); });
+  const line = '#roster .unit[data-id="' + (await plane()).id + '"]';
+  console.log('roster line:', await p.locator(line).locator('.st').textContent());
+  await p.screenshot({ path: out + '-roster-air.png' });
+  await p.locator(line).tap(); await p.waitForTimeout(200);
+  console.log('after roster tap', JSON.stringify(await plane()));
+  console.log('errors', JSON.stringify(errs)); await b.close();
+})();

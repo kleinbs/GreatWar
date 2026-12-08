@@ -2,6 +2,8 @@
   /* ---------- pointer input ---------- */
   let drag = null, hover = null;      // hover: where the mouse is on the map, for the dig preview
   let shiftHeld = false;              // for previews that change with Shift (queuing engineer jobs)
+  let queueMode = false;              // the Queue button (phones): a sticky Shift for stops, job queues and adding to the selection
+  const queuing = e => !!(e && e.shiftKey) || queueMode;
   addEventListener('keydown', e => { if (e.key === 'Shift') shiftHeld = true; });
   addEventListener('keyup', e => { if (e.key === 'Shift') shiftHeld = false; });
   addEventListener('blur', () => { shiftHeld = false; });
@@ -19,7 +21,7 @@
       const [a, b] = [...pointers.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return;
     }
-    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: e.shiftKey, alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
+    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: queuing(e), alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
     if (armed === 'plan' && e.button === 0) {
       const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
@@ -115,7 +117,10 @@
       else toast('Click another of your dug-in armies to connect to it.');
       arm(null); refreshPanel(); return;
     }
-    if (gesture.button === 2) {
+    // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
+    // unless it lands on one of your own units, which selects it instead.
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
+    if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
       if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
@@ -136,7 +141,6 @@
     } else {
       const foe = planeAt(worldPos.x, worldPos.y, 1) || armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
-      if (gesture.touch && selected.size) { cmdMove(worldPos.x, worldPos.y); return; }
       inspected = null;
       if (!gesture.shift) selected.clear();
     }

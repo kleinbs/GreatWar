@@ -205,7 +205,36 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   header button { padding: 2px 7px; font-size: 12px; }
   #panel { padding: 4px 10px; }
 }
-@media (max-width: 720px) { #hint { display: none; } #side { display: none; } }
+/* Phones and touch screens: a Units drawer, a Queue button that does what Shift does, and a More menu. */
+#mapBtns { position: absolute; right: 10px; bottom: 10px; display: none; flex-direction: column; gap: 6px; }
+#mapBtns button { padding: 10px 12px; min-width: 76px; font-size: 14px; font-weight: 600; background: rgba(22,27,23,0.92); }
+#mapBtns button[aria-pressed="true"] { background: var(--brass); color: #1a1a10; }
+#menuBtn, #unitsBtn { display: none; }
+@media (max-width: 720px), (pointer: coarse) { #mapBtns { display: flex; } }
+@media (max-width: 720px) {
+  #hint { display: none; }
+  #menuBtn, #unitsBtn { display: inline-block; }
+  body:not(.menu) header .more { display: none !important; }
+  h1 { display: none; }
+  header { padding: 4px 8px; gap: 4px 8px; }
+  .tally { flex-basis: 100%; min-width: 0; font-size: 12px; }
+  header button { padding: 5px 9px; font-size: 13px; }
+  .points b { font-size: 17px; }
+  #side { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: min(280px, 74vw); z-index: 5; box-shadow: 6px 0 24px rgba(0,0,0,0.5); }
+  body.units #side { display: flex; }
+  .unit { padding: 8px 10px; }
+  #hangar { width: 136px; right: 6px; top: 6px; }
+  #hangar .tile { padding: 6px 7px; font-size: 11px; }
+  #hangar .tile .st { font-size: 10px; }
+  #toasts { left: 6px; max-width: calc(100% - 156px); }
+  #banner, #planBar { left: 6px; transform: none; max-width: calc(100% - 156px); font-size: 12px; }
+  .toast { font-size: 12px; }
+  .toast:nth-last-child(n+3) { display: none; }
+  #planReport { left: 6px; right: 98px; bottom: 6px; max-width: none; max-height: 50%; overflow: auto; font-size: 12px; }
+  #panel { padding: 4px 8px; gap: 4px 8px; max-height: 40vh; overflow-y: auto; }
+  #pActions, #eActions, #gActions, #aActions { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  #panel button { padding: 7px 10px; white-space: nowrap; }
+}
 
 .overlay { position: absolute; inset: 0; background: rgba(15,19,16,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
 .overlay[hidden] { display: none; }
@@ -231,21 +260,22 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <span class="points" title="Points to spend in the store. You earn a point for every 10 enemy troops killed."><b id="points">0</b><span>points</span></span>
     <button id="storeBtn" type="button" data-tip="Spend points on guns, aircraft and replacement armies. You earn a point for every 10 enemy troops killed." aria-expanded="false" aria-controls="store">Store (B)</button>
     <button id="planBtn" type="button" data-tip="Plan an offensive: pick a stretch of enemy trench, the armies to go over the top, the guns and the barrage, and a countdown to zero hour. Works while paused." aria-pressed="false">Plan offensive (O)</button>
-    <span id="supply" title="Your supply roads">Reinforcements in 30 s</span>
-    <span id="clock">0:00</span>
+    <span id="supply" class="more" title="Your supply roads">Reinforcements in 30 s</span>
+    <span id="clock" class="more">0:00</span>
     <button id="pause" type="button" data-tip="Pause or resume the battle (Space)." aria-pressed="true">Resume</button>
-    <div class="grp" role="group" aria-label="Game speed">
+    <div class="grp more" role="group" aria-label="Game speed">
       <button type="button" data-speed="0" data-tip="Half speed (- slows down)" id="speed0">½×</button>
       <button type="button" data-speed="1" data-tip="Normal speed" id="speed1">1×</button>
       <button type="button" data-speed="2" data-tip="Double speed" id="speed2">2×</button>
       <button type="button" data-speed="3" data-tip="Four times speed (+ speeds up)" id="speed3">4×</button>
     </div>
-    <button id="fit" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
-    <label class="check" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
-    <button id="restart" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
-    <button id="statsBtn" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
-    <button id="keysBtn" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
-    <button id="help" type="button" data-tip="Quick start and the full rules.">How to play</button>
+    <button id="fit" class="more" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
+    <label class="check more" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
+    <button id="restart" class="more" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
+    <button id="statsBtn" class="more" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
+    <button id="keysBtn" class="more" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
+    <button id="help" class="more" type="button" data-tip="Quick start and the full rules.">How to play</button>
+    <button id="menuBtn" type="button" aria-expanded="false" data-tip="Speed, stats, keys, rules and a new battle.">More</button>
   </div>
 </header>
 <main>
@@ -262,6 +292,10 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div id="planPanel" hidden></div>
   <div id="planReport" hidden></div>
   <div id="hangar" aria-label="Your aircraft" hidden></div>
+  <div id="mapBtns">
+    <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
+    <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
+  </div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -293,6 +327,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
+      <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
   <div class="store" id="store" hidden>
@@ -340,11 +375,11 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Aiming.</b> Right click an enemy army or battery, or press <kbd>X</kbd> and click any spot, to make the selected deployed guns shell it. Free fire hands the choice back to them. The gold rings show the range: 220 to 1,200. A battery on a hill reaches further at targets below it, up to 30% more a full hill up (a dotted ring shows its reach over low ground), and shells and rifle fire from below hurt it less. Hills are the place for guns.</li>
         <li><b>Ranging in.</b> The longer a battery stays deployed in one place, the more accurate it gets: after a minute and a half its shells land about half as far off. Limber up and it starts again from scratch. A ring on the map round the spot your battery is shelling shows where its shells are landing: it starts wide and orange and draws in, turning yellow and then green when fully ranged in, and the battery's label shows how far it has got.</li>
         <li><b>Shells.</b> A battery fires a shell every 3 seconds and holds 80, so a quiet spell lets it stockpile. The gold meter beside each of your batteries shows its stock. Shells come up from your base by wagon: a shell convoy sets out every 30 seconds for each battery that has room, carrying 12 shells, along an open road and then across country to the battery, wherever it stands. With roads cut a convoy carries fewer shells, and with every road cut none set out; holding the railway doubles them. A convoy that runs into enemy troops is destroyed, so a battery out on a flank can be starved. Once a battery runs out it stops firing.</li>
-        <li><b>Storm of steel</b> (<kbd>M</kbd>): for 30 seconds the selected batteries fire four times as fast, a little less accurately, emptying their stock. Then the crews need 90 seconds before they can do it again. It needs at least 10 shells to start. Use it to catch an attack in the open or to smother a trench before a charge. In a planned offensive every battery with the shells for it fires a storm in the last 30 seconds before zero hour, so stockpiling before an offensive pays. The computer storms too.</li>
+        <li><b>Storm of steel</b> (<kbd>M</kbd>): for 30 seconds the selected batteries fire four times as fast, a little less accurately, emptying their stock. Then the crews need 90 seconds before they can do it again. It needs at least 10 shells and something in reach to start. Use it to catch an attack in the open or to smother a trench before a charge. In a planned offensive every battery with the shells for it fires a storm in the last 30 seconds before zero hour, so stockpiling before an offensive pays. The computer storms too.</li>
         <li><b>Dirt tracks.</b> Where convoys keep passing the same way (about 8 times) they wear a dirt track into the ground, drawn as wheel ruts. Anything moving along a worn track, armies, guns or wagons, goes a little faster (up to a fifth), and marches are planned to use them. You see the enemy's tracks once your units have seen that ground.</li>
         <li><b>Damage.</b> A damaged battery has lost guns and crews: the camp shows fewer guns, it fires slower (down to 40% of its rate) and its shells scatter wider.</li>
         <li><b>Effect.</b> Shells are inaccurate: they land further off the further they fly. A burst is devastating to men in the open or in column. Men in a trench take light losses, more in a wrecked trench, and every burst on a trench knocks a little off it and holds up repairs, so a long bombardment softens a trench for a charge. Every burst among an army's men also pins it down for a few seconds: it fires up to 80% less while the shells keep coming. Guns left to choose for themselves, and guns you point at an army, can only shell what your side can see.</li>
-        <li><b>Health.</b> A battery has 100 health. Enemy shells wear it down, and any enemy troops within rifle range shoot the crews down fast, so keep guns behind your lines. Guns never push through the enemy's line; a battery stops short of it.</li>
+        <li><b>Health.</b> A battery has 100 health. Enemy shells wear it down, and any enemy troops within rifle range shoot the crews down fast, so keep guns behind your lines. A battery with enemy infantry within 500 and no friendly line in between limbers up and pulls back on its own, with a warning, and a battery on the march halts short of them. Limbered guns are slower than any infantry, so a battery caught close is still overrun. Guns never push through the enemy's line; a battery stops short of it.</li>
       </ul>
       <h3>Store</h3>
       <ul>
@@ -358,7 +393,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h3>Aircraft</h3>
       <ul>
         <li>Aircraft are based off the map behind your edge. Each one has a tile at the top right of the map showing whether it is flying, being repaired or ready. Click a ready tile and it flies on to the map and circles over your front; with it selected, right click to send it somewhere else. Scouts see a very wide circle and take pot shots at enemy aircraft near them. Fighters see half as far but hunt down enemy aircraft they spot and are deadly to them. Aircraft do not attack troops in the line.</li>
-        <li><b>Strafing:</b> send an aircraft to circle over the enemy's roads or railway and, when no enemy aircraft needs fighting, it dives on supply columns it can see near there: shell convoys lose shells (and are lost if emptied), reinforcements still marching up lose men, and supply trains are shot up. A fighter strafes about three times as hard as a scout. The computer sends a fighter hunting your supply when the sky is clear.</li>
+        <li><b>Strafing:</b> send an aircraft to circle over the enemy's roads or railway and, when no enemy aircraft needs fighting, it dives on supply columns it can see near there: shell convoys lose shells (and are lost if emptied), reinforcements still marching up lose men, and supply trains are shot up. A fighter strafes about three times as hard as a scout: a few passes destroy a shell convoy. The computer sends a fighter hunting your supply when the sky is clear.</li>
         <li>Smoke shows damage: the more smoke, the worse hit. Badly hit aircraft head home on their own; press <kbd>Q</kbd> to call one home yourself. Landed, it is repaired in up to 20 seconds and can be sent out again for free. Shot down, it is gone and must be bought again.</li>
         <li><b>Spotting for the guns:</b> while one of your scouts is circling over the place a battery is shelling, its shells land 130% more accurately (2.3 times closer to the mark). The battery's label says so.</li>
       </ul>
@@ -606,6 +641,9 @@ const Sim = (() => {
     // (12-08 Brian) Engineers wiring or bunkering a trench work in its cover: they keep at it under fire, slowly, and lose few men.
     ENG_COVER: 0.15,           // share of normal losses (rifles and shells) they take while at work on the trench (guess for "minimal")
     ENG_COVER_RATE: 0.25,      // work pace under fire (Brian)
+    // (12-08, playtest 13) Batteries get out of the way of enemy infantry. Guesses.
+    GUN_DANGER: 500,           // enemy infantry this close, with no friendly line between, makes a battery pull back (and stops one marching up)
+    GUN_PULLBACK: 450,         // how far back it goes before deploying again
     STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
     STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
     STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
@@ -620,7 +658,7 @@ const Sim = (() => {
     GUN_REPAIR_FIRING: 0.5,    // ... at this share of the pace while it keeps firing
     GUN_REPAIR_ENG: 3,         // ... this many times faster with your engineers within GUN_REPAIR_ENG_RANGE (and not busy fighting)
     GUN_REPAIR_ENG_RANGE: 160,
-    GUN_SPEED: 24,             // march speed of a limbered battery (a 3,000 army marches about 41)
+    GUN_SPEED: 20,             // march speed of a limbered battery (12-08 Brian: slower than any infantry, even a 4,200 army charging; was 24)
     GUN_SETUP: 15,             // seconds to unlimber and lay the guns before they can fire
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
     GUN_RANGE: 1200,           // furthest a battery can fire
@@ -678,8 +716,8 @@ const Sim = (() => {
     // (Brian 12-08) Aircraft strafe supply columns: shell convoys, reinforcements on the march and supply trains. Guesses.
     STRAFE_RANGE: 80,          // how close it must pass
     STRAFE_HUNT: 1.6,          // it goes after columns within this many orbit radii of where it was sent
-    STRAFE_FIGHTER: { men: 0.5, shells: 0.6, train: 6 },   // a second: reinforcement dots killed, convoy shells lost, train damage
-    STRAFE_SCOUT: { men: 0.15, shells: 0.2, train: 2 },
+    STRAFE_FIGHTER: { men: 1.5, shells: 1.5, train: 12 },  // (12-08, playtest 13: was 0.5/0.6/6, did almost nothing)   // a second: reinforcement dots killed, convoy shells lost, train damage
+    STRAFE_SCOUT: { men: 0.5, shells: 0.5, train: 4 },
     PLANE_LOW: 0.35,           // below this share of health an aircraft heads home on its own
     PLANE_REPAIR: 20,          // seconds at the airfield to repair from nothing to full
 
@@ -3001,8 +3039,10 @@ const Sim = (() => {
   function buyGun(sim, side) {
     if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
     sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
-    const road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
+    // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
+    let road = sim.roads[sim.gunsBought[side] % sim.roads.length];
+    for (let k = 0; k < sim.roads.length; k++) { const other = sim.roads[(sim.gunsBought[side] + k) % sim.roads.length]; if (enemyClear(sim, side, x1, roadY(other, x1)) > C.GUN_DANGER) { road = other; break; } }
     const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
       hp: C.GUN_HP, state: 'limbered', t: 0, order: null, aim: null, target: null, reload: 2, alive: true, firing: false, underFire: 0, ai: {},
       ammo: C.GUN_AMMO, laid: 0, supply: 1 };
@@ -3036,6 +3076,18 @@ const Sim = (() => {
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // (12-08, playtest 13) The nearest enemy infantry a battery is exposed to: within reach, seen, and with no friendly line in between.
+  function gunThreat(sim, gun, reach) {
+    let best = null, bestDist = reach;
+    for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !army.rout && sees(sim, gun.side, army)) {
+      for (const point of army.body) {
+        const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= bestDist) continue;
+        const screened = sim.armies.some(friend => friend.alive && friend.side === gun.side && !friend.rout && friend.body.some(f => distToSegment(f.x, f.y, gun, point) < 70 && dist(f.x, f.y, gun.x, gun.y) > 40));
+        if (!screened) { bestDist = distance; best = { army, point, distance }; }
+      }
+    }
+    return best;
+  }
   // Storm of steel: fire as fast as the crews can load for a short time. Why it cannot start now, or '' if it can.
   function cantStorm(sim, gun) {
     if (!gun.alive) return 'destroyed';
@@ -3043,6 +3095,7 @@ const Sim = (() => {
     if (storming(sim, gun)) return 'already firing a storm';
     if (sim.time < (gun.stormReady || 0)) return 'crews recovering: ' + Math.ceil(gun.stormReady - sim.time) + ' s';
     if (gun.ammo < C.STORM_MIN_AMMO) return 'needs at least ' + C.STORM_MIN_AMMO + ' shells';
+    if (!gun.firing) return 'nothing in reach to fire at';   // (12-08, playtest 13) no storm, and no cooldown, at nothing
     return '';
   }
   function gunStorm(sim, gun) {
@@ -3246,6 +3299,19 @@ const Sim = (() => {
     for (const gun of sim.guns) if (gun.alive) repairGun(sim, gun, dt);
     for (const army of sim.armies) army.gunShots = [];
     for (const gun of sim.guns) if (gun.alive) {
+      // (12-08, playtest 13) Enemy infantry closing with nothing between: the battery limbers up and pulls back on its own.
+      if ((gun.state === 'deployed' || gun.state === 'setup' || (gun.state === 'limbered' && !gun.order)) && sim.time - (gun.threatAt || -99) > 0.5) {
+        gun.threatAt = sim.time;
+        const threat = gunThreat(sim, gun, C.GUN_DANGER);
+        if (threat) {
+          let dx = gun.x - threat.point.x, dy = gun.y - threat.point.y; const length = Math.hypot(dx, dy) || 1; dx /= length; dy /= length;
+          const home = gun.side === 0 ? -1 : 1; if (dx * home < 0.3) { dx = dx * 0.5 + home * 0.7; dy *= 0.7; }
+          const x = clamp(gun.x + dx * C.GUN_PULLBACK, 60, C.W - 60), y = clamp(gun.y + dy * C.GUN_PULLBACK, 60, C.H - 60);
+          planDrop(sim, gun.id); gun.aim = null;
+          gunMove(sim, gun, x, y, true);
+          if (sim.time - (gun.toldPullback || -99) > 20) { gun.toldPullback = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: true, x: gun.x, y: gun.y, text: 'enemy infantry within ' + Math.round(threat.distance) + ' of ' + gun.name + ': it is limbering up and pulling back' }); }
+        }
+      }
       // Enemy troops within rifle range shoot the gun crews down.
       gun.underFire = 0; let overrun = null;
       for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !(army.charge && army.charge.phase === 'retreat')) {
@@ -3287,7 +3353,9 @@ const Sim = (() => {
           const newX = gun.x + dirX * Math.min(step, length), newY = gun.y + dirY * Math.min(step, length);
           const clearNow = enemyClear(sim, gun.side, gun.x, gun.y), clearNext = enemyClear(sim, gun.side, newX, newY);
           // A battery never pushes into or through the enemy's line: it stops short and waits for orders.
-          if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          const threat = clearNext < clearNow && clearNext < C.GUN_DANGER ? gunThreat(sim, { x: newX, y: newY, side: gun.side }, C.GUN_DANGER) : null;
+          if (threat) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: gun.side === 0, x: gun.x, y: gun.y, text: gun.name + ' halted short of enemy infantry (' + threat.army.name + ' ahead)' }); }
+          else if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
           else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
       } else if (gun.state === 'deployed') {
@@ -3456,9 +3524,9 @@ const Sim = (() => {
     if (train.hp > 0) return;
     train.alive = false;
     tallyLoss(sim, train.side, train.kind === 'armoured' ? 'armoured' : 'supplyTrains');
-    if (by) credit(sim, by.unit, by.kind, 'trains');
     const armoured = train.kind === 'armoured', depot = sim.depots.find(other => other.id === train.depot);
-    sim.points[bySide] += armoured ? C.ARMOURED_POINTS : train.arrived ? Math.round(C.TRAIN_POINTS / 4) : C.TRAIN_POINTS;   // an empty train going back is worth less
+    if (by && armoured) credit(sim, by.unit, by.kind, 'trains');   // only armoured trains count toward a unit's record
+    if (armoured) sim.points[bySide] += C.ARMOURED_POINTS;   // (12-08 Brian: no train farming) a supply train pays no points
     for (const car of trainCars(sim, train)) if (onMap(car.y)) sim.trainWrecks.push({ x: car.x, y: car.y, t: sim.time, side: train.side, armoured, angle: (sim.rand() - 0.5) * 0.9 });
     if (!armoured && !train.arrived) sim.trainsLost[train.side]++;
     const text = armoured ? 'armoured train has been destroyed' : (train.arrived ? 'empty supply train has been destroyed on its way back' : 'supply train to the ' + (depot ? depot.name : 'depot') + ' has been destroyed: that depot\'s share of the next reinforcements is lost');
@@ -3721,7 +3789,7 @@ const Sim = (() => {
     let first = null, high = null, highScore = 0.08;
     for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) for (const side of [0, -250, 250]) {
       const x = clamp(stretch.x + dx * range - dy * side, 60, C.W - 60), y = clamp(stretch.y + dy * range + dx * side, 60, C.H - 60);
-      if (enemyClear(sim, plan.side, x, y) <= C.FIRE + 150 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
+      if (enemyClear(sim, plan.side, x, y) <= C.GUN_DANGER + 50 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
       if (!first) first = { x, y };
       const height = heightAt(sim, x, y) - heightAt(sim, stretch.x, stretch.y);
       if (height > highScore) { highScore = height; high = { x, y }; }
@@ -4558,7 +4626,7 @@ const AI = (() => {
     let first = null, high = null, highScore = 0.08;
     for (const range of [want, want + 120, want + 240, want + 360]) for (const side of [0, -260, 260, -520, 520]) {
       const x = Math.max(60, Math.min(C.W - 60, enemyPoint.x + dx * range - dy * side)), y = Math.max(60, Math.min(C.H - 60, enemyPoint.y + dy * range + dx * side));
-      if (foeDist(foes, x, y) <= C.FIRE + 220) continue;
+      if (foeDist(foes, x, y) <= C.GUN_DANGER + 40) continue;
       if (Sim.dist(x, y, enemyPoint.x, enemyPoint.y) > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85) continue;
       // Not on top of another of our batteries: one lucky shell should not catch two.
       if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
@@ -4690,7 +4758,7 @@ const AI = (() => {
         if (notes.wait > sim.time) continue;
         const spot = gunSpot(ai, gun, mine, foes);
         if (spot && Sim.dist(spot.x, spot.y, gun.x, gun.y) > 40) Sim.gunMove(sim, gun, spot.x, spot.y, true);
-        else if (spot || foeDist(foes, gun.x, gun.y) > C.FIRE + 100) Sim.gunDeploy(sim, gun);
+        else if (spot || foeDist(foes, gun.x, gun.y) > C.GUN_DANGER + 20) Sim.gunDeploy(sim, gun);
         notes.wait = sim.time + 10; notes.idle = 0;
       } else if (gun.state === 'deployed' || gun.state === 'setup') {
         // Enemy troops close enough to shoot the crews: pack up and pull back.
@@ -5977,7 +6045,7 @@ const AI = (() => {
     const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
     const from = drag && drag.engFrom, to = hover;
     if (armed === 'road') {
-      const at = from || to, pending = shiftHeld ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
+      const at = from || to, pending = (shiftHeld || queueMode) ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
       const start = pending || Sim.roadPointNear(sim, at.x, at.y, C.ENG_SNAP);
       if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
       if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }
@@ -6602,12 +6670,20 @@ const AI = (() => {
     for (const el of box.children) {
       const plane = planes.find(candidate => candidate.id === Number(el.dataset.id)); if (!plane) continue;
       const maxHp = (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp, away = plane.state === 'landed', ready = away && plane.hp >= maxHp;
-      el.querySelector('.st').textContent = ready ? 'Ready · click to launch' : away ? 'Repairing · ' + Math.ceil((maxHp - plane.hp) / maxHp * C.PLANE_REPAIR) + ' s' + (plane.next ? ' · then launches' : '') : planeState(plane).replace(/^./, letter => letter.toUpperCase());
+      el.querySelector('.st').textContent = ready ? 'Ready · ' + tapWord() + ' to launch' : away ? 'Repairing · ' + Math.ceil((maxHp - plane.hp) / maxHp * C.PLANE_REPAIR) + ' s' + (plane.next ? ' · then launches' : '') : planeState(plane).replace(/^./, letter => letter.toUpperCase());
       el.querySelector('i').style.width = Math.round(plane.hp / maxHp * 100) + '%';
       el.className = 'tile' + (ready ? ' ready' : away ? ' repair' : '') + (selected.has(plane.id) ? ' sel' : '') + (!away && plane.hp < maxHp * C.PLANE_LOW ? ' danger' : '');
       el.dataset.tip = ready ? 'Click to bring it on to the map. It flies to your front and circles; right click the map to send it elsewhere.' : away ? (plane.next ? 'It will launch as soon as it is repaired.' : 'Being repaired off the map. Click to launch it as soon as it is ready.') : 'Click to select it. Q sends it off the map for free repairs.';
     }
   }
+  // Bring an aircraft on to the map from off it (its tile or its roster line). Not yet repaired: it goes as soon as it is.
+  function launchPlane(plane) {
+    const at = launchSpot(), waiting = plane.state === 'landed' && plane.hp < (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp;
+    Sim.planeTo(sim, plane, at.x, at.y);
+    toast(plane.name + (waiting ? ' will launch when repaired' : ' is taking off'), 'blue');
+  }
+  const touchScreen = () => matchMedia('(pointer: coarse)').matches;
+  const tapWord = () => touchScreen() ? 'tap' : 'click';
   // Where an aircraft goes when launched from its tile: over the middle of your armies, a little forward.
   function launchSpot() {
     const mine = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
@@ -6617,13 +6693,14 @@ const AI = (() => {
   const rosterEls = new Map();
   function groupOf(id) { const keys = []; for (const [key, members] of groups) if (members.has(id)) keys.push(key); return keys.join(''); }
   function refreshRoster() {
+    refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
       ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
       ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)]
+      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === 0)]
     ];
-    refreshHangar();
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }
     const order = wanted.join(',');
@@ -6644,7 +6721,7 @@ const AI = (() => {
       const el = rosterEls.get(unit.id); if (!el) continue;
       let amount, fraction, status;
       if (unit.gun) { amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / C.GUN_HP; status = gunState(unit) + (unit.state === 'deployed' ? ' · ' + Math.floor(unit.ammo) + ' shells' : ''); }
-      else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit); }
+      else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit) + (unit.state === 'landed' ? (unit.next ? ' · launches when repaired' : ' · ' + tapWord() + ' to launch') : ''); }
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
         amount = men(total); fraction = total / Sim.capOf(unit);
@@ -6790,7 +6867,7 @@ const AI = (() => {
     }
     if (!armies.length) {
       $('pTitle').textContent = 'No army selected';
-      $('pBody').textContent = 'Click one of your blue armies, or drag a box around several.';
+      $('pBody').textContent = matchMedia('(pointer: coarse)').matches ? 'Tap one of your blue armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your blue armies, or drag a box around several.';
       $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed && armed !== 'plan') arm(null); return;
     }
     $('pActions').hidden = false;
@@ -7329,6 +7406,12 @@ const AI = (() => {
   // failure, the losses of the armies in it, and what the whole front lost over the same minutes.
   let reportsSeen = 0, reportHide = 0;
   const num = n => Math.round(n).toLocaleString('en-US');
+  function exchangeText(yourLoss, enemyLoss) {
+    if (!yourLoss && !enemyLoss) return '';
+    if (!yourLoss) return 'you lost no one';
+    if (!enemyLoss) return 'the enemy lost no one';
+    return enemyLoss >= yourLoss ? 'the enemy lost ' + (enemyLoss / yourLoss).toFixed(1) + ' for each man of yours' : 'you lost ' + (yourLoss / enemyLoss).toFixed(1) + ' for each man of theirs';
+  }
   function reportCard(report) {
     const ours = report.side === 0, front = report.front || null;
     const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
@@ -7347,13 +7430,14 @@ const AI = (() => {
       if (front.gunsMine || front.gunsTheirs) rows += row('Batteries lost', front.gunsMine, front.gunsTheirs);
       if (front.planesMine || front.planesTheirs) rows += row('Aircraft lost', front.planesMine, front.planesTheirs);
     }
-    const ratio = report.mine > 0 ? (report.theirs / report.mine) : null;
+    // The exchange, always said the way round that gives a number of at least 1 (playtest 13: "0.0 for each man").
+    const yourLoss = ours ? report.mine : report.theirs, enemyLoss = ours ? report.theirs : report.mine;
     const lines = [];
     lines.push(Math.floor(report.time / 60) + ' min ' + (report.time % 60) + ' s');
     if (ours) lines.push('shells fired ' + report.shells);
     if (report.sent) lines.push((ours ? '' : 'they sent ') + report.sent + ' charging part' + (report.sent === 1 ? 'y' : 'ies'));
     if (front && ours) lines.push('points earned ' + num(front.earned));
-    if (ratio !== null) lines.push((ours ? 'the enemy lost ' : 'you lost ') + ratio.toFixed(1) + ' for each man of ' + (ours ? 'yours' : 'theirs'));
+    const exchange = exchangeText(yourLoss, enemyLoss); if (exchange) lines.push(exchange);
     const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
     const detail = [];
     if (!(report.won && !barrageWon) && why) detail.push(why);
@@ -7447,6 +7531,8 @@ const AI = (() => {
   /* ---------- pointer input ---------- */
   let drag = null, hover = null;      // hover: where the mouse is on the map, for the dig preview
   let shiftHeld = false;              // for previews that change with Shift (queuing engineer jobs)
+  let queueMode = false;              // the Queue button (phones): a sticky Shift for stops, job queues and adding to the selection
+  const queuing = e => !!(e && e.shiftKey) || queueMode;
   addEventListener('keydown', e => { if (e.key === 'Shift') shiftHeld = true; });
   addEventListener('keyup', e => { if (e.key === 'Shift') shiftHeld = false; });
   addEventListener('blur', () => { shiftHeld = false; });
@@ -7464,7 +7550,7 @@ const AI = (() => {
       const [a, b] = [...pointers.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return;
     }
-    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: e.shiftKey, alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
+    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: queuing(e), alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
     if (armed === 'plan' && e.button === 0) {
       const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
@@ -7560,7 +7646,10 @@ const AI = (() => {
       else toast('Click another of your dug-in armies to connect to it.');
       arm(null); refreshPanel(); return;
     }
-    if (gesture.button === 2) {
+    // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
+    // unless it lands on one of your own units, which selects it instead.
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
+    if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
       if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
@@ -7581,7 +7670,6 @@ const AI = (() => {
     } else {
       const foe = planeAt(worldPos.x, worldPos.y, 1) || armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
-      if (gesture.touch && selected.size) { cmdMove(worldPos.x, worldPos.y); return; }
       inspected = null;
       if (!gesture.shift) selected.clear();
     }
@@ -7591,6 +7679,36 @@ const AI = (() => {
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('wheel', e => { e.preventDefault(); const p = pointerPos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
+  // FILE ui/mobile.js : controls for phones and touch screens: the Units drawer, the Queue button (a sticky Shift)
+  // and the More menu that holds the header buttons a phone has no room for.
+  const phoneLayout = () => matchMedia('(max-width: 720px)').matches;
+  // The roster and battle log, which a phone hides, slide over the map from the left.
+  function toggleUnits(open) {
+    const on = open === undefined ? !document.body.classList.contains('units') : !!open;
+    document.body.classList.toggle('units', on);
+    $('unitsBtn').setAttribute('aria-pressed', on);
+    if (on) refreshRoster();
+  }
+  // Queue on: a tap adds a stop to the march, queues the next engineer job, and adds a unit to the selection,
+  // as holding Shift does with a mouse. It stays on until tapped again.
+  function toggleQueue(on) {
+    queueMode = on === undefined ? !queueMode : !!on;
+    $('queueBtn').setAttribute('aria-pressed', queueMode);
+    toast(queueMode ? 'Queue on: taps add stops to a march, queue engineer jobs and add units to the selection.' : 'Queue off.', 'blue');
+  }
+  function toggleMenu(open) {
+    const on = open === undefined ? !document.body.classList.contains('menu') : !!open;
+    document.body.classList.toggle('menu', on);
+    $('menuBtn').setAttribute('aria-expanded', on);
+  }
+  $('unitsBtn').addEventListener('click', () => toggleUnits());
+  $('queueBtn').addEventListener('click', () => toggleQueue());
+  $('menuBtn').addEventListener('click', () => toggleMenu());
+  // A choice from the More menu closes it, so the map gets its room back.
+  document.querySelectorAll('header .more button').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
+  // Touch screens: the side panel's hints say tap, not click.
+  if (matchMedia('(pointer: coarse)').matches) document.querySelectorAll('.sideHead span').forEach(span => { span.textContent = span.textContent.replace('double click', 'double tap').replace('click', 'tap'); });
+  if (phoneLayout()) { const hint = document.querySelector('.sideHead span'); if (hint) hint.textContent = 'tap to select and find'; }
   // FILE ui/stats.js : the battle stats: losses each side by unit type and cause, and the most effective units.
   // Shown on the end-of-battle card, and at any time with I (enemy strength and units stay hidden until the end).
   const KIND_NAMES = { army: 'army', engineers: 'engineers', gun: 'battery', scout: 'scout plane', fighter: 'fighter', 'armoured train': 'armoured train' };
@@ -7623,13 +7741,12 @@ const AI = (() => {
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
     rows += row('Points earned', num(stats.earned[0]), open ? num(stats.earned[1]) : hidden);
-    const ratio = you.men > 0 ? them.men / you.men : null;
     let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
-    if (ratio !== null) html += '<p class="small">The enemy lost ' + ratio.toFixed(2) + ' men for every one of yours.</p>';
+    const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
     const best = stats.ranked[0], theirBest = stats.ranked[1];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
-    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, a train 100.</p>';
+    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';
     return html;
   }
   function toggleStats(open) {
@@ -7667,11 +7784,14 @@ const AI = (() => {
     const el = e.target.closest('.unit'); if (!el || !started) return;
     const id = Number(el.dataset.id), now = performance.now();
     const u = [...sim.armies, ...sim.guns, ...sim.planes].find(o => o.id === id); if (!u) return;
-    if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, e.shiftKey); el.blur(); return; }
-    if (e.shiftKey) { selected.has(id) ? selected.delete(id) : selected.add(id); }
+    if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, queuing(e)); el.blur(); return; }
+    if (u.plane && u.alive && u.state === 'landed' && !u.next) launchPlane(u);
+    if (queuing(e)) { selected.has(id) ? selected.delete(id) : selected.add(id); }
     else { selected.clear(); selected.add(id); }
     inspected = null;
-    if (el.dataset.last && now - Number(el.dataset.last) < 400) findUnit(u);
+    // On a phone one tap selects, finds the unit and closes the drawer (with Queue on it stays open to pick several).
+    if (phoneLayout() && !queuing(e)) { findUnit(u); toggleUnits(false); }
+    else if (el.dataset.last && now - Number(el.dataset.last) < 400) findUnit(u);
     el.dataset.last = now;
     refreshPanel(); refreshRoster(); el.blur();
   });
@@ -7679,8 +7799,8 @@ const AI = (() => {
   $('hangar').addEventListener('click', e => {
     const el = e.target.closest('.tile'); if (!el || !started) return;
     const p = sim.planes.find(o => o.id === Number(el.dataset.id) && o.alive); if (!p) return;
-    if (p.state === 'landed' && !p.next) { const at = launchSpot(); Sim.planeTo(sim, p, at.x, at.y); toast(p.name + (p.state === 'landed' ? ' will launch when repaired' : ' is taking off'), 'blue'); }
-    if (!e.shiftKey) selected.clear();
+    if (p.state === 'landed' && !p.next) launchPlane(p);
+    if (!queuing(e)) selected.clear();
     selected.add(p.id); inspected = null;
     refreshPanel(); refreshRoster(); el.blur();
   });
@@ -7732,7 +7852,7 @@ const AI = (() => {
     const b = e.target.closest('[data-barrage]'); if (b) { planBarrage(b.dataset.barrage); return; }
     if (e.target.closest('#planGo')) { planConfirm(); return; }
     if (e.target.closest('#planCancelDraft')) { arm(null); return; }
-    const li = e.target.closest('li[data-id]'); if (li) { const u = unitById(Number(li.dataset.id)); if (u) planToggle(u, e.shiftKey); }
+    const li = e.target.closest('li[data-id]'); if (li) { const u = unitById(Number(li.dataset.id)); if (u) planToggle(u, queuing(e)); }
   });
   $('planBar').addEventListener('click', e => { const b = e.target.closest('[data-plan]'); if (b) { planCmd(b.dataset.plan, +b.dataset.id); b.blur(); } });
   $('planReport').addEventListener('click', e => {

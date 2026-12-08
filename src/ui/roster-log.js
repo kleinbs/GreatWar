@@ -104,12 +104,20 @@
     for (const el of box.children) {
       const plane = planes.find(candidate => candidate.id === Number(el.dataset.id)); if (!plane) continue;
       const maxHp = (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp, away = plane.state === 'landed', ready = away && plane.hp >= maxHp;
-      el.querySelector('.st').textContent = ready ? 'Ready · click to launch' : away ? 'Repairing · ' + Math.ceil((maxHp - plane.hp) / maxHp * C.PLANE_REPAIR) + ' s' + (plane.next ? ' · then launches' : '') : planeState(plane).replace(/^./, letter => letter.toUpperCase());
+      el.querySelector('.st').textContent = ready ? 'Ready · ' + tapWord() + ' to launch' : away ? 'Repairing · ' + Math.ceil((maxHp - plane.hp) / maxHp * C.PLANE_REPAIR) + ' s' + (plane.next ? ' · then launches' : '') : planeState(plane).replace(/^./, letter => letter.toUpperCase());
       el.querySelector('i').style.width = Math.round(plane.hp / maxHp * 100) + '%';
       el.className = 'tile' + (ready ? ' ready' : away ? ' repair' : '') + (selected.has(plane.id) ? ' sel' : '') + (!away && plane.hp < maxHp * C.PLANE_LOW ? ' danger' : '');
       el.dataset.tip = ready ? 'Click to bring it on to the map. It flies to your front and circles; right click the map to send it elsewhere.' : away ? (plane.next ? 'It will launch as soon as it is repaired.' : 'Being repaired off the map. Click to launch it as soon as it is ready.') : 'Click to select it. Q sends it off the map for free repairs.';
     }
   }
+  // Bring an aircraft on to the map from off it (its tile or its roster line). Not yet repaired: it goes as soon as it is.
+  function launchPlane(plane) {
+    const at = launchSpot(), waiting = plane.state === 'landed' && plane.hp < (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp;
+    Sim.planeTo(sim, plane, at.x, at.y);
+    toast(plane.name + (waiting ? ' will launch when repaired' : ' is taking off'), 'blue');
+  }
+  const touchScreen = () => matchMedia('(pointer: coarse)').matches;
+  const tapWord = () => touchScreen() ? 'tap' : 'click';
   // Where an aircraft goes when launched from its tile: over the middle of your armies, a little forward.
   function launchSpot() {
     const mine = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
@@ -119,13 +127,14 @@
   const rosterEls = new Map();
   function groupOf(id) { const keys = []; for (const [key, members] of groups) if (members.has(id)) keys.push(key); return keys.join(''); }
   function refreshRoster() {
+    refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
       ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
       ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)]
+      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === 0)]
     ];
-    refreshHangar();
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }
     const order = wanted.join(',');
@@ -146,7 +155,7 @@
       const el = rosterEls.get(unit.id); if (!el) continue;
       let amount, fraction, status;
       if (unit.gun) { amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / C.GUN_HP; status = gunState(unit) + (unit.state === 'deployed' ? ' · ' + Math.floor(unit.ammo) + ' shells' : ''); }
-      else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit); }
+      else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit) + (unit.state === 'landed' ? (unit.next ? ' · launches when repaired' : ' · ' + tapWord() + ' to launch') : ''); }
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
         amount = men(total); fraction = total / Sim.capOf(unit);

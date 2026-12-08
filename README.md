@@ -72,11 +72,11 @@ A battery fires every 3 seconds and holds 80 shells, which come up by wagon alon
 
 ![A battery firing a storm of steel, its shell meter glowing, over a cratered no man's land](docs/screenshots/21-storm-of-steel.jpg)
 
-A battery on a hill reaches further at targets below it, up to 30% more from a full hill up, and fire coming up from below hurts it less, so the computer puts its guns on high ground when it can. Batteries take damage from shells and from rifles in range, and a damaged battery fires slower and scatters wider. Once it has gone 30 seconds without being hit, its crew mends it. A full repair takes about five minutes, and it goes three times faster with engineers standing by.
+A battery on a hill reaches further at targets below it, up to 30% more from a full hill up, and fire coming up from below hurts it less, so the computer puts its guns on high ground when it can. Batteries take damage from shells and from rifles in range, and a damaged battery fires slower and scatters wider. Batteries keep out of reach of enemy infantry: when enemy men come within about 500 with no friendly line in between, a battery limbers up and pulls back, and a battery on the march halts short of them. A limbered battery is slower than any infantry, so men charging across open ground still catch guns that wait too long. Storm of steel needs at least 10 shells and something in reach to fire at. Once a battery has gone 30 seconds without being hit, its crew mends it. A full repair takes about five minutes, and it goes three times faster with engineers standing by.
 
 ### Aircraft
 
-Scouts see far and spot for the guns: shells land far closer to the mark while a scout circles over the target. Fighters hunt enemy planes. Both strafe supply columns near where they are sent, so shell convoys lose shells, marching reinforcements lose men and supply trains are shot up. Planes fly off the map to be repaired and launch again from the tiles at the top right.
+Scouts see far and spot for the guns: shells land far closer to the mark while a scout circles over the target. Fighters hunt enemy planes. Both strafe supply columns near where they are sent, so shell convoys lose shells, marching reinforcements lose men and supply trains are shot up. Fighters strafe hard enough that a few passes destroy a shell convoy. Planes fly off the map to be repaired and launch again from the tiles at the top right, or from the Aircraft list in the roster.
 
 ![Scout planes circling over the trenches](docs/screenshots/6-aircraft-over-the-front.jpg)
 
@@ -105,7 +105,7 @@ Losing ground does not have to lose the battle. Set a fall-back line (`Z`) or or
 
 ### Points and the store
 
-Every 10 enemy men killed earns a point, and towns and trains earn more. Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on wire and bunkers.
+Every 10 enemy men killed earns a point, and towns and armoured trains earn more (a supply train is worth nothing, so shooting them up stops the enemy's supply but cannot be farmed for points). Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on wire and bunkers.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
 
@@ -130,6 +130,12 @@ The end-of-battle card shows the same with the enemy's numbers, and names each s
 The roster on the left lists your armies, batteries and engineers with warnings. Below it is a battle log you can click to jump to an event. The command bar along the bottom shows what the selected unit can do.
 
 ![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
+
+### On a phone
+
+The game plays on a phone or tablet. Tap one of your units to select it; with units selected, a tap on the map is an order: on open ground it marches there, on an enemy it attacks (or shells it, with guns deployed), on an old trench it occupies it. Pinch to zoom and drag to pan. The **Units** button opens your forces and aircraft over the map: tap one to select it and jump to it, or tap a plane that is off the map to launch it. The **Queue** button does what `Shift` does with a mouse: while it is on, taps add stops to a march, queue engineer jobs, and add units to the selection. **More** holds game speed, stats, the rules and a new battle.
+
+<img src="docs/screenshots/phone-units.png" alt="The Units drawer on a phone, listing armies, batteries and aircraft" width="300"> <img src="docs/screenshots/phone-queue.png" alt="A march with numbered stops queued on a phone using the Queue button" width="300">
 
 ## Build
 
@@ -199,6 +205,7 @@ node src/checks6/flank.js
 | Wheel / `WASD` | Zoom / pan |
 | `F` | Fit the map |
 | `Esc` | Cancel / deselect |
+| Phone: tap, **Units**, **Queue** | Tap selects; with units selected a tap is an order; Units lists your forces and aircraft; Queue acts as `Shift` |
 
 Win by destroying the enemy army.
 

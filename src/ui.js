@@ -830,7 +830,7 @@
     const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
     const from = drag && drag.engFrom, to = hover;
     if (armed === 'road') {
-      const at = from || to, pending = shiftHeld ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
+      const at = from || to, pending = (shiftHeld || queueMode) ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
       const start = pending || Sim.roadPointNear(sim, at.x, at.y, C.ENG_SNAP);
       if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
       if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }
@@ -1455,12 +1455,20 @@
     for (const el of box.children) {
       const plane = planes.find(candidate => candidate.id === Number(el.dataset.id)); if (!plane) continue;
       const maxHp = (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp, away = plane.state === 'landed', ready = away && plane.hp >= maxHp;
-      el.querySelector('.st').textContent = ready ? 'Ready · click to launch' : away ? 'Repairing · ' + Math.ceil((maxHp - plane.hp) / maxHp * C.PLANE_REPAIR) + ' s' + (plane.next ? ' · then launches' : '') : planeState(plane).replace(/^./, letter => letter.toUpperCase());
+      el.querySelector('.st').textContent = ready ? 'Ready · ' + tapWord() + ' to launch' : away ? 'Repairing · ' + Math.ceil((maxHp - plane.hp) / maxHp * C.PLANE_REPAIR) + ' s' + (plane.next ? ' · then launches' : '') : planeState(plane).replace(/^./, letter => letter.toUpperCase());
       el.querySelector('i').style.width = Math.round(plane.hp / maxHp * 100) + '%';
       el.className = 'tile' + (ready ? ' ready' : away ? ' repair' : '') + (selected.has(plane.id) ? ' sel' : '') + (!away && plane.hp < maxHp * C.PLANE_LOW ? ' danger' : '');
       el.dataset.tip = ready ? 'Click to bring it on to the map. It flies to your front and circles; right click the map to send it elsewhere.' : away ? (plane.next ? 'It will launch as soon as it is repaired.' : 'Being repaired off the map. Click to launch it as soon as it is ready.') : 'Click to select it. Q sends it off the map for free repairs.';
     }
   }
+  // Bring an aircraft on to the map from off it (its tile or its roster line). Not yet repaired: it goes as soon as it is.
+  function launchPlane(plane) {
+    const at = launchSpot(), waiting = plane.state === 'landed' && plane.hp < (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp;
+    Sim.planeTo(sim, plane, at.x, at.y);
+    toast(plane.name + (waiting ? ' will launch when repaired' : ' is taking off'), 'blue');
+  }
+  const touchScreen = () => matchMedia('(pointer: coarse)').matches;
+  const tapWord = () => touchScreen() ? 'tap' : 'click';
   // Where an aircraft goes when launched from its tile: over the middle of your armies, a little forward.
   function launchSpot() {
     const mine = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
@@ -1470,13 +1478,14 @@
   const rosterEls = new Map();
   function groupOf(id) { const keys = []; for (const [key, members] of groups) if (members.has(id)) keys.push(key); return keys.join(''); }
   function refreshRoster() {
+    refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
       ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
       ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)]
+      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === 0)]
     ];
-    refreshHangar();
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }
     const order = wanted.join(',');
@@ -1497,7 +1506,7 @@
       const el = rosterEls.get(unit.id); if (!el) continue;
       let amount, fraction, status;
       if (unit.gun) { amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / C.GUN_HP; status = gunState(unit) + (unit.state === 'deployed' ? ' · ' + Math.floor(unit.ammo) + ' shells' : ''); }
-      else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit); }
+      else if (unit.plane) { const maxHp = (unit.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp; amount = Math.ceil(unit.hp) + ' hp'; fraction = unit.hp / maxHp; status = planeState(unit) + (unit.state === 'landed' ? (unit.next ? ' · launches when repaired' : ' · ' + tapWord() + ' to launch') : ''); }
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
         amount = men(total); fraction = total / Sim.capOf(unit);
@@ -1643,7 +1652,7 @@
     }
     if (!armies.length) {
       $('pTitle').textContent = 'No army selected';
-      $('pBody').textContent = 'Click one of your blue armies, or drag a box around several.';
+      $('pBody').textContent = matchMedia('(pointer: coarse)').matches ? 'Tap one of your blue armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your blue armies, or drag a box around several.';
       $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed && armed !== 'plan') arm(null); return;
     }
     $('pActions').hidden = false;
@@ -2182,6 +2191,12 @@
   // failure, the losses of the armies in it, and what the whole front lost over the same minutes.
   let reportsSeen = 0, reportHide = 0;
   const num = n => Math.round(n).toLocaleString('en-US');
+  function exchangeText(yourLoss, enemyLoss) {
+    if (!yourLoss && !enemyLoss) return '';
+    if (!yourLoss) return 'you lost no one';
+    if (!enemyLoss) return 'the enemy lost no one';
+    return enemyLoss >= yourLoss ? 'the enemy lost ' + (enemyLoss / yourLoss).toFixed(1) + ' for each man of yours' : 'you lost ' + (yourLoss / enemyLoss).toFixed(1) + ' for each man of theirs';
+  }
   function reportCard(report) {
     const ours = report.side === 0, front = report.front || null;
     const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
@@ -2200,13 +2215,14 @@
       if (front.gunsMine || front.gunsTheirs) rows += row('Batteries lost', front.gunsMine, front.gunsTheirs);
       if (front.planesMine || front.planesTheirs) rows += row('Aircraft lost', front.planesMine, front.planesTheirs);
     }
-    const ratio = report.mine > 0 ? (report.theirs / report.mine) : null;
+    // The exchange, always said the way round that gives a number of at least 1 (playtest 13: "0.0 for each man").
+    const yourLoss = ours ? report.mine : report.theirs, enemyLoss = ours ? report.theirs : report.mine;
     const lines = [];
     lines.push(Math.floor(report.time / 60) + ' min ' + (report.time % 60) + ' s');
     if (ours) lines.push('shells fired ' + report.shells);
     if (report.sent) lines.push((ours ? '' : 'they sent ') + report.sent + ' charging part' + (report.sent === 1 ? 'y' : 'ies'));
     if (front && ours) lines.push('points earned ' + num(front.earned));
-    if (ratio !== null) lines.push((ours ? 'the enemy lost ' : 'you lost ') + ratio.toFixed(1) + ' for each man of ' + (ours ? 'yours' : 'theirs'));
+    const exchange = exchangeText(yourLoss, enemyLoss); if (exchange) lines.push(exchange);
     const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
     const detail = [];
     if (!(report.won && !barrageWon) && why) detail.push(why);
@@ -2300,6 +2316,8 @@
   /* ---------- pointer input ---------- */
   let drag = null, hover = null;      // hover: where the mouse is on the map, for the dig preview
   let shiftHeld = false;              // for previews that change with Shift (queuing engineer jobs)
+  let queueMode = false;              // the Queue button (phones): a sticky Shift for stops, job queues and adding to the selection
+  const queuing = e => !!(e && e.shiftKey) || queueMode;
   addEventListener('keydown', e => { if (e.key === 'Shift') shiftHeld = true; });
   addEventListener('keyup', e => { if (e.key === 'Shift') shiftHeld = false; });
   addEventListener('blur', () => { shiftHeld = false; });
@@ -2317,7 +2335,7 @@
       const [a, b] = [...pointers.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return;
     }
-    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: e.shiftKey, alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
+    drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: queuing(e), alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
     if (armed === 'plan' && e.button === 0) {
       const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
@@ -2413,7 +2431,10 @@
       else toast('Click another of your dug-in armies to connect to it.');
       arm(null); refreshPanel(); return;
     }
-    if (gesture.button === 2) {
+    // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
+    // unless it lands on one of your own units, which selects it instead.
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
+    if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
       if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
@@ -2434,7 +2455,6 @@
     } else {
       const foe = planeAt(worldPos.x, worldPos.y, 1) || armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
-      if (gesture.touch && selected.size) { cmdMove(worldPos.x, worldPos.y); return; }
       inspected = null;
       if (!gesture.shift) selected.clear();
     }
@@ -2444,6 +2464,36 @@
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('wheel', e => { e.preventDefault(); const p = pointerPos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
+  // FILE ui/mobile.js : controls for phones and touch screens: the Units drawer, the Queue button (a sticky Shift)
+  // and the More menu that holds the header buttons a phone has no room for.
+  const phoneLayout = () => matchMedia('(max-width: 720px)').matches;
+  // The roster and battle log, which a phone hides, slide over the map from the left.
+  function toggleUnits(open) {
+    const on = open === undefined ? !document.body.classList.contains('units') : !!open;
+    document.body.classList.toggle('units', on);
+    $('unitsBtn').setAttribute('aria-pressed', on);
+    if (on) refreshRoster();
+  }
+  // Queue on: a tap adds a stop to the march, queues the next engineer job, and adds a unit to the selection,
+  // as holding Shift does with a mouse. It stays on until tapped again.
+  function toggleQueue(on) {
+    queueMode = on === undefined ? !queueMode : !!on;
+    $('queueBtn').setAttribute('aria-pressed', queueMode);
+    toast(queueMode ? 'Queue on: taps add stops to a march, queue engineer jobs and add units to the selection.' : 'Queue off.', 'blue');
+  }
+  function toggleMenu(open) {
+    const on = open === undefined ? !document.body.classList.contains('menu') : !!open;
+    document.body.classList.toggle('menu', on);
+    $('menuBtn').setAttribute('aria-expanded', on);
+  }
+  $('unitsBtn').addEventListener('click', () => toggleUnits());
+  $('queueBtn').addEventListener('click', () => toggleQueue());
+  $('menuBtn').addEventListener('click', () => toggleMenu());
+  // A choice from the More menu closes it, so the map gets its room back.
+  document.querySelectorAll('header .more button').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
+  // Touch screens: the side panel's hints say tap, not click.
+  if (matchMedia('(pointer: coarse)').matches) document.querySelectorAll('.sideHead span').forEach(span => { span.textContent = span.textContent.replace('double click', 'double tap').replace('click', 'tap'); });
+  if (phoneLayout()) { const hint = document.querySelector('.sideHead span'); if (hint) hint.textContent = 'tap to select and find'; }
   // FILE ui/stats.js : the battle stats: losses each side by unit type and cause, and the most effective units.
   // Shown on the end-of-battle card, and at any time with I (enemy strength and units stay hidden until the end).
   const KIND_NAMES = { army: 'army', engineers: 'engineers', gun: 'battery', scout: 'scout plane', fighter: 'fighter', 'armoured train': 'armoured train' };
@@ -2476,13 +2526,12 @@
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
     rows += row('Points earned', num(stats.earned[0]), open ? num(stats.earned[1]) : hidden);
-    const ratio = you.men > 0 ? them.men / you.men : null;
     let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
-    if (ratio !== null) html += '<p class="small">The enemy lost ' + ratio.toFixed(2) + ' men for every one of yours.</p>';
+    const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
     const best = stats.ranked[0], theirBest = stats.ranked[1];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
-    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, a train 100.</p>';
+    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';
     return html;
   }
   function toggleStats(open) {
@@ -2520,11 +2569,14 @@
     const el = e.target.closest('.unit'); if (!el || !started) return;
     const id = Number(el.dataset.id), now = performance.now();
     const u = [...sim.armies, ...sim.guns, ...sim.planes].find(o => o.id === id); if (!u) return;
-    if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, e.shiftKey); el.blur(); return; }
-    if (e.shiftKey) { selected.has(id) ? selected.delete(id) : selected.add(id); }
+    if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, queuing(e)); el.blur(); return; }
+    if (u.plane && u.alive && u.state === 'landed' && !u.next) launchPlane(u);
+    if (queuing(e)) { selected.has(id) ? selected.delete(id) : selected.add(id); }
     else { selected.clear(); selected.add(id); }
     inspected = null;
-    if (el.dataset.last && now - Number(el.dataset.last) < 400) findUnit(u);
+    // On a phone one tap selects, finds the unit and closes the drawer (with Queue on it stays open to pick several).
+    if (phoneLayout() && !queuing(e)) { findUnit(u); toggleUnits(false); }
+    else if (el.dataset.last && now - Number(el.dataset.last) < 400) findUnit(u);
     el.dataset.last = now;
     refreshPanel(); refreshRoster(); el.blur();
   });
@@ -2532,8 +2584,8 @@
   $('hangar').addEventListener('click', e => {
     const el = e.target.closest('.tile'); if (!el || !started) return;
     const p = sim.planes.find(o => o.id === Number(el.dataset.id) && o.alive); if (!p) return;
-    if (p.state === 'landed' && !p.next) { const at = launchSpot(); Sim.planeTo(sim, p, at.x, at.y); toast(p.name + (p.state === 'landed' ? ' will launch when repaired' : ' is taking off'), 'blue'); }
-    if (!e.shiftKey) selected.clear();
+    if (p.state === 'landed' && !p.next) launchPlane(p);
+    if (!queuing(e)) selected.clear();
     selected.add(p.id); inspected = null;
     refreshPanel(); refreshRoster(); el.blur();
   });
@@ -2585,7 +2637,7 @@
     const b = e.target.closest('[data-barrage]'); if (b) { planBarrage(b.dataset.barrage); return; }
     if (e.target.closest('#planGo')) { planConfirm(); return; }
     if (e.target.closest('#planCancelDraft')) { arm(null); return; }
-    const li = e.target.closest('li[data-id]'); if (li) { const u = unitById(Number(li.dataset.id)); if (u) planToggle(u, e.shiftKey); }
+    const li = e.target.closest('li[data-id]'); if (li) { const u = unitById(Number(li.dataset.id)); if (u) planToggle(u, queuing(e)); }
   });
   $('planBar').addEventListener('click', e => { const b = e.target.closest('[data-plan]'); if (b) { planCmd(b.dataset.plan, +b.dataset.id); b.blur(); } });
   $('planReport').addEventListener('click', e => {

@@ -149,6 +149,12 @@
   // failure, the losses of the armies in it, and what the whole front lost over the same minutes.
   let reportsSeen = 0, reportHide = 0;
   const num = n => Math.round(n).toLocaleString('en-US');
+  function exchangeText(yourLoss, enemyLoss) {
+    if (!yourLoss && !enemyLoss) return '';
+    if (!yourLoss) return 'you lost no one';
+    if (!enemyLoss) return 'the enemy lost no one';
+    return enemyLoss >= yourLoss ? 'the enemy lost ' + (enemyLoss / yourLoss).toFixed(1) + ' for each man of yours' : 'you lost ' + (yourLoss / enemyLoss).toFixed(1) + ' for each man of theirs';
+  }
   function reportCard(report) {
     const ours = report.side === 0, front = report.front || null;
     const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
@@ -167,13 +173,14 @@
       if (front.gunsMine || front.gunsTheirs) rows += row('Batteries lost', front.gunsMine, front.gunsTheirs);
       if (front.planesMine || front.planesTheirs) rows += row('Aircraft lost', front.planesMine, front.planesTheirs);
     }
-    const ratio = report.mine > 0 ? (report.theirs / report.mine) : null;
+    // The exchange, always said the way round that gives a number of at least 1 (playtest 13: "0.0 for each man").
+    const yourLoss = ours ? report.mine : report.theirs, enemyLoss = ours ? report.theirs : report.mine;
     const lines = [];
     lines.push(Math.floor(report.time / 60) + ' min ' + (report.time % 60) + ' s');
     if (ours) lines.push('shells fired ' + report.shells);
     if (report.sent) lines.push((ours ? '' : 'they sent ') + report.sent + ' charging part' + (report.sent === 1 ? 'y' : 'ies'));
     if (front && ours) lines.push('points earned ' + num(front.earned));
-    if (ratio !== null) lines.push((ours ? 'the enemy lost ' : 'you lost ') + ratio.toFixed(1) + ' for each man of ' + (ours ? 'yours' : 'theirs'));
+    const exchange = exchangeText(yourLoss, enemyLoss); if (exchange) lines.push(exchange);
     const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
     const detail = [];
     if (!(report.won && !barrageWon) && why) detail.push(why);
