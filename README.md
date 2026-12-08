@@ -14,6 +14,16 @@ A real-time strategy game of trench warfare on the Western Front, played in the 
 
 Or open `index.html` from this repository in a browser. It is one self-contained page with no dependencies. Every battle starts paused so you can look over the field; press `Space` to begin and `?` for every key. You win by destroying the enemy's armies.
 
+### Version
+
+The game is in **alpha**. Every build shows its version at the bottom of the map, for example `v0.1.0-alpha · build 83b0062 2026-12-08`, and again on the opening card and in the Keys card (`?`). It is also in the page as `window.GAME_VERSION` and `window.GAME_BUILD`.
+
+- The version number lives in `src/VERSION`. Bump the minor number (`0.1.0` to `0.2.0`) for a round of new gameplay and the patch number (`0.1.0` to `0.1.1`) for a round of fixes only. It keeps the `-alpha` suffix until the game leaves alpha.
+- The build id is stamped by `src/build.sh`: the short commit hash and that commit's date (UTC). `+dev` means the source had uncommitted changes when it was built; `dev` means it was built outside a git checkout. The live page is built from `main` by the Pages workflow, so its hash is the deployed commit. Set `GAME_BUILD` to override the build id.
+- Every pull request bumps `src/VERSION` and starts its title with the new version, like `[0.1.1-alpha] Fix guns firing out of range`, so you can see which features came in which version. The full rule is in `AGENTS.md`.
+
+When you report a bug, say which version and build you were playing.
+
 ## How the game works
 
 ### Armies are dots
@@ -153,7 +163,7 @@ The game is plain JavaScript with no dependencies. The source is split into one 
 sh src/build.sh && mv src/index.html index.html
 ```
 
-This needs `python3`. See `src/README.md` for where each system lives and how to add a new one.
+This needs `python3`. The build also stamps the version from `src/VERSION` and the commit (see [Version](#version)). See `src/README.md` for where each system lives and how to add a new one.
 
 ## Checks
 
