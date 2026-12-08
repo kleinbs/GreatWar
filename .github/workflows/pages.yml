@@ -1,6 +1,13 @@
 # Publishes the game to GitHub Pages: https://kleinbs.github.io/GreatWar/
 # Runs on every push to main (so every merged pull request), and by hand from the Actions tab.
 # It rebuilds index.html from src/ so the live page always matches the source.
+#
+# Build and deploy are separate jobs, as in GitHub's own Pages starter workflow.
+# The github-pages artifact is uploaded once, by the build job, and is fully
+# saved before deploy starts. If deploy still fails, use "Re-run failed jobs"
+# so only deploy runs again and reuses that one artifact. ("Re-run all jobs"
+# would upload a second github-pages artifact and deploy refuses two.)
+# Or start a fresh run from the Actions tab with "Run workflow".
 name: Deploy to GitHub Pages
 
 on:
@@ -13,27 +20,33 @@ permissions:
   pages: write
   id-token: write
 
+# One deploy at a time. A newer push waits for the running deploy to finish
+# instead of cancelling it halfway, so the live site is never left mid-deploy.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build the page from src/
         run: |
           sh src/build.sh
           mkdir -p _site
           cp src/index.html _site/index.html
-          touch _site/.nojekyll
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
