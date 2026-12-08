@@ -19,6 +19,9 @@
       if (isSelected) {
         ctx.save(); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.lineWidth = 1.5 * onePixel; ctx.strokeStyle = 'rgba(242,194,48,0.75)';
         ctx.beginPath(); ctx.arc(gun.x, gun.y, C.GUN_RANGE, 0, 7); ctx.stroke();
+        // (12-08) On a hill: a second, dashed ring for how far it reaches over low ground.
+        const lowReach = Sim.gunRange(sim, gun, -9999, -9999);
+        if (lowReach > C.GUN_RANGE + 20) { ctx.save(); ctx.setLineDash([3 * onePixel, 7 * onePixel]); ctx.strokeStyle = 'rgba(242,194,48,0.55)'; ctx.beginPath(); ctx.arc(gun.x, gun.y, lowReach, 0, 7); ctx.stroke(); ctx.restore(); }
         ctx.strokeStyle = 'rgba(242,194,48,0.4)'; ctx.beginPath(); ctx.arc(gun.x, gun.y, C.GUN_MIN, 0, 7); ctx.stroke();
         if (gun.order) { ctx.strokeStyle = COLOURS.sel; ctx.beginPath(); ctx.moveTo(gun.x, gun.y); for (const w of gun.order.path || []) ctx.lineTo(w.x, w.y); ctx.lineTo(gun.order.x, gun.order.y); ctx.stroke(); }
         ctx.restore();

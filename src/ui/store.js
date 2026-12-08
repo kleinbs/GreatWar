@@ -40,10 +40,10 @@
     let outOfRange = 0;
     for (const gun of guns) {
       const aimPoint = enemyGun || enemyTrain || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
-      if (!Sim.gunReach(gun, aimPoint.x, aimPoint.y)) outOfRange++;
+      if (!Sim.gunReach(sim, gun, aimPoint.x, aimPoint.y)) outOfRange++;
       Sim.gunTarget(sim, gun, aim);
     }
-    if (outOfRange) toast((outOfRange === 1 && guns.length === 1 ? 'That is' : outOfRange + ' of your batteries are') + ' out of range (' + C.GUN_MIN + ' to ' + C.GUN_RANGE + '). They will hold fire until the target comes in reach, or press Free fire.');
+    if (outOfRange) toast((outOfRange === 1 && guns.length === 1 ? 'That is' : outOfRange + ' of your batteries are') + ' out of range (' + C.GUN_MIN + ' to ' + C.GUN_RANGE + ', further from a hill). They will hold fire until the target comes in reach, or press Free fire.');
     refreshPanel();
   }
   function cmdFreeFire() { leavePlan(selectedGuns()); selectedGuns().forEach(gun => Sim.gunTarget(sim, gun, null)); refreshPanel(); }

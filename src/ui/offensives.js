@@ -66,7 +66,7 @@
       rows.push({ u: army, role, why });
     }
     for (const gun of sim.guns.filter(gun => gun.alive && gun.side === 0)) {
-      const stretch = draft.stretch, inReach = stretch && Sim.gunReach(gun, stretch.x, stretch.y);
+      const stretch = draft.stretch, inReach = stretch && Sim.gunReach(sim, gun, stretch.x, stretch.y);
       rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
     for (const plane of sim.planes.filter(plane => plane.alive && plane.side === 0 && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
@@ -115,7 +115,7 @@
   function planBarRow(plan) {
     const currentPhase = plan.phase === 'assault' && sim.time - plan.zeroAt < 3 ? 'zero' : plan.phase;
     let status = '';
-    if (plan.phase === 'moving') status = 'guns moving up · ' + plan.guns.filter(id => { const gun = unitById(id); return gun && gun.state === 'deployed' && Sim.gunReach(gun, (plan.seen || plan.stretch).x, (plan.seen || plan.stretch).y); }).length + ' of ' + plan.guns.length + ' ready';
+    if (plan.phase === 'moving') status = 'guns moving up · ' + plan.guns.filter(id => { const gun = unitById(id); return gun && gun.state === 'deployed' && Sim.gunReach(sim, gun, (plan.seen || plan.stretch).x, (plan.seen || plan.stretch).y); }).length + ' of ' + plan.guns.length + ' ready';
     else if (plan.phase === 'barrage') status = 'zero hour in ' + Math.max(0, Math.ceil(plan.zero - sim.time)) + ' s';
     else if (plan.phase === 'assault') status = plan.sent.length + ' going over';
     else if (plan.phase === 'exploit') status = Math.max(0, Math.ceil(C.PLAN_EXPLOIT - (sim.time - plan.exploitAt))) + ' s left';

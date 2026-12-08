@@ -36,12 +36,23 @@
       const dirX = dx / length, dirY = dy / length, step = C.CONVOY_SPEED * paceAt(sim, convoy.x, convoy.y, dirX, dirY, true) * dt;
       convoy.x += dirX * Math.min(step, length); convoy.y += dirY * Math.min(step, length); convoy.heading = Math.atan2(dirY, dirX);
       // Wear the ground: every square entered off the roads gets a little more worn.
-      const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), cell = row * track.nx + col;
+      const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), squareHere = row * track.nx + col;
+      let cell = squareHere;
       if (cell !== convoy.cell && col >= 0 && row >= 0 && col < track.nx && row < track.ny) {
-        const prevCell = convoy.offCell; convoy.cell = cell; convoy.offCell = -1;
+        const prevCell = convoy.offCell; convoy.cell = squareHere; convoy.offCell = -1;
         if (!onRoad(sim, convoy.x, convoy.y)) {
+          // (12-08, playtest 11) Wagons passing beside a worn track keep to it: the wear goes on the track next door rather than
+          // starting a new one alongside, so the web of tracks stops spreading every time a battery shifts a little.
+          if (track.w[cell] < C.TRACK_WEAR) {
+            let bestCell = -1, bestWear = C.TRACK_WEAR - 1;
+            for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+              const nc = col + di, nr = row + dj; if ((!di && !dj) || nc < 0 || nr < 0 || nc >= track.nx || nr >= track.ny) continue;
+              const other = nr * track.nx + nc; if (other !== prevCell && track.w[other] > bestWear) { bestWear = track.w[other]; bestCell = other; }
+            }
+            if (bestCell >= 0) cell = bestCell;
+          }
           if (track.w[cell] === 0) track.cells.push(cell);
-          track.w[cell] += 1; track.dx[cell] += dirX; track.dy[cell] += dirY; track.px[cell] += convoy.x; track.py[cell] += convoy.y;   // where the wagons really went through it
+          track.w[cell] += 1; track.dx[cell] += dirX; track.dy[cell] += dirY; track.px[cell] += cell === squareHere ? convoy.x : (cell % track.nx + 0.5) * track.st; track.py[cell] += cell === squareHere ? convoy.y : ((cell / track.nx | 0) + 0.5) * track.st;   // where the wagons really went through it
           if (prevCell != null && prevCell >= 0 && prevCell !== cell) track.next[prevCell] = cell;                     // the track runs on from the square before
           convoy.offCell = cell;
         }
@@ -73,7 +84,7 @@
         let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
         const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
-        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time; gun.lastHitBy = { unit: army, kind: 'army' };
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * gunHillShelter(sim, gun, fromPoint.x, fromPoint.y) * dt; gun.underFire++; gun.rifled = sim.time; gun.lastHitBy = { unit: army, kind: 'army' };
         army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
         if (r < C.GUN_OVERRUN) overrun = army;
       }
@@ -123,7 +134,7 @@
           if (plan.phase === 'barrage' && !plan.held && plan.zero != null && plan.zero - sim.time <= C.STORM_TIME && !gun.stormNow && !cantStorm(sim, gun)) { gunStorm(sim, gun); gun.stormNow = true; }
           gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
           let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
-          if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
+          if (spot && !gunReach(sim, gun, spot.x, spot.y)) spot = null;
           gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
           if (spot && gun.reload <= 0 && gun.ammo >= 1) {
             fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;

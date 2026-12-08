@@ -13,18 +13,19 @@
       const nextCell = track.next[cell];
       if (nextCell >= 0 && worn(nextCell)) segments.push([cell, nextCell]);
     }
-    ctx.lineCap = 'round';
+    // (12-08, playtest 11) Plain worn earth: one soft brown band, darker down the middle where it is well used. No twin rut
+    // lines, which read as rails or ladders.
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const [cell, nextCell] of segments) {
       const from = cellCentre(cell), to = cellCentre(nextCell), wear = Math.min(track.w[cell], track.w[nextCell]), alpha = Math.min(1, wear / C.TRACK_FULL);
-      ctx.strokeStyle = 'rgba(150,118,72,' + (0.18 + 0.4 * alpha) + ')'; ctx.lineWidth = Math.max(9, 3 * pixel);
+      ctx.strokeStyle = 'rgba(146,118,78,' + (0.14 + 0.3 * alpha) + ')'; ctx.lineWidth = Math.max(8, 3 * pixel);
       ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
     }
-    // Wheel ruts along the worn stretches, drawn after so the joins stay clean.
     for (const [cell, nextCell] of segments) {
       const wear = Math.min(track.w[cell], track.w[nextCell]); if (wear < C.TRACK_WEAR) continue;
-      const from = cellCentre(cell), to = cellCentre(nextCell), alpha = Math.min(1, wear / C.TRACK_FULL), length = Math.hypot(to.x - from.x, to.y - from.y) || 1, normalX = -(to.y - from.y) / length, normalY = (to.x - from.x) / length;
-      ctx.strokeStyle = 'rgba(96,72,40,' + (0.2 + 0.35 * alpha) + ')'; ctx.lineWidth = Math.max(1.2, 0.8 * pixel);
-      for (const offset of [-2.6, 2.6]) { ctx.beginPath(); ctx.moveTo(from.x + normalX * offset, from.y + normalY * offset); ctx.lineTo(to.x + normalX * offset, to.y + normalY * offset); ctx.stroke(); }
+      const from = cellCentre(cell), to = cellCentre(nextCell), alpha = Math.min(1, wear / C.TRACK_FULL);
+      ctx.strokeStyle = 'rgba(112,88,56,' + (0.08 + 0.2 * alpha) + ')'; ctx.lineWidth = Math.max(4, 1.6 * pixel);
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
     }
     ctx.lineCap = 'butt';
   }

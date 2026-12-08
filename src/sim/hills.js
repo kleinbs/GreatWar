@@ -26,5 +26,9 @@
   }
   // Height advantage of `a` over `e` (0 to 1), counted for more when `a` is dug in up there.
   const highGround = (army, enemy) => clamp((army.hillHeight || 0) - (enemy.hillHeight || 0), 0, 1) * (army.entrenched ? C.HILL_DUG : 1);
+  // (12-08 Brian) Guns get the hill bonus too: a battery higher than the spot it fires at reaches further (same scale as rifles).
+  const gunRange = (sim, gun, x, y) => C.GUN_RANGE * (1 + C.HILL_RANGE * clamp(heightAt(sim, gun.x, gun.y) - heightAt(sim, x, y), 0, 1));
+  // ... and is sheltered by its height from fire coming up from below: the share of damage it still takes.
+  const gunHillShelter = (sim, gun, fromX, fromY) => 1 - C.HILL_DEF * clamp(heightAt(sim, gun.x, gun.y) - heightAt(sim, fromX, fromY), 0, 1);
   const rangeOf = (army, enemy) => C.FIRE * (1 + C.HILL_RANGE * (enemy ? highGround(army, enemy) : 0));
 

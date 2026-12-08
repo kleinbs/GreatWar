@@ -341,6 +341,9 @@
       if (isSelected) {
         ctx.save(); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.lineWidth = 1.5 * onePixel; ctx.strokeStyle = 'rgba(242,194,48,0.75)';
         ctx.beginPath(); ctx.arc(gun.x, gun.y, C.GUN_RANGE, 0, 7); ctx.stroke();
+        // (12-08) On a hill: a second, dashed ring for how far it reaches over low ground.
+        const lowReach = Sim.gunRange(sim, gun, -9999, -9999);
+        if (lowReach > C.GUN_RANGE + 20) { ctx.save(); ctx.setLineDash([3 * onePixel, 7 * onePixel]); ctx.strokeStyle = 'rgba(242,194,48,0.55)'; ctx.beginPath(); ctx.arc(gun.x, gun.y, lowReach, 0, 7); ctx.stroke(); ctx.restore(); }
         ctx.strokeStyle = 'rgba(242,194,48,0.4)'; ctx.beginPath(); ctx.arc(gun.x, gun.y, C.GUN_MIN, 0, 7); ctx.stroke();
         if (gun.order) { ctx.strokeStyle = COLOURS.sel; ctx.beginPath(); ctx.moveTo(gun.x, gun.y); for (const w of gun.order.path || []) ctx.lineTo(w.x, w.y); ctx.lineTo(gun.order.x, gun.order.y); ctx.stroke(); }
         ctx.restore();
@@ -781,7 +784,7 @@
         const outline = { x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH };
         ctx.setLineDash([6 * size, 6 * size]); drawTrench(outline, 1, 0.7, 'rgba(29,79,145,0.8)'); if (job.progress > 0) drawTrench(outline, job.progress, 0.9, COLOURS.trench); ctx.setLineDash([]);
       }
-      if (isSelected || job.state === 'working') {
+      if (isSelected || job.state === 'working' || job.state === 'working under fire') {
         ctx.strokeStyle = 'rgba(29,79,145,0.7)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]);
         ctx.beginPath(); ctx.moveTo(army.x, army.y); ctx.lineTo(site.x, site.y); ctx.stroke(); ctx.setLineDash([]);
       }
@@ -816,7 +819,7 @@
       });
     }
     // Enemy engineers at work, where you can see them, show a small pick.
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && army.job.state === 'working' && spottedIds.has(army.id)) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && /^working/.test(army.job.state) && spottedIds.has(army.id)) {
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
@@ -891,7 +894,7 @@
   function jobText(army) {
     const job = army.job, waiting = army.jobQueue ? army.jobQueue.length : 0, more = waiting ? ' · ' + waiting + ' queued' : '';
     if (!job) return waiting ? 'next job ' + (army.jobWait ? 'waiting: ' + army.jobWait : 'starting') + more : 'no job';
-    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' (' + job.state + ')') + more;
+    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : job.state === 'working under fire' ? ' ' + Math.round(job.progress * 100) + '% (under fire, a quarter pace)' : ' (' + job.state + ')') + more;
   }
   function refreshEngineerButtons(armies) {
     const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
@@ -1595,7 +1598,7 @@
         (gun.ammo < 1 ? ' · <span class="warn">out of shells</span>' : '') + (foe ? '' : (count => count ? ' · ' + count + ' shell ' + (count === 1 ? 'convoy' : 'convoys') + ' on the way' : '')(sim.convoys.filter(convoy => convoy.gun === gun.id).length)) +
         (gun.state === 'deployed' ? ' · ranging in ' + Math.round(Math.min(1, gun.laid / C.GUN_ZERO_TIME) * 100) + '%' : '')) +
       (gun.underFire ? ' · <span class="warn">under rifle fire</span>' : sim.time - (gun.shelled || -99) < 5 ? ' · <span class="warn">under shellfire</span>' : '') +
-      (foe ? '' : ' · range ' + C.GUN_MIN + ' to ' + C.GUN_RANGE);
+      (foe ? '' : ' · range ' + C.GUN_MIN + ' to ' + C.GUN_RANGE + ((reach => reach > C.GUN_RANGE + 20 ? ' (up to ' + reach + ' at targets below it on this hill)' : '')(Math.round(Sim.gunRange(sim, gun, -9999, -9999)))));
   }
 
   function refreshPanel() {
@@ -1964,10 +1967,10 @@
     let outOfRange = 0;
     for (const gun of guns) {
       const aimPoint = enemyGun || enemyTrain || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
-      if (!Sim.gunReach(gun, aimPoint.x, aimPoint.y)) outOfRange++;
+      if (!Sim.gunReach(sim, gun, aimPoint.x, aimPoint.y)) outOfRange++;
       Sim.gunTarget(sim, gun, aim);
     }
-    if (outOfRange) toast((outOfRange === 1 && guns.length === 1 ? 'That is' : outOfRange + ' of your batteries are') + ' out of range (' + C.GUN_MIN + ' to ' + C.GUN_RANGE + '). They will hold fire until the target comes in reach, or press Free fire.');
+    if (outOfRange) toast((outOfRange === 1 && guns.length === 1 ? 'That is' : outOfRange + ' of your batteries are') + ' out of range (' + C.GUN_MIN + ' to ' + C.GUN_RANGE + ', further from a hill). They will hold fire until the target comes in reach, or press Free fire.');
     refreshPanel();
   }
   function cmdFreeFire() { leavePlan(selectedGuns()); selectedGuns().forEach(gun => Sim.gunTarget(sim, gun, null)); refreshPanel(); }
@@ -1995,18 +1998,19 @@
       const nextCell = track.next[cell];
       if (nextCell >= 0 && worn(nextCell)) segments.push([cell, nextCell]);
     }
-    ctx.lineCap = 'round';
+    // (12-08, playtest 11) Plain worn earth: one soft brown band, darker down the middle where it is well used. No twin rut
+    // lines, which read as rails or ladders.
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const [cell, nextCell] of segments) {
       const from = cellCentre(cell), to = cellCentre(nextCell), wear = Math.min(track.w[cell], track.w[nextCell]), alpha = Math.min(1, wear / C.TRACK_FULL);
-      ctx.strokeStyle = 'rgba(150,118,72,' + (0.18 + 0.4 * alpha) + ')'; ctx.lineWidth = Math.max(9, 3 * pixel);
+      ctx.strokeStyle = 'rgba(146,118,78,' + (0.14 + 0.3 * alpha) + ')'; ctx.lineWidth = Math.max(8, 3 * pixel);
       ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
     }
-    // Wheel ruts along the worn stretches, drawn after so the joins stay clean.
     for (const [cell, nextCell] of segments) {
       const wear = Math.min(track.w[cell], track.w[nextCell]); if (wear < C.TRACK_WEAR) continue;
-      const from = cellCentre(cell), to = cellCentre(nextCell), alpha = Math.min(1, wear / C.TRACK_FULL), length = Math.hypot(to.x - from.x, to.y - from.y) || 1, normalX = -(to.y - from.y) / length, normalY = (to.x - from.x) / length;
-      ctx.strokeStyle = 'rgba(96,72,40,' + (0.2 + 0.35 * alpha) + ')'; ctx.lineWidth = Math.max(1.2, 0.8 * pixel);
-      for (const offset of [-2.6, 2.6]) { ctx.beginPath(); ctx.moveTo(from.x + normalX * offset, from.y + normalY * offset); ctx.lineTo(to.x + normalX * offset, to.y + normalY * offset); ctx.stroke(); }
+      const from = cellCentre(cell), to = cellCentre(nextCell), alpha = Math.min(1, wear / C.TRACK_FULL);
+      ctx.strokeStyle = 'rgba(112,88,56,' + (0.08 + 0.2 * alpha) + ')'; ctx.lineWidth = Math.max(4, 1.6 * pixel);
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
     }
     ctx.lineCap = 'butt';
   }
@@ -2095,7 +2099,7 @@
       rows.push({ u: army, role, why });
     }
     for (const gun of sim.guns.filter(gun => gun.alive && gun.side === 0)) {
-      const stretch = draft.stretch, inReach = stretch && Sim.gunReach(gun, stretch.x, stretch.y);
+      const stretch = draft.stretch, inReach = stretch && Sim.gunReach(sim, gun, stretch.x, stretch.y);
       rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
     for (const plane of sim.planes.filter(plane => plane.alive && plane.side === 0 && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
@@ -2144,7 +2148,7 @@
   function planBarRow(plan) {
     const currentPhase = plan.phase === 'assault' && sim.time - plan.zeroAt < 3 ? 'zero' : plan.phase;
     let status = '';
-    if (plan.phase === 'moving') status = 'guns moving up · ' + plan.guns.filter(id => { const gun = unitById(id); return gun && gun.state === 'deployed' && Sim.gunReach(gun, (plan.seen || plan.stretch).x, (plan.seen || plan.stretch).y); }).length + ' of ' + plan.guns.length + ' ready';
+    if (plan.phase === 'moving') status = 'guns moving up · ' + plan.guns.filter(id => { const gun = unitById(id); return gun && gun.state === 'deployed' && Sim.gunReach(sim, gun, (plan.seen || plan.stretch).x, (plan.seen || plan.stretch).y); }).length + ' of ' + plan.guns.length + ' ready';
     else if (plan.phase === 'barrage') status = 'zero hour in ' + Math.max(0, Math.ceil(plan.zero - sim.time)) + ' s';
     else if (plan.phase === 'assault') status = plan.sent.length + ' going over';
     else if (plan.phase === 'exploit') status = Math.max(0, Math.ceil(C.PLAN_EXPLOIT - (sim.time - plan.exploitAt))) + ' s left';

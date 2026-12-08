@@ -101,6 +101,9 @@ const Sim = (() => {
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
     // (12-08) Storm of steel: for a short time a battery fires as fast as the crews can load, emptying its stock. All guesses.
+    // (12-08 Brian) Engineers wiring or bunkering a trench work in its cover: they keep at it under fire, slowly, and lose few men.
+    ENG_COVER: 0.15,           // share of normal losses (rifles and shells) they take while at work on the trench (guess for "minimal")
+    ENG_COVER_RATE: 0.25,      // work pace under fire (Brian)
     STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
     STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
     STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
@@ -602,6 +605,10 @@ const Sim = (() => {
   }
   // Height advantage of `a` over `e` (0 to 1), counted for more when `a` is dug in up there.
   const highGround = (army, enemy) => clamp((army.hillHeight || 0) - (enemy.hillHeight || 0), 0, 1) * (army.entrenched ? C.HILL_DUG : 1);
+  // (12-08 Brian) Guns get the hill bonus too: a battery higher than the spot it fires at reaches further (same scale as rifles).
+  const gunRange = (sim, gun, x, y) => C.GUN_RANGE * (1 + C.HILL_RANGE * clamp(heightAt(sim, gun.x, gun.y) - heightAt(sim, x, y), 0, 1));
+  // ... and is sheltered by its height from fire coming up from below: the share of damage it still takes.
+  const gunHillShelter = (sim, gun, fromX, fromY) => 1 - C.HILL_DEF * clamp(heightAt(sim, gun.x, gun.y) - heightAt(sim, fromX, fromY), 0, 1);
   const rangeOf = (army, enemy) => C.FIRE * (1 + C.HILL_RANGE * (enemy ? highGround(army, enemy) : 0));
 
   // FILE sim/forests.js : forests: where the woods are, the cover they give, and shellfire stripping them.
@@ -1086,10 +1093,26 @@ const Sim = (() => {
     for (const ids of net.mainNodes) candidates.push(ids[clamp(k, 0, ids.length - 1)]);
     for (const i of nodesNear(net, x, y, C.LANE_REACH)) if (net.keys[i][0] === 'l') candidates.push(i);
     let share = 0, best = null, bestScore = -Infinity; const open = [];
+    // (12-08, playtest 11) The men leave the road at that node and cross country to the army: a road only counts if that
+    // last stretch is clear of the enemy too. Before, a main road far off "level with" the army counted as open while
+    // every group sent along it walked into the enemy on the way across.
+    const legClear = new Map();
+    const clearLeg = node => {
+      if (legClear.has(node)) return legClear.get(node);
+      const fromX = net.xs[node], fromY = net.ys[node], length = dist(fromX, fromY, x, y), steps = Math.ceil(length / 40);
+      let clear = true;
+      for (let i = 0; i <= steps && clear; i++) {
+        const t = steps ? i / steps : 0, px = fromX + (x - fromX) * t, py = fromY + (y - fromY) * t;
+        if (dist(px, py, x, y) < C.OWN_LINE) continue;                       // close to the army its own line covers them
+        if (enemyClear(sim, side, px, py, true) < C.INTERCEPT + 15) clear = false;
+      }
+      legClear.set(node, clear); return clear;
+    };
     perRoad.forEach((reach, r) => {
       let top = 0;
       for (const node of candidates) {
         const quality = reach.quality[node]; if (!quality) continue;
+        if (!clearLeg(node)) continue;
         if (quality > top) top = quality;
         const score = quality * 10000 - dist(net.xs[node], net.ys[node], x, y);
         if (score > bestScore) { bestScore = score; best = { road: r, node }; }
@@ -2417,7 +2440,8 @@ const Sim = (() => {
     }
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
-    exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));   // shooting uphill: the height shelters them, more so in a trench
+    exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));
+    if (enemy.underCover) exposure *= C.ENG_COVER;                      // engineers at work in a trench's cover   // shooting uphill: the height shelters them, more so in a trench
     const hurt = C.FIRE_K * men * firepower * exposure * dt;
     enemy.pending += hurt; credit(sim, army, 'army', 'men', hurt); enemy.lastHitBy = { unit: army, kind: 'army' };
   }
@@ -2545,32 +2569,32 @@ const Sim = (() => {
         // The nearest stretch of the army in range: a random man there.
         let best = null, bestDist = Infinity;
         for (let k = 0; k < 6; k++) { const dot = army.dots[Math.floor(sim.rand() * army.dots.length)], range = dist(gun.x, gun.y, dot.x, dot.y); if (range >= C.GUN_MIN && range < bestDist) { bestDist = range; best = dot; } }
-        if (best && bestDist <= C.GUN_RANGE) point = { x: best.x, y: best.y };
+        if (best && bestDist <= gunRange(sim, gun, best.x, best.y)) point = { x: best.x, y: best.y };
       }
     } else point = { x: aim.x, y: aim.y };
     if (!point) return null;
     const range = dist(gun.x, gun.y, point.x, point.y);
-    return range >= C.GUN_MIN && range <= C.GUN_RANGE ? point : null;
+    return range >= C.GUN_MIN && range <= gunRange(sim, gun, point.x, point.y) ? point : null;
   }
   // A battery left to itself shoots at whatever is worth most: troops caught in the open first, then
   // enemy batteries, and a trench only when nothing better is in reach.
   function pickTarget(sim, gun) {
     let best = null, bestScore = 0;
     for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && sees(sim, gun.side, army)) {   // only what its side can see
-      let range = Infinity; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= C.GUN_MIN && distance < range) range = distance; }
-      if (range > C.GUN_RANGE) continue;
+      let range = Infinity; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= C.GUN_MIN && distance <= gunRange(sim, gun, point.x, point.y) && distance < range) range = distance; }
+      if (range === Infinity) continue;
       const value = army.dots.length * (army.entrenched ? 0.25 : army.digging ? 0.6 : army.mode === 'column' ? 1.3 : 1);
       const score = value / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { army: army.id }; }
     }
     for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun)) {
-      const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > gunRange(sim, gun, enemyGun.x, enemyGun.y)) continue;
       const score = (enemyGun.state === 'deployed' ? 200 : 120) / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { gun: enemyGun.id }; }
     }
     // Trains on the line: a supply train coming in is worth a lot, an armoured train more.
     for (const train of sim.trains) if (train.alive && train.side !== gun.side && train.y > 0 && train.y < C.H && sees(sim, gun.side, train)) {
-      const range = dist(gun.x, gun.y, train.x, train.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const range = dist(gun.x, gun.y, train.x, train.y); if (range < C.GUN_MIN || range > gunRange(sim, gun, train.x, train.y)) continue;
       const score = (train.kind === 'armoured' ? 260 : train.arrived ? 60 : 160) / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { train: train.id }; }
     }
@@ -2617,7 +2641,8 @@ const Sim = (() => {
       } else if (army.mode === 'column') killChance = C.GUN_KILL_COLUMN * (army.rout ? C.ROUT_COVER : 1);
       else if (army.digging && !army.digAt) killChance = C.GUN_KILL_OPEN - (C.GUN_KILL_OPEN - C.GUN_KILL_DUG) * army.dig * 0.5;
       else killChance = C.GUN_KILL_OPEN;
-      killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);   // trees take some of the blast, while they stand
+      killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);
+      if (army.underCover) killChance *= C.ENG_COVER;   // trees take some of the blast, while they stand
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
         const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
@@ -2636,7 +2661,7 @@ const Sim = (() => {
     }
     for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== shell.side) {
       const d = dist(enemyGun.x, enemyGun.y, shell.x, shell.y);
-      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; const owner = shellOwner(sim, shell.from); if (owner) enemyGun.lastHitBy = owner; }
+      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST) * gunHillShelter(sim, enemyGun, shell.x0, shell.y0); enemyGun.shelled = sim.time; const owner = shellOwner(sim, shell.from); if (owner) enemyGun.lastHitBy = owner; }
     }
   }
   // FILE sim/convoys.js : shell convoys that keep the guns supplied, and per-tick gun updates.
@@ -2677,12 +2702,23 @@ const Sim = (() => {
       const dirX = dx / length, dirY = dy / length, step = C.CONVOY_SPEED * paceAt(sim, convoy.x, convoy.y, dirX, dirY, true) * dt;
       convoy.x += dirX * Math.min(step, length); convoy.y += dirY * Math.min(step, length); convoy.heading = Math.atan2(dirY, dirX);
       // Wear the ground: every square entered off the roads gets a little more worn.
-      const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), cell = row * track.nx + col;
+      const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), squareHere = row * track.nx + col;
+      let cell = squareHere;
       if (cell !== convoy.cell && col >= 0 && row >= 0 && col < track.nx && row < track.ny) {
-        const prevCell = convoy.offCell; convoy.cell = cell; convoy.offCell = -1;
+        const prevCell = convoy.offCell; convoy.cell = squareHere; convoy.offCell = -1;
         if (!onRoad(sim, convoy.x, convoy.y)) {
+          // (12-08, playtest 11) Wagons passing beside a worn track keep to it: the wear goes on the track next door rather than
+          // starting a new one alongside, so the web of tracks stops spreading every time a battery shifts a little.
+          if (track.w[cell] < C.TRACK_WEAR) {
+            let bestCell = -1, bestWear = C.TRACK_WEAR - 1;
+            for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+              const nc = col + di, nr = row + dj; if ((!di && !dj) || nc < 0 || nr < 0 || nc >= track.nx || nr >= track.ny) continue;
+              const other = nr * track.nx + nc; if (other !== prevCell && track.w[other] > bestWear) { bestWear = track.w[other]; bestCell = other; }
+            }
+            if (bestCell >= 0) cell = bestCell;
+          }
           if (track.w[cell] === 0) track.cells.push(cell);
-          track.w[cell] += 1; track.dx[cell] += dirX; track.dy[cell] += dirY; track.px[cell] += convoy.x; track.py[cell] += convoy.y;   // where the wagons really went through it
+          track.w[cell] += 1; track.dx[cell] += dirX; track.dy[cell] += dirY; track.px[cell] += cell === squareHere ? convoy.x : (cell % track.nx + 0.5) * track.st; track.py[cell] += cell === squareHere ? convoy.y : ((cell / track.nx | 0) + 0.5) * track.st;   // where the wagons really went through it
           if (prevCell != null && prevCell >= 0 && prevCell !== cell) track.next[prevCell] = cell;                     // the track runs on from the square before
           convoy.offCell = cell;
         }
@@ -2714,7 +2750,7 @@ const Sim = (() => {
         let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
         const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
-        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time; gun.lastHitBy = { unit: army, kind: 'army' };
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * gunHillShelter(sim, gun, fromPoint.x, fromPoint.y) * dt; gun.underFire++; gun.rifled = sim.time; gun.lastHitBy = { unit: army, kind: 'army' };
         army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
         if (r < C.GUN_OVERRUN) overrun = army;
       }
@@ -2764,7 +2800,7 @@ const Sim = (() => {
           if (plan.phase === 'barrage' && !plan.held && plan.zero != null && plan.zero - sim.time <= C.STORM_TIME && !gun.stormNow && !cantStorm(sim, gun)) { gunStorm(sim, gun); gun.stormNow = true; }
           gun.laid += dt; gun.planFire = planAim.hold ? 'hold' : plan.phase;
           let spot = planAim.pt || (planAim.aim ? aimAt(sim, gun, planAim.aim) : null);
-          if (spot && !gunReach(gun, spot.x, spot.y)) spot = null;
+          if (spot && !gunReach(sim, gun, spot.x, spot.y)) spot = null;
           gun.target = planAim.aim || null; gun.firing = !!spot && gun.ammo >= 1;
           if (spot && gun.reload <= 0 && gun.ammo >= 1) {
             fireGun(sim, gun, spot); gun.ammo -= 1; plan.shells++;
@@ -3048,10 +3084,10 @@ const Sim = (() => {
     const arrivalTime = {}; let lastArrival = 0;
     for (const id of spec.guns) {
       const gun = gunById(sim, id); if (!gun) continue;
-      const range = dist(gun.x, gun.y, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= C.GUN_RANGE;
+      const range = dist(gun.x, gun.y, stretch.x, stretch.y), reach = gunRange(sim, gun, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= reach;
       let wait = 0;
       if (!(inRange && gun.state === 'deployed')) {
-        const moveDist = range > C.GUN_RANGE ? range - C.GUN_RANGE * 0.8 : range < C.GUN_MIN ? C.GUN_MIN + 250 - range : 0;
+        const moveDist = range > reach ? range - reach * 0.8 : range < C.GUN_MIN ? C.GUN_MIN + 250 - range : 0;
         wait = moveDist / (C.GUN_SPEED * 0.9) + (gun.state === 'setup' ? gun.t || 0 : C.GUN_SETUP) + (gun.state === 'deployed' && moveDist > 0 ? C.GUN_TEARDOWN : 0);
         if (gun.state === 'setup' && !moveDist) wait = gun.t || 0;
       }
@@ -3061,7 +3097,7 @@ const Sim = (() => {
     const openAt = Math.max(Math.min(lastArrival, C.PLAN_MOVE_MAX), C.PLAN_MIN - duration);
     for (const id of spec.guns) {
       const gun = gunById(sim, id); if (!gun) continue;
-      const range = dist(gun.x, gun.y, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= C.GUN_RANGE;
+      const range = dist(gun.x, gun.y, stretch.x, stretch.y), reach = gunRange(sim, gun, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= reach;
       if (inRange && gun.state === 'deployed') ready++;
       const fireFor = Math.max(0, duration - Math.max(0, arrivalTime[id] - openAt));
       if (fireFor < duration) late++;
@@ -3071,7 +3107,7 @@ const Sim = (() => {
       const shellCount = Math.min((fireFor - stormFor) / reload + stormFor / (gunReload(gun) * C.STORM_RELOAD), gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
       shells += shellCount;
       // Share of shells that burst among the men on the stretch: tighter the nearer and better ranged in, much tighter spotted.
-      const clampedRange = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
+      const clampedRange = Math.max(C.GUN_MIN, Math.min(reach, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
       hits += shellCount * clamp(1.1 * C.GUN_BLAST / (scatter + C.GUN_BLAST * 0.6), 0.15, 0.95);
     }
     const wire = Math.max(0, (target.wire || 0) - hits * C.WIRE_SHELL);
@@ -3179,11 +3215,16 @@ const Sim = (() => {
     let dx = gun.x - stretch.x, dy = gun.y - stretch.y, distance = Math.hypot(dx, dy) || 1; dx /= distance; dy /= distance;
     const rearward = plan.side === 0 ? -1 : 1;
     if (dx * rearward < 0.3) { dx = rearward * 0.8; dy = dy < 0 ? -0.6 : 0.6; }
-    for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) {
-      const x = clamp(stretch.x + dx * range, 60, C.W - 60), y = clamp(stretch.y + dy * range, 60, C.H - 60);
-      if (enemyClear(sim, plan.side, x, y) > C.FIRE + 150) return { x, y };
+    // (12-08) The highest ground in reach of the stretch, else the first spot that works.
+    let first = null, high = null, highScore = 0.08;
+    for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) for (const side of [0, -250, 250]) {
+      const x = clamp(stretch.x + dx * range - dy * side, 60, C.W - 60), y = clamp(stretch.y + dy * range + dx * side, 60, C.H - 60);
+      if (enemyClear(sim, plan.side, x, y) <= C.FIRE + 150 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
+      if (!first) first = { x, y };
+      const height = heightAt(sim, x, y) - heightAt(sim, stretch.x, stretch.y);
+      if (height > highScore) { highScore = height; high = { x, y }; }
     }
-    return null;
+    return high || first;
   }
   // What a battery in a live plan does this moment: { hold } to save its shells, { pt } to fire there, or null for its own choice.
   function planGunAim(sim, gun) {
@@ -3200,7 +3241,7 @@ const Sim = (() => {
       if (stay) return { pt: stretchPoint(sim, plan) };
       if (gunIndex % 3 === 1) {
         let best = null, bestDist = Infinity;
-        for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun) && gunReach(gun, enemyGun.x, enemyGun.y)) { const distance = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (distance < bestDist) { bestDist = distance; best = enemyGun; } }
+        for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun) && gunReach(sim, gun, enemyGun.x, enemyGun.y)) { const distance = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (distance < bestDist) { bestDist = distance; best = enemyGun; } }
         if (best) return { pt: { x: best.x, y: best.y } };
       }
       return { pt: stretchPoint(sim, plan, C.PLAN_LIFT) };
@@ -3246,12 +3287,12 @@ const Sim = (() => {
           plan.moveAt = sim.time;
           const stretch = stretchNow(sim, plan);
           for (const id of plan.guns) {
-            const gun = gunById(sim, id), inReach = gunReach(gun, stretch.x, stretch.y);
+            const gun = gunById(sim, id), inReach = gunReach(sim, gun, stretch.x, stretch.y);
             if (gun.state === 'limbered' && !gun.order) { if (inReach) gunDeploy(sim, gun); else { const spot = planGunSpot(sim, plan, gun); if (spot) gunMove(sim, gun, spot.x, spot.y, true); } }
             else if ((gun.state === 'deployed' || gun.state === 'setup') && !inReach && !gun.next) { const spot = planGunSpot(sim, plan, gun); if (spot) gunMove(sim, gun, spot.x, spot.y, true); }
           }
         }
-        for (const id of plan.guns) { const gun = gunById(sim, id), stretch = plan.seen || plan.stretch; if (gun.state === 'deployed' && gunReach(gun, stretch.x, stretch.y)) ready++; }
+        for (const id of plan.guns) { const gun = gunById(sim, id), stretch = plan.seen || plan.stretch; if (gun.state === 'deployed' && gunReach(sim, gun, stretch.x, stretch.y)) ready++; }
         const allUp = ready === plan.guns.length, duration = BARRAGES[plan.barrage].len;
         // The barrage opens once every gun is up (or the wait has run too long), timed so zero hour is never sooner than the shortest countdown.
         if (!plan.held && (allUp || sim.time - plan.t0 > C.PLAN_MOVE_MAX) && sim.time >= plan.t0 + C.PLAN_MIN - duration) {
@@ -3558,11 +3599,14 @@ const Sim = (() => {
   }
   function updateEngineers(sim, dt) {
     for (const army of sim.armies) if (army.alive && army.engineer && !army.job && army.jobQueue && army.jobQueue.length && !army.rout) startNextJob(sim, army);
+    for (const army of sim.armies) if (army.engineer) army.underCover = false;
     for (const army of sim.armies) if (army.alive && army.engineer && army.job) {
       const job = army.job, site = jobSite(sim, army, job);
       if (!site) { cancelJob(sim, army, false, true); continue; }
-      // No work while it is fighting, pinned down or running.
-      if (army.rout || army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4 || disordered(sim, army)) { job.state = 'held up'; continue; }
+      // No work while it is fighting, pinned down or running, except wiring or bunkering a trench: that goes on, slowly, in its cover.
+      const fighting = army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4;
+      const covered = job.kind === 'wire' || job.kind === 'bunker';
+      if (army.rout || disordered(sim, army) || (fighting && !covered)) { job.state = 'held up'; continue; }
       if (army.entrenched) { if (army.leaving <= 0) entrench(sim, army); job.state = 'leaving its trench'; continue; }
       if (army.leaving > 0) { job.state = 'leaving its trench'; continue; }
       if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
@@ -3582,7 +3626,8 @@ const Sim = (() => {
         if (lane.built >= lane.pts.length) { army.job = null; army.order = null; sim.netDirty = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has finished its road', x: site.x, y: site.y }); }
         continue;
       }
-      job.progress += dt / JOB_TIME[job.kind];
+      if (covered) { army.underCover = true; if (fighting) job.state = 'working under fire'; }
+      job.progress += dt / JOB_TIME[job.kind] * (covered && fighting ? C.ENG_COVER_RATE : 1);
       if (job.progress >= 1) { finishJob(sim, army, job, site); army.job = null; }
     }
   }
@@ -3786,7 +3831,7 @@ const Sim = (() => {
   };
 
   // Can this battery hit that point from where it stands?
-  const gunReach = (gun, x, y) => { const range = dist(gun.x, gun.y, x, y); return range >= C.GUN_MIN && range <= C.GUN_RANGE; };
+  const gunReach = (sim, gun, x, y) => { const range = dist(gun.x, gun.y, x, y); return range >= C.GUN_MIN && range <= gunRange(sim, gun, x, y); };
 
   // FILE sim/step.js : step(): advances the whole battle by one tick, calling every system in order.
   function step(sim, dt) {
@@ -3851,5 +3896,5 @@ const Sim = (() => {
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
-    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming };
+    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange };
 })();

@@ -76,32 +76,32 @@
         // The nearest stretch of the army in range: a random man there.
         let best = null, bestDist = Infinity;
         for (let k = 0; k < 6; k++) { const dot = army.dots[Math.floor(sim.rand() * army.dots.length)], range = dist(gun.x, gun.y, dot.x, dot.y); if (range >= C.GUN_MIN && range < bestDist) { bestDist = range; best = dot; } }
-        if (best && bestDist <= C.GUN_RANGE) point = { x: best.x, y: best.y };
+        if (best && bestDist <= gunRange(sim, gun, best.x, best.y)) point = { x: best.x, y: best.y };
       }
     } else point = { x: aim.x, y: aim.y };
     if (!point) return null;
     const range = dist(gun.x, gun.y, point.x, point.y);
-    return range >= C.GUN_MIN && range <= C.GUN_RANGE ? point : null;
+    return range >= C.GUN_MIN && range <= gunRange(sim, gun, point.x, point.y) ? point : null;
   }
   // A battery left to itself shoots at whatever is worth most: troops caught in the open first, then
   // enemy batteries, and a trench only when nothing better is in reach.
   function pickTarget(sim, gun) {
     let best = null, bestScore = 0;
     for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && sees(sim, gun.side, army)) {   // only what its side can see
-      let range = Infinity; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= C.GUN_MIN && distance < range) range = distance; }
-      if (range > C.GUN_RANGE) continue;
+      let range = Infinity; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= C.GUN_MIN && distance <= gunRange(sim, gun, point.x, point.y) && distance < range) range = distance; }
+      if (range === Infinity) continue;
       const value = army.dots.length * (army.entrenched ? 0.25 : army.digging ? 0.6 : army.mode === 'column' ? 1.3 : 1);
       const score = value / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { army: army.id }; }
     }
     for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun)) {
-      const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > gunRange(sim, gun, enemyGun.x, enemyGun.y)) continue;
       const score = (enemyGun.state === 'deployed' ? 200 : 120) / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { gun: enemyGun.id }; }
     }
     // Trains on the line: a supply train coming in is worth a lot, an armoured train more.
     for (const train of sim.trains) if (train.alive && train.side !== gun.side && train.y > 0 && train.y < C.H && sees(sim, gun.side, train)) {
-      const range = dist(gun.x, gun.y, train.x, train.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const range = dist(gun.x, gun.y, train.x, train.y); if (range < C.GUN_MIN || range > gunRange(sim, gun, train.x, train.y)) continue;
       const score = (train.kind === 'armoured' ? 260 : train.arrived ? 60 : 160) / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { train: train.id }; }
     }
@@ -148,7 +148,8 @@
       } else if (army.mode === 'column') killChance = C.GUN_KILL_COLUMN * (army.rout ? C.ROUT_COVER : 1);
       else if (army.digging && !army.digAt) killChance = C.GUN_KILL_OPEN - (C.GUN_KILL_OPEN - C.GUN_KILL_DUG) * army.dig * 0.5;
       else killChance = C.GUN_KILL_OPEN;
-      killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);   // trees take some of the blast, while they stand
+      killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);
+      if (army.underCover) killChance *= C.ENG_COVER;   // trees take some of the blast, while they stand
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
         const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
@@ -167,6 +168,6 @@
     }
     for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== shell.side) {
       const d = dist(enemyGun.x, enemyGun.y, shell.x, shell.y);
-      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; const owner = shellOwner(sim, shell.from); if (owner) enemyGun.lastHitBy = owner; }
+      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST) * gunHillShelter(sim, enemyGun, shell.x0, shell.y0); enemyGun.shelled = sim.time; const owner = shellOwner(sim, shell.from); if (owner) enemyGun.lastHitBy = owner; }
     }
   }

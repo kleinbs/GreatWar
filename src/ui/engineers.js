@@ -79,7 +79,7 @@
         const outline = { x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH };
         ctx.setLineDash([6 * size, 6 * size]); drawTrench(outline, 1, 0.7, 'rgba(29,79,145,0.8)'); if (job.progress > 0) drawTrench(outline, job.progress, 0.9, COLOURS.trench); ctx.setLineDash([]);
       }
-      if (isSelected || job.state === 'working') {
+      if (isSelected || job.state === 'working' || job.state === 'working under fire') {
         ctx.strokeStyle = 'rgba(29,79,145,0.7)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]);
         ctx.beginPath(); ctx.moveTo(army.x, army.y); ctx.lineTo(site.x, site.y); ctx.stroke(); ctx.setLineDash([]);
       }
@@ -114,7 +114,7 @@
       });
     }
     // Enemy engineers at work, where you can see them, show a small pick.
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && army.job.state === 'working' && spottedIds.has(army.id)) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && /^working/.test(army.job.state) && spottedIds.has(army.id)) {
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
@@ -189,7 +189,7 @@
   function jobText(army) {
     const job = army.job, waiting = army.jobQueue ? army.jobQueue.length : 0, more = waiting ? ' · ' + waiting + ' queued' : '';
     if (!job) return waiting ? 'next job ' + (army.jobWait ? 'waiting: ' + army.jobWait : 'starting') + more : 'no job';
-    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' (' + job.state + ')') + more;
+    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : job.state === 'working under fire' ? ' ' + Math.round(job.progress * 100) + '% (under fire, a quarter pace)' : ' (' + job.state + ')') + more;
   }
   function refreshEngineerButtons(armies) {
     const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;

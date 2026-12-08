@@ -93,6 +93,9 @@
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
     // (12-08) Storm of steel: for a short time a battery fires as fast as the crews can load, emptying its stock. All guesses.
+    // (12-08 Brian) Engineers wiring or bunkering a trench work in its cover: they keep at it under fire, slowly, and lose few men.
+    ENG_COVER: 0.15,           // share of normal losses (rifles and shells) they take while at work on the trench (guess for "minimal")
+    ENG_COVER_RATE: 0.25,      // work pace under fire (Brian)
     STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
     STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
     STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
