@@ -4,6 +4,10 @@ Plain JavaScript, no framework. `sh build.sh` joins the files below into one pag
 which is what gets published. Edit the files in `sim/`, `ai/`, `ui/` and `shell.html`;
 `sim.js`, `ai.js`, `ui.js` and `index.html` are build outputs (the headless checks read them).
 
+`VERSION` holds the alpha version number (e.g. `0.1.0-alpha`). `build.sh` stamps it, plus the
+short commit hash and date, into the page: `{{VERSION}}` and `{{BUILD}}` in `shell.html` are
+replaced, and `window.GAME_VERSION` / `window.GAME_BUILD` are set before the game scripts run.
+
 ## Three modules
 
 | Folder | Module | Rule |

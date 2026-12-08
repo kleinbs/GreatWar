@@ -194,6 +194,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .toast { background: rgba(22,27,23,0.9); border-left: 3px solid var(--brass); padding: 4px 10px; border-radius: 3px; font-size: 13px; }
 .toast.blue { border-color: var(--blue); } .toast.red { border-color: var(--red); }
 
+/* Version tag: always on the map, small and faint, never catches clicks. */
+#buildTag { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 1px 7px; border-radius: 3px; background: rgba(15,19,16,0.55); color: var(--muted); font-size: 11px; line-height: 1.4; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; user-select: none; opacity: 0.85; }
+.ver { color: var(--muted); font-size: 12px; margin: 0; }
 #hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 #hint[hidden] { display: none; }
 #panel.enemy { border-left-color: var(--red); }
@@ -213,6 +216,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 @media (max-width: 720px), (pointer: coarse) { #mapBtns { display: flex; } }
 @media (max-width: 720px) {
   #hint { display: none; }
+  #buildTag { left: 6px; bottom: 6px; transform: none; font-size: 10px; max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; }
   #menuBtn, #unitsBtn { display: inline-block; }
   body:not(.menu) header .more { display: none !important; }
   h1 { display: none; }
@@ -296,6 +300,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
     <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
   </div>
+  <div id="buildTag" title="Version and build">v{{VERSION}} · build {{BUILD}}</div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -327,6 +332,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
+      <tr><th>Version</th><td>v{{VERSION}} · build {{BUILD}} (also at the bottom of the map)</td></tr>
       <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
@@ -338,6 +344,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 
   <div class="overlay" id="intro">
     <div class="card">
+      <p class="ver">Empire of the Infantry · v{{VERSION}} · build {{BUILD}}</p>
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
