@@ -15,6 +15,40 @@ The game is in alpha. Its version lives in `src/VERSION` (for example `0.1.0-alp
 
 One version per pull request: don't bump twice in one PR, and don't share a number between two PRs.
 
-## Building
+## Where to edit
 
-Edit the files in `src/sim/`, `src/ai/`, `src/ui/` and `src/shell.html`; the joined `src/*.js` and `index.html` are generated. See `README.md` ("Build" and "Version") and `src/README.md`.
+Change only the files in `src/sim/`, `src/ai/`, `src/ui/` and `src/shell.html` (plus `src/files.json` when you add a file), then run `sh src/build.sh`. Never hand-edit the generated `src/sim.js`, `src/ai.js`, `src/ui.js` or `index.html`: the next build overwrites them. Commit the rebuilt root `index.html` (`sh src/build.sh && mv src/index.html index.html`). `src/README.md` says where each system lives and how to add one.
+
+## Naming
+
+Use plain-English names: `army`, `enemy`, `gun`, `plan`, `bestDistance`, `score`, never short ones like `a`, `e`, `g`, `p`, `bd` or `sc`. Short names are fine only for coordinates and loop indices (`x`, `y`, `dx`, `dy`, `i`, `j`, `k`), `dt`, `sim`, `C`, `ctx` and `cam` (see `src/README.md`, "Naming").
+
+## Checks before opening a pull request
+
+Run these from `src/` after building:
+
+- **Refactors and renames** (anything that should not change play): `node fingerprint.js . 3 600` before and after the change. The output must be identical.
+- **Headless matches**: `node test.js aivai`, plus `turtle`, `rush` or `idle` where the change touches them. No `NaN`, no crash.
+- **Lines never crossing**: `node cross.js`. It must report no crossings.
+- Any check under `src/charge.js`, `src/review-checks.js` or `src/checks5/` to `src/checks9/` that covers the system you changed.
+
+Say in the PR which checks you ran and what they showed.
+
+## Game rules that must always hold
+
+- **Opposing lines and trenches never cross.** An enemy line is a hard boundary: armies, trenches and trench redraws stop short of it.
+- **The computer does not cheat.** It plays under the same fog of war as the player, sees only what its own units, aircraft and roads reveal, and gives orders only through the same commands the player has.
+
+A change that breaks either of these is a bug, even if the owner asked for something that seems to need it: raise it with the owner instead.
+
+## Tuning numbers
+
+Every tuning number lives in `src/sim/tuning.js` (the `C` block), not inline in the code. When you pick a value yourself rather than the owner giving it, list it under "Guessed numbers" in the PR description so the owner can confirm or change it.
+
+## README
+
+When gameplay changes, update `README.md` in the same PR: describe the new rules in plain words and add or retake screenshots in `docs/screenshots/` (`docs/screenshots/capture.js` takes them).
+
+## Playtest
+
+Every round of changes is followed by a playtest of the published build: play it, look for bugs and balance problems, and report findings to the owner before the next round. A playtest is review only; it does not change the code.
