@@ -772,12 +772,13 @@ const Sim = (() => {
     points = smoothLine(points, 3);
     if (meander) {
       // Bends: push each point sideways along a slow wave.
-      const phase = random() * 6.28, rate = meander.rate * (0.75 + random() * 0.5); let travelled = 0;
+      const phase = random() * 6.28, rate = meander.rate * (0.75 + random() * 0.5); let travelled = 0, total = 0;
+      for (let i = 1; i < points.length; i++) total += dist(points[i].x, points[i].y, points[i - 1].x, points[i - 1].y);
       points = points.map((point, i) => {
         if (i === 0 || i === points.length - 1) return point;
         const before = points[i - 1], after = points[i + 1], dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
         travelled += dist(point.x, point.y, before.x, before.y);
-        const push = Math.sin(phase + travelled * rate) * meander.size * Math.min(1, travelled / 200);
+        const push = Math.sin(phase + travelled * rate) * meander.size * Math.min(1, travelled / 200, (total - travelled) / 200);   // straight at both ends, so mouths meet cleanly
         return { x: point.x - dy / length * push, y: point.y + dx / length * push };
       });
       points = smoothLine(points, 1);
@@ -837,27 +838,42 @@ const Sim = (() => {
     }
   }
   // Streams rise on a hillside and run downhill to a river, another stream or the map edge, whichever is nearest.
+  // A stream rises off the map at the north or south edge and runs, downhill where it can, until it meets a river
+  // (or a stream already running to one, or off the map) or leaves the map again by the far edge. It never starts or stops in the middle of a field.
   function layStreams(sim, random) {
     const count = C.STREAMS_MIN + Math.floor(random() * (C.STREAMS_MAX - C.STREAMS_MIN + 1));
-    const originals = sim.hills.filter((hill, i) => i % 2 === 0);
-    for (let n = 0; n < count; n++) {
-      let springX, springY;
-      if (originals.length && random() < 0.75) {
-        const hill = originals[Math.floor(random() * originals.length)], angle = random() * 6.28, reach = 0.45 + random() * 0.45;
-        springX = hill.x + Math.cos(angle) * hill.rx * reach; springY = hill.y + Math.sin(angle) * hill.ry * reach;
-      } else { springX = C.W * (0.15 + random() * 0.33); springY = C.H * (0.12 + random() * 0.76); }
-      springX = clamp(springX, 150, C.W / 2 - 60); springY = clamp(springY, 80, C.H - 80);
-      if (waterKindRaw(sim, springX, springY)) continue;
+    for (let n = 0, tries = 0; n < count && tries < count * 4; tries++) {
+      const fromNorth = random() < 0.5;
+      const springX = C.W * (0.08 + random() * 0.34), springY = fromNorth ? -30 : C.H + 30;
+      const offMap = (x, y) => x < 0 || y < 0 || x > C.W || y > C.H;
+      const ownEdge = (x, y) => fromNorth ? y < 0 : y > C.H;
+      // It leaves the map only by the far edge (north to south or south to north), or ends in a river, or joins a stream
+      // that already runs to one, well away from its source.
+      const wetNear = (x, y) => waterKindRaw(sim, x, y) > 0 || [[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dy]) => waterKindRaw(sim, x + dx, y + dy) > 0);
+      const goal = (x, y) => (!offMap(x, y) && dist(x, y, springX, springY) > 450 && wetNear(x, y))
+        || (offMap(x, y) && x > 0 && x < C.W / 2 && !ownEdge(x, y));
       const wander = wanderField(random);
-      const downhill = (from, to) => 1 + 40 * Math.max(0, heightAt(sim, to.x, to.y) - heightAt(sim, from.x, from.y)) + 0.5 * (1 + wander(to.x, to.y));
-      const goal = (x, y) => x < 0 || y < 0 || x > C.W || y > C.H || (waterKindRaw(sim, x, y) > 0 && dist(x, y, springX, springY) > 60);
-      const line = waterCourse(sim, random, springX, springY, goal, downhill, { size: 10, rate: 0.03 });
-      if (!line || line.length < 6 || line.length > 400) continue;
-      // Into the river or stream it meets, a little way, so the mouths join up.
-      const stream = { kind: 'stream', width: C.STREAM_WIDTH, pts: line };
-      sim.waterways.push(stream, { kind: 'stream', width: C.STREAM_WIDTH, pts: line.map(mirrorPoint) });
-      // Paint it now, so the next stream can run into this one.
-      paintWaterway(sim, stream); paintWaterway(sim, sim.waterways[sim.waterways.length - 1]);
+      const stepCost = (from, to) => {
+        let cost = 1 + 40 * Math.max(0, heightAt(sim, to.x, to.y) - heightAt(sim, from.x, from.y)) + 0.5 * (1 + wander(to.x, to.y));
+        if (to.x > C.W / 2 - 120) cost += 30;                                       // keep to its own half (the other half has its mirror)
+        if (!goal(to.x, to.y) && wetNear(to.x + 30, to.y + 30) + wetNear(to.x - 30, to.y - 30) + wetNear(to.x + 30, to.y - 30) + wetNear(to.x - 30, to.y + 30)) cost += 10;   // meets water head on, never runs alongside it
+        if (offMap(to.x, to.y) && !goal(to.x, to.y)) cost += 40;                   // no running along outside the map
+        else if (dist(to.x, to.y, springX, springY) > 120 && (to.y < 80 || to.y > C.H - 80 || to.x < 80)) cost += 12;   // nor hugging its edge
+        return cost;
+      };
+      const line = waterCourse(sim, random, springX, springY, goal, stepCost, { size: 10, rate: 0.03 });
+      if (!line || line.length < 6) continue;
+      const end = line[line.length - 1];
+      if (!offMap(end.x, end.y)) {
+        // Run the last stretch on into the water it met, so the mouth joins up.
+        const into = [[30, 0], [-30, 0], [0, 30], [0, -30]].map(([dx, dy]) => ({ x: end.x + dx, y: end.y + dy })).find(point => waterKindRaw(sim, point.x, point.y) > 0);
+        if (!waterKindRaw(sim, end.x, end.y)) { if (!into) continue; line.push(into); }
+      }
+      n++;
+      const stream = { kind: 'stream', width: C.STREAM_WIDTH, pts: line }, mirror = { kind: 'stream', width: C.STREAM_WIDTH, pts: line.map(mirrorPoint) };
+      sim.waterways.push(stream, mirror);
+      // Paint it now, so the next stream can join this one.
+      paintWaterway(sim, stream); paintWaterway(sim, mirror);
     }
   }
   const waterCellOf = (sim, x, y) => { const water = sim.water; return clamp(Math.floor(y / water.st), 0, water.ny - 1) * water.nx + clamp(Math.floor(x / water.st), 0, water.nx - 1); };

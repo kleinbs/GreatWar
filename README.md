@@ -46,7 +46,7 @@ Trenches stay on the map after an army leaves. With an army selected, hover an o
 
 ### Rivers, streams and bridges
 
-Most battles have water, and no two have the same. Some maps are dry, some have only streams, some only rivers and some both. A river either winds from the north edge through the middle of the map to the south edge, so the front forms along it, or each side has one in its own half, in front of its starting ground. Rivers wind round the hills and run through woods, fields and towns; a town on a river is built on both banks. Streams rise on the hillsides and run down into a river, another stream or off the map.
+Most battles have water, and no two have the same. Some maps are dry, some have only streams, some only rivers and some both. A river either winds from the north edge through the middle of the map to the south edge, so the front forms along it, or each side has one in its own half, in front of its starting ground. Rivers wind round the hills and run through woods, fields and towns; a town on a river is built on both banks. Streams flow in from off the north or south edge, run downhill round the hills, and either meet a river (or another stream that does) or leave the map by the far edge: no stream starts or stops in the middle of a field.
 
 - **Streams** can be waded, but at 30% of the pace. A line or trench across a stream takes 40% more losses where it is in the water.
 - **Rivers** cannot be waded. Every road and the railway crosses on a bridge. Lines and trenches stop at the bank, and nobody charges across a river.
