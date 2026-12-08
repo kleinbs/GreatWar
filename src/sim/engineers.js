@@ -85,7 +85,7 @@
     if (!fromQueue || !army.jobQueue) army.jobQueue = [];
     const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
     if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
-    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; job.paid = JOB_COST[job.kind]; }
+    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; spend(sim, army.side, JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
     army.job = job;
     return true;
   }

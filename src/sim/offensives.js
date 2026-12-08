@@ -162,9 +162,9 @@
     const p = {
       id: sim.nextId++, side, target: target.id, targetName: target.name, stretch: { x: stretch.x, y: stretch.y, half: stretch.half }, assault, follow, followTo: follow != null ? spec.followTo || null : null,
       guns, scout: scoutPlane ? scoutPlane.id : null, barrage: barrage, phase: 'moving', t0: sim.time, barrageAt: null, zero: null, held: false, rehearsed: true,
-      lost0: lossesAtStart, shells: 0, forecast: planForecast(sim, side, Object.assign({}, spec, { assault, guns, stretch: stretch, barrage: barrage })), sent: [], ai: !!spec.ai
+      lost0: lossesAtStart, statsAt: statsNow(sim), shells: 0, forecast: planForecast(sim, side, Object.assign({}, spec, { assault, guns, stretch: stretch, barrage: barrage })), sent: [], ai: !!spec.ai
     };
-    sim.plans.push(p);
+    sim.plans.push(p); tallyLoss(sim, side, 'offensives');
     stretchNow(sim, p);
     for (const id of guns) { const gun = gunById(sim, id); gun.aim = null; }
     const names = assault.map(id => armyById(sim, id).name.replace(' Army', '')).join(' and ');
@@ -209,7 +209,15 @@
     for (const id of plan.sent) { const party = findArmy(id); if (party) mine += party.lost || 0; }
     const stretch = plan.seen || plan.stretch;
     const tired = plan.assault.map(id => armyById(sim, id)).filter(Boolean).map(army => army.name.replace(' Army', '') + ' ' + Math.round(stamina(sim, army) * 100) + '%');
-    plan.report = { id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
+    // The whole front over the same time, not just the armies in it: guns, aircraft, armies broken, points.
+    const before = plan.statsAt || statsNow(sim), after = statsNow(sim), other = 1 - plan.side;
+    const change = (what, side) => Math.round(after[side][what] - before[side][what]);
+    const targetArmy = findArmy(plan.target);
+    const front = { menMine: change('men', plan.side) * C.MEN_PER_DOT, menTheirs: change('men', other) * C.MEN_PER_DOT, gunsMine: change('guns', plan.side), gunsTheirs: change('guns', other),
+      armiesMine: change('armies', plan.side), armiesTheirs: change('armies', other), planesMine: change('planes', plan.side), planesTheirs: change('planes', other), earned: change('earned', plan.side),
+      targetFate: !targetArmy || !targetArmy.alive ? 'destroyed' : targetArmy.rout ? 'driven out' : 'held', assaultNames: plan.assault.map(id => findArmy(id)).filter(Boolean).map(army => army.name) };
+    if (won) tallyLoss(sim, plan.side, 'offensivesWon');
+    plan.report = { front, id: plan.id, side: plan.side, won, kind: kind || (won ? 'won' : 'failed'), result, target: plan.targetName, mine: mine * C.MEN_PER_DOT, theirs: theirs * C.MEN_PER_DOT, shells: plan.shells, time: Math.round(sim.time - plan.t0), x: stretch.x, y: stretch.y, t: sim.time, tired, barrage: plan.barrage, forecast: plan.forecast && plan.forecast.word, score: plan.forecast && Math.round(plan.forecast.score * 100) / 100, sent: plan.sent.length };
     sim.reports.push(plan.report);
     for (const id of plan.guns) { const gun = gunById(sim, id); if (gun) gun.aim = null; }
     const i = sim.plans.indexOf(plan); if (i >= 0) sim.plans.splice(i, 1);

@@ -3,6 +3,7 @@
   "sim/begin.js",
   "sim/tuning.js",
   "sim/setup.js",
+  "sim/stats.js",
   "sim/rail-towns.js",
   "sim/hills.js",
   "sim/forests.js",
@@ -56,6 +57,7 @@
   "ui/convoys.js",
   "ui/offensives.js",
   "ui/pointer.js",
+  "ui/stats.js",
   "ui/keys.js",
   "ui/main-loop.js"
  ]

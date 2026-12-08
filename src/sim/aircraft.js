@@ -55,8 +55,8 @@
     plane.firing = true; plane.firingAt = null; plane.strafing = sim.time; plane.strafeAt = { x: hitColumn.x, y: hitColumn.y };
     if (hitColumn.convoy) {
       const convoy = hitColumn.convoy; convoy.load -= rates.shells * dt; convoy.strafed = sim.time;
-      if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
-    } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side); }
+      if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); tallyLoss(sim, convoy.side, 'convoys'); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
+    } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side, { unit: plane, kind: 'plane' }); }
     else {
       const army = hitColumn.army;
       plane.strafeKills = (plane.strafeKills || 0) + rates.men * dt;
@@ -65,7 +65,7 @@
         let index = -1, best = C.STRAFE_RANGE * 1.5;
         army.dots.forEach((dot, i) => { if (dot.reinf) { const d = dist(dot.x, dot.y, hitColumn.x, hitColumn.y); if (d < best) { best = d; index = i; } } });
         if (index < 0 || army.dots.length <= 1) break;
-        const dot = army.dots.splice(index, 1)[0]; army.lost++; sim.points[plane.side] += C.GUN_POINT;
+        const dot = army.dots.splice(index, 1)[0]; army.lost++; sim.points[plane.side] += C.GUN_POINT; tallyDeath(sim, army, 'air'); credit(sim, plane, 'plane', 'men');
         sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
       }
     }
@@ -126,7 +126,8 @@
       strafe(sim, plane, columns, dt);
     }
     for (const plane of sim.planes) if (plane.alive && plane.hp <= 0) {
-      plane.alive = false; plane.hp = 0;
+      plane.alive = false; plane.hp = 0; tallyLoss(sim, plane.side, 'planes');
+      const killer = plane.shotBy != null && sim.planes.find(other => other.id === plane.shotBy); if (killer) credit(sim, killer, 'plane', 'planes');
       sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has been shot down', big: true });
       sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true });
     }

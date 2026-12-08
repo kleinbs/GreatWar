@@ -114,20 +114,22 @@
         damage += C.TRAIN_RIFLE * army.dots.length / 100 * (1 - C.SUPP_FIRE * (army.suppression || 0)) * dt;
         (train.shotBy = train.shotBy || []).push(army.id); army.trainTarget = train.id; army.trainAt = sim.time;
       }
-      if (damage) hurtTrain(sim, train, damage * (train.kind === 'armoured' ? C.ARMOURED_RIFLE : 1), 1 - train.side);
+      if (damage) { const shooter = armyById(sim, train.shotBy[0]); hurtTrain(sim, train, damage * (train.kind === 'armoured' ? C.ARMOURED_RIFLE : 1), 1 - train.side, shooter ? { unit: shooter, kind: 'army' } : null); }
     }
   }
   // A shell bursting by a train.
   function shellTrains(sim, shell) {
     for (const train of sim.trains) if (train.alive && train.side !== shell.side) {
       const d = trainDist(sim, train, shell.x, shell.y);
-      if (d < C.GUN_BLAST + 12) hurtTrain(sim, train, C.TRAIN_SHELL * (1 - 0.5 * Math.min(1, d / C.GUN_BLAST)) * (train.kind === 'armoured' ? C.ARMOURED_SHELL : 1), shell.side);
+      if (d < C.GUN_BLAST + 12) hurtTrain(sim, train, C.TRAIN_SHELL * (1 - 0.5 * Math.min(1, d / C.GUN_BLAST)) * (train.kind === 'armoured' ? C.ARMOURED_SHELL : 1), shell.side, shellOwner(sim, shell.from));
     }
   }
-  function hurtTrain(sim, train, amount, bySide) {
+  function hurtTrain(sim, train, amount, bySide, by) {
     train.hp -= amount; train.hitAt = sim.time;
     if (train.hp > 0) return;
     train.alive = false;
+    tallyLoss(sim, train.side, train.kind === 'armoured' ? 'armoured' : 'supplyTrains');
+    if (by) credit(sim, by.unit, by.kind, 'trains');
     const armoured = train.kind === 'armoured', depot = sim.depots.find(other => other.id === train.depot);
     sim.points[bySide] += armoured ? C.ARMOURED_POINTS : train.arrived ? Math.round(C.TRAIN_POINTS / 4) : C.TRAIN_POINTS;   // an empty train going back is worth less
     for (const car of trainCars(sim, train)) if (onMap(car.y)) sim.trainWrecks.push({ x: car.x, y: car.y, t: sim.time, side: train.side, armoured, angle: (sim.rand() - 0.5) * 0.9 });

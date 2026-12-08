@@ -2153,21 +2153,56 @@
     for (const unit of leaving) Sim.planDrop(sim, unit.id);
     if (leaving.length) toast(leaving.map(unit => unit.name).join(', ') + (leaving.length === 1 ? ' has' : ' have') + ' left the offensive.');
   }
-  // The report card after an offensive ends, yours or (if you saw it) the enemy's.
+  // The report card after an offensive ends: yours, or the enemy's against your line. Success or
+  // failure, the losses of the armies in it, and what the whole front lost over the same minutes.
   let reportsSeen = 0, reportHide = 0;
+  const num = n => Math.round(n).toLocaleString('en-US');
+  function reportCard(report) {
+    const ours = report.side === 0, front = report.front || null;
+    const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
+    const calledOff = /^called off/.test(report.result), barrageWon = report.won && /barrage/.test(report.result);
+    // Success seen from the player's side: your offensive won, or theirs failed.
+    const good = ours ? report.won : !report.won && report.kind !== 'ended';
+    const head = ours
+      ? (report.won ? (barrageWon ? 'Success: the barrage won it' : 'Success: trench taken') : report.kind === 'ended' ? 'Offensive ended early' : calledOff ? 'Offensive called off' : 'Failure: trench not taken')
+      : (report.won ? 'Enemy offensive succeeded: ' + report.target + ' lost its trench' : report.kind === 'ended' ? 'Enemy offensive ended' : calledOff ? 'Enemy offensive called off' : 'Enemy offensive beaten off');
+    const where = ours ? 'Offensive on enemy ' + report.target : 'Against your ' + report.target;
+    const row = (label, mine, theirs) => '<tr><th>' + label + '</th><td>' + (ours ? mine : theirs) + '</td><td>' + (ours ? theirs : mine) + '</td></tr>';
+    let rows = row('Men lost in the attack', num(report.mine), num(report.theirs));
+    if (front) {
+      rows += row('Men lost, whole front', num(front.menMine), num(front.menTheirs));
+      if (front.armiesMine || front.armiesTheirs) rows += row('Armies broken', front.armiesMine, front.armiesTheirs);
+      if (front.gunsMine || front.gunsTheirs) rows += row('Batteries lost', front.gunsMine, front.gunsTheirs);
+      if (front.planesMine || front.planesTheirs) rows += row('Aircraft lost', front.planesMine, front.planesTheirs);
+    }
+    const ratio = report.mine > 0 ? (report.theirs / report.mine) : null;
+    const lines = [];
+    lines.push(Math.floor(report.time / 60) + ' min ' + (report.time % 60) + ' s');
+    if (ours) lines.push('shells fired ' + report.shells);
+    if (report.sent) lines.push((ours ? '' : 'they sent ') + report.sent + ' charging part' + (report.sent === 1 ? 'y' : 'ies'));
+    if (front && ours) lines.push('points earned ' + num(front.earned));
+    if (ratio !== null) lines.push((ours ? 'the enemy lost ' : 'you lost ') + ratio.toFixed(1) + ' for each man of ' + (ours ? 'yours' : 'theirs'));
+    const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
+    const detail = [];
+    if (!(report.won && !barrageWon) && why) detail.push(why);
+    if (front && fate) detail.push((ours ? 'the enemy ' : 'your ') + report.target + fate);
+    if (front && front.assaultNames && front.assaultNames.length) detail.push((ours ? 'attacking: ' : 'attacked by ') + front.assaultNames.join(', '));
+    return '<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
+      '<table class="statTable"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>' +
+      '<div>' + lines.join(' · ') + '</div>' +
+      (ours && report.tired.length ? '<div>Stamina after: ' + report.tired.join(', ') + '</div>' : '') +
+      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>';
+  }
   function showReports() {
     while (reportsSeen < sim.reports.length) {
       const report = sim.reports[reportsSeen++];
-      if (report.side !== 0) continue;
+      // The enemy's offensives are reported when they were aimed at you (you were there) and got as far as zero hour.
+      if (report.side !== 0 && (report.kind === 'ended' || (/^called off/.test(report.result) && !report.sent))) continue;
       const el = $('planReport');
-      const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
-      const head = report.won ? (/barrage/.test(report.result) ? 'Barrage won it' : 'Trench taken') : report.kind === 'ended' ? 'Offensive ended early' : /^called off/.test(report.result) ? 'Offensive called off' : 'Trench not taken';
-      el.innerHTML = '<b class="' + (report.won ? 'won' : report.kind === 'ended' ? 'ended' : 'lost') + '">' + head + '</b> · offensive on enemy ' + report.target + (report.won && !/barrage/.test(report.result) ? '' : ': ' + why) +
-        '<br>Men lost by the armies in it: yours ' + report.mine.toLocaleString('en-US') + ', the defenders ' + report.theirs.toLocaleString('en-US') + ' · shells ' + report.shells + ' · ' + Math.floor(report.time / 60) + ' min ' + (report.time % 60) + ' s' +
-        (report.tired.length ? '<br>Stamina after: ' + report.tired.join(', ') : '') + '<br><span class="small">Forecast was ' + report.forecast + ' · click to show the place · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s</span><button type="button" class="x" aria-label="Close">×</button>';
-      el.dataset.x = report.x; el.dataset.y = report.y; el.dataset.t = report.t; el.hidden = false; reportHide = performance.now() + 25000;
+      el.innerHTML = reportCard(report);
+      el.dataset.x = report.x; el.dataset.y = report.y; el.dataset.t = report.t; el.hidden = false; reportHide = performance.now() + 40000;
     }
-    // Gone after 25 s, or as soon as a newer offensive of yours is under way.
+    // Gone after 40 s, or as soon as a newer offensive of yours is under way.
     if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, 0).some(plan => plan.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
   }
   // On the map: the target stretch in gold, red arrows from the assault armies, a blue one from the follow-up,
@@ -2384,6 +2419,55 @@
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('wheel', e => { e.preventDefault(); const p = pointerPos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
+  // FILE ui/stats.js : the battle stats: losses each side by unit type and cause, and the most effective units.
+  // Shown on the end-of-battle card, and at any time with I (enemy strength and units stay hidden until the end).
+  const KIND_NAMES = { army: 'army', engineers: 'engineers', gun: 'battery', scout: 'scout plane', fighter: 'fighter', 'armoured train': 'armoured train' };
+  const CAUSE_NAMES = { rifles: 'to rifles and charges', shells: 'to artillery', air: 'to aircraft', train: 'to armoured trains', supply: 'to short supply', caught: 'caught on the march' };
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
+  function killsText(record) {
+    const parts = [];
+    if (record.men) parts.push(record.men.toLocaleString('en-US') + ' men killed');
+    if (record.armies) parts.push(plural(record.armies, 'army', 'armies') + ' broken');
+    if (record.guns) parts.push(plural(record.guns, 'battery', 'batteries'));
+    if (record.planes) parts.push(plural(record.planes, 'aircraft', 'aircraft') + ' shot down');
+    if (record.trains) parts.push(plural(record.trains, 'train'));
+    return parts.join(', ');
+  }
+  function unitLine(record) {
+    return '<li><b>' + escapeText(record.name) + '</b> <span class="small">(' + (KIND_NAMES[record.type] || record.type) + (record.alive ? '' : ', destroyed') + ')</span>: ' + killsText(record) + '</li>';
+  }
+  const escapeText = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+  function statsHtml(final) {
+    const stats = Sim.battleStats(sim), [you, them] = stats.lost, open = final || showEnemyNumbers;
+    const num = n => Math.round(n).toLocaleString('en-US');
+    const hidden = '<span class="small">hidden</span>';
+    const row = (label, a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + label + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
+    let rows = row('Troops standing', num(stats.standing[0]), open ? num(stats.standing[1]) : hidden);
+    rows += row('Men lost', num(you.men), num(them.men), 'strong');
+    for (const cause in CAUSE_NAMES) if (you.byCause[cause] || them.byCause[cause]) rows += row(CAUSE_NAMES[cause], num(you.byCause[cause]), num(them.byCause[cause]), 'sub');
+    rows += row('Reinforcements received', num(you.reinforced), open ? num(them.reinforced) : hidden);
+    const units = [['armies', 'Armies broken'], ['engineers', 'Engineer companies lost'], ['guns', 'Batteries lost'], ['planes', 'Aircraft lost'], ['supplyTrains', 'Supply trains lost'], ['armoured', 'Armoured trains lost'], ['convoys', 'Shell convoys lost']];
+    for (const [key, label] of units) if (you[key] || them[key] || key === 'armies' || key === 'guns') rows += row(label, you[key], them[key]);
+    rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
+    if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
+    rows += row('Points earned', num(stats.earned[0]), open ? num(stats.earned[1]) : hidden);
+    const ratio = you.men > 0 ? them.men / you.men : null;
+    let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
+    if (ratio !== null) html += '<p class="small">The enemy lost ' + ratio.toFixed(2) + ' men for every one of yours.</p>';
+    const best = stats.ranked[0], theirBest = stats.ranked[1];
+    html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
+    if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
+    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, a train 100.</p>';
+    return html;
+  }
+  function toggleStats(open) {
+    const el = $('stats'); if (!el) return;
+    if (open === undefined) open = el.hidden;
+    if (open) { $('statsBody').innerHTML = statsHtml(sim.winner !== null); $('statsTitle').textContent = 'Battle stats at ' + Math.floor(sim.time / 60) + ' min ' + (Math.floor(sim.time) % 60) + ' s'; }
+    el.hidden = !open; $('statsBtn').setAttribute('aria-expanded', open);
+  }
+  $('statsBtn').addEventListener('click', () => toggleStats());
+  $('statsClose').addEventListener('click', () => toggleStats(false));
   // FILE ui/keys.js : hover tips, the key card, speed and pause, and keyboard shortcuts.
   /* ---------- buttons and keys ---------- */
   document.addEventListener('click', e => {
@@ -2526,6 +2610,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;         // browser shortcuts (Ctrl+R, Ctrl+F...) are not game orders
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') setSpeed(speedIndex + 1);
     else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setSpeed(speedIndex - 1);
+    else if (k === 'i') toggleStats();
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
     else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }
@@ -2549,7 +2634,7 @@
     else if (k === 'y') arm('depot');
     else if (k === 'c') cmdBend();
     else if (k === 'f') fit();
-    else if (k === 'escape') { if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
+    else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {
       e.preventDefault();
       const own = sim.armies.filter(a => a.alive && a.side === 0 && !a.parent); if (!own.length) return;
@@ -2596,6 +2681,7 @@
       : sim.winner !== 1 ? 'Both armies are destroyed. Nobody is left standing'
       : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, 1)) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
+    $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('end').hidden = false; refreshBar(); refreshBanner();
   }
 

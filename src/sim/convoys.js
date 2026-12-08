@@ -73,18 +73,18 @@
         let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
         const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
-        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time;
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time; gun.lastHitBy = { unit: army, kind: 'army' };
         army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
         if (r < C.GUN_OVERRUN) overrun = army;
       }
       // Infantry in among the guns takes them: no battery survives being walked over.
       if (overrun && gun.hp > 0) {
-        gun.alive = false; gun.hp = 0; gun.order = null;
+        gun.alive = false; gun.hp = 0; gun.order = null; tallyLoss(sim, gun.side, 'guns'); credit(sim, overrun, 'army', 'guns');
         sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been overrun by enemy infantry', big: true });
         continue;
       }
       if (gun.hp <= 0) {
-        gun.alive = false; gun.hp = 0; gun.order = null;
+        gun.alive = false; gun.hp = 0; gun.order = null; tallyLoss(sim, gun.side, 'guns'); if (gun.lastHitBy) credit(sim, gun.lastHitBy.unit, gun.lastHitBy.kind, 'guns');
         sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' has been destroyed', big: true });
         continue;
       }

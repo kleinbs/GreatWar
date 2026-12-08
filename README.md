@@ -76,6 +76,12 @@ Once the road reaches the flanking army, it is supplied along it again, and its 
 
 **Repairing guns.** A battery that has not been hit for 30 seconds is slowly mended by its crew: a full repair takes about five minutes, half pace while firing, three times faster with engineers standing by. The computer pulls badly hurt batteries back to mend.
 
+**Battle stats.** When an offensive ends, a report card says whether it succeeded and what it cost: men lost in the attack and along the whole front on both sides, armies broken, batteries and aircraft lost, and the exchange rate. Enemy offensives against your line get a card too. Press `I` at any time for the whole battle's losses by unit type and cause; the end-of-battle card shows the same with the enemy's numbers and each side's most effective units.
+
+![The report card after a failed offensive](docs/screenshots/20-offensive-report.jpg)
+
+![The end-of-battle stats](docs/screenshots/19-end-of-battle-stats.jpg)
+
 Engineering companies are bought in the store, at most two at a time.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
@@ -101,6 +107,7 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
 - **Trench works.** Wire, bunkers, old trenches either side can re-occupy (right click one to march in), retreats and fall-back lines, and a tiredness meter.
 - **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.
+- **Stats.** Offensive report cards with losses on both sides, and battle stats (`I`, and at the end) with losses by unit type and cause and the most effective units.
 - **Interface.** Army roster, warnings, clickable event log, hover tips, waypoints and groups, and distinct move and attack markers.
 
 ## Build
@@ -152,6 +159,7 @@ node src/checks6/flank.js
 | `L`, then click | Join two of your trenches |
 | `T` | Charge (over the top from a trench) / call the charge off |
 | `X`, then click | Guns: pick a target |
+| `I` | Battle stats |
 | `N`, then drag from a road | Engineers: build a road |
 | `Shift` + any engineer job | Add the job to the company's queue (the job mode stays on) |
 | `J`, then click | Engineers: break a road, or repair a broken stretch |

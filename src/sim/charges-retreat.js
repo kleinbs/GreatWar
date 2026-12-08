@@ -25,6 +25,7 @@
     army.order = null; army.withdraw = false; army.chargedAt = sim.time;
     army.charge = { open: true, target: enemy ? enemy.id : null, gun: gun ? gun.id : null, phase: 'advance', startDots: army.dots.length, lost0: army.lost, morale: 1, reached: false, breakShare: C.OPEN_CHARGE_BREAK,
       home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } };
+    tallyLoss(sim, army.side, 'charges');
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging ' + (gun ? 'the enemy guns' : enemy.entrenched ? 'the enemy trench' : 'the enemy line'), x: army.x, y: army.y });
     return true;
   }
@@ -48,6 +49,7 @@
     });
     computeBody(party);
     sim.armies.push(party); army.assaultPartyId = party.id;
+    tallyLoss(sim, army.side, 'charges');
     sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.entrenched || army.digging ? ' sends half its men over the top' : ' sends half its men forward in a charge') });
     return true;
   }
@@ -159,6 +161,7 @@
       if (!target.shock || sim.time - target.shock.last > 6) target.shock = { startDots: target.dots.length, lost0: target.lost };
       target.shock.last = sim.time;
       if (target.lost - target.shock.lost0 >= C.OPEN_SHOCK * clamp(target.shock.startDots / Math.max(1, army.dots.length), 0.5, 2) * target.shock.startDots && rout(sim, target)) {
+        tallyLoss(sim, army.side, 'chargesWon');
         sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been broken by the charge and is running', big: true, x: target.x, y: target.y });
         target.shock = null;
       }
@@ -170,6 +173,7 @@
         if (!target.storm || sim.time - target.storm.last > 6) target.storm = { startDots: target.dots.length, lost0: target.lost };
         target.storm.last = sim.time;
         if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+          tallyLoss(sim, army.side, 'chargesWon');
           sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
           // Every party in that trench stops fighting; this one holds it until the army can move up.
           for (const other of sim.armies) if (other !== army && other.alive && other.charge && other.charge.target === target.id && other.charge.phase !== 'retreat') other.charge.phase = 'retreat';

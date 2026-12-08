@@ -127,9 +127,19 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 #planBar i { color: var(--rule); font-style: normal; }
 #planBar .left { color: var(--paper); margin: 0 4px 0 6px; font-variant-numeric: tabular-nums; }
 #planBar button { font-size: 12px; padding: 3px 8px; }
-#planReport { position: absolute; left: 12px; bottom: 12px; max-width: 420px; background: rgba(34,42,36,0.97); border: 1px solid var(--rule); border-left: 4px solid var(--brass); border-radius: 4px; padding: 8px 30px 8px 12px; font-size: 13px; cursor: pointer; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
+#planReport { position: absolute; left: 12px; bottom: 12px; max-width: 460px; background: rgba(34,42,36,0.97); border: 1px solid var(--rule); border-left: 4px solid var(--brass); border-radius: 4px; padding: 8px 30px 8px 12px; font-size: 13px; cursor: pointer; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
 #planReport .won { color: #7fd07a; } #planReport .lost { color: #ff8f80; } #planReport .ended { color: var(--paper); }
 #planPanel .warn { color: #f2c94c; margin: 4px 0 0; }
+.statTable { border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; font-size: 12px; }
+.statTable th, .statTable td { padding: 2px 8px; text-align: right; }
+.statTable th:first-child { text-align: left; font-weight: 400; color: var(--muted); padding-left: 0; }
+.statTable tr:first-child th { color: var(--paper); font-weight: 600; border-bottom: 1px solid var(--rule); }
+.statTable.big { font-size: 14px; width: 100%; }
+.statTable tr.strong th, .statTable tr.strong td { color: var(--paper); font-weight: 600; }
+.statTable tr.sub th { padding-left: 14px; font-size: 0.92em; }
+.statTable tr.sub td { color: var(--muted); font-size: 0.92em; }
+.card .small { color: var(--muted); font-size: 12px; }
+.statUnits { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
 #planReport .x { position: absolute; right: 4px; top: 4px; padding: 0 6px; }
 .unit.inplan { box-shadow: inset 0 0 0 1px rgba(242,194,48,0.55); }
 #banner.paused { border-color: var(--rule); color: var(--muted); }
@@ -233,6 +243,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="fit" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
     <label class="check" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
     <button id="restart" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
+    <button id="statsBtn" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
     <button id="keysBtn" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
     <button id="help" type="button" data-tip="Quick start and the full rules.">How to play</button>
   </div>
@@ -272,6 +283,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>X</th><td>guns: pick a target</td></tr>
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
       <tr><th>B</th><td>store</td></tr>
+      <tr><th>I</th><td>battle stats</td></tr>
       <tr><th>O</th><td>plan an offensive · then 1 2 3 barrage, Enter confirm</td></tr>
       <tr><th>P · Enter</th><td>offensive under way: hold the countdown · go now</td></tr>
       <tr><th>Shift + 1–9</th><td>save the selection as a group</td></tr>
@@ -354,6 +366,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Barrage</b> (<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>): Hurricane 30 s, Standard 75 s, Long 150 s. The panel forecasts wire and trench left at zero hour, how pinned the defenders will be, shells fired and the odds, from what your side has seen. The odds count the trench's cover (a whole trench whose men are not pinned is very hard to take) and only the shells guns can fire once they are up, so an attack with no guns on a fresh trench reads poor. Long cuts wire; Hurricane surprises.</li>
         <li><b>Confirm</b> (<kbd>Enter</kbd>). Guns out of reach move up and deploy, holding their fire and stocking shells; the countdown waits for them, and zero hour is never sooner than 45 s after you confirm. Then the barrage opens, and at zero hour every assault army sends half its men over the top in the same second while the guns lift: a third stay on the trench until the chargers are close, the rest shell behind it and any enemy battery in sight. An army that takes a trench turns it round to face the enemy behind it, with a short re-dig; any army in a trench shot from behind with no enemy in front does the same after a few seconds. If the trench is taken, the follow-up army goes through for 75 s of exploitation. If the barrage alone breaks the defenders or drives them out before zero hour, that is a win too, and the exploitation starts at once.</li>
         <li><b>Rewards for preparing:</b> plan guns fire twice as fast during the barrage (drumfire); defenders not shelled for a minute are pinned half as hard again in the first 20 s (surprise); and assault armies that waited out the whole countdown hold on to 38% losses before breaking off, not 30% (rehearsed). <b>Go now</b> (<kbd>Enter</kbd> on a running plan) loses the rehearsal.</li>
+        <li><b>Report:</b> when an offensive ends, a card bottom left says whether it succeeded, the men each side lost in the attack and along the whole front, any armies broken and batteries or aircraft lost, and the exchange rate. Enemy offensives against your line get a card too. Press <kbd>I</kbd> or Stats at any time for the whole battle's losses by unit type and cause and your most effective units; the end-of-battle card shows the same, with the enemy's numbers.</li>
         <li>The bar at the top shows the phase. <kbd>P</kbd> holds the countdown (the guns keep up a slow fire). <b>Call off</b> before zero hour costs only the shells; after it, the chargers fall back. Giving a unit in the plan another order takes it out of the plan. One offensive at a time, or two at once (on different trenches, with different units) while you have 6 or more armies. 2 minutes between one ending and the next, 1 minute after a success. Planning works while paused.</li>
         <li><b>Warning:</b> when two enemy batteries land five shells on one of your armies within 10 s, or three keep landing shells on it for 10 s, you are told an attack may be coming. That is the time to buy bunkers, set a fall-back line, bring up a reserve or shell their guns. The computer plans its attacks the same way, under the same fog, countdown and limits, and gets the same warning about yours.</li>
       </ul>
@@ -429,10 +442,17 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     </div>
   </div>
 
+  <div class="overlay" id="stats" hidden>
+    <div class="card">
+      <div class="row"><h2 id="statsTitle">Battle stats</h2><button type="button" id="statsClose" style="margin-left:auto">Close (I)</button></div>
+      <div id="statsBody"></div>
+    </div>
+  </div>
   <div class="overlay" id="end" hidden>
     <div class="card">
       <h2 id="endTitle">Victory</h2>
       <p id="endBody"></p>
+      <div id="endStats"></div>
       <div class="row"><button class="primary" id="again" type="button">Fight again</button></div>
     </div>
   </div>

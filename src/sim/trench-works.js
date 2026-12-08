@@ -11,7 +11,7 @@
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
-    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
+    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER; spend(sim, army.side, what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
     if (what === 'wire') army.wire = 1; else army.bunker = true;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
     return true;

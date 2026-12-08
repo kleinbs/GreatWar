@@ -5,7 +5,7 @@
   // Buy a battery with points earned from kills. It comes in from that side's supply base, at the head of a road.
   function buyGun(sim, side) {
     if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
-    sim.points[side] -= C.GUN_COST;
+    sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
     const road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
     const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
@@ -102,10 +102,13 @@
   const gunSpread = gun => (1 + 0.6 * (1 - gun.hp / C.GUN_HP)) * (1 - C.GUN_ZERO_GAIN * Math.min(1, gun.laid / C.GUN_ZERO_TIME));
   // Seconds between shells: a damaged battery has lost guns and crews.
   const gunReload = gun => C.GUN_RELOAD / (C.GUN_WORN + (1 - C.GUN_WORN) * Math.max(0, gun.hp) / C.GUN_HP);
-  function killDot(sim, army, index) {
+  function killDot(sim, army, index, shell) {
     const dot = army.dots[index];
     army.dots.splice(index, 1); army.lost++;
     sim.points[1 - army.side] += C.GUN_POINT; sim.gunKills[1 - army.side]++;
+    const owner = shell && shellOwner(sim, shell.from);
+    tallyDeath(sim, army, owner && owner.kind === 'train' ? 'train' : 'shells');
+    if (owner) { credit(sim, owner.unit, owner.kind, 'men'); army.lastHitBy = owner; }
     sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
   }
   function burst(sim, shell) {
@@ -128,7 +131,7 @@
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
         const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
-        if (q < blastSq) { hit = true; if (sim.rand() < killChance * (1 - 0.4 * q / blastSq)) killDot(sim, army, k); }
+        if (q < blastSq) { hit = true; if (sim.rand() < killChance * (1 - 0.4 * q / blastSq)) killDot(sim, army, k, shell); }
       }
       if (hit) {
         // Surprise: a planned barrage pins men harder in its first seconds, if they had not been shelled for a while.
@@ -143,6 +146,6 @@
     }
     for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== shell.side) {
       const d = dist(enemyGun.x, enemyGun.y, shell.x, shell.y);
-      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; }
+      if (d < C.GUN_BLAST) { enemyGun.hp -= C.GUN_SHELL_DMG * (1 - 0.5 * d / C.GUN_BLAST); enemyGun.shelled = sim.time; const owner = shellOwner(sim, shell.from); if (owner) enemyGun.lastHitBy = owner; }
     }
   }
