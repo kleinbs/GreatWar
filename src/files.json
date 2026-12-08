@@ -43,6 +43,7 @@
   "ui/forests.js",
   "ui/camera.js",
   "ui/draw-units.js",
+  "ui/badges.js",
   "ui/artillery.js",
   "ui/fog.js",
   "ui/rail-towns.js",

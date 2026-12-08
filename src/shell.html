@@ -250,6 +250,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 kbd { font: 600 12px var(--body); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
 label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+.badgeKey{vertical-align:middle;margin:0 2px}
 </style>
 </head>
 <body>
@@ -305,6 +306,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
     <table>
+      <tr><th>Map badges</th><td><svg class="badgeKey" width="24" height="17" viewBox="0 0 24 17" aria-hidden="true"><rect x="0.75" y="0.75" width="22.5" height="15.5" rx="2.5" fill="#2b5c9e" stroke="#f4ecd2" stroke-width="1.5"/><path d="M4 3.5L20 13.5M20 3.5L4 13.5" stroke="#fbf6e6" stroke-width="1.8" stroke-linecap="round"/></svg> infantry · <svg class="badgeKey" width="24" height="17" viewBox="0 0 24 17" aria-hidden="true"><rect x="0.75" y="0.75" width="22.5" height="15.5" rx="2.5" fill="#2b5c9e" stroke="#f4ecd2" stroke-width="1.5"/><path d="M5 13.5V5H19V13.5M12 5V13.5" stroke="#fbf6e6" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg> engineers · <svg class="badgeKey" width="24" height="17" viewBox="0 0 24 17" aria-hidden="true"><rect x="0.75" y="0.75" width="22.5" height="15.5" rx="2.5" fill="#2b5c9e" stroke="#f4ecd2" stroke-width="1.5"/><circle cx="12" cy="8.5" r="3.6" fill="#fbf6e6"/></svg> artillery · blue yours, red the enemy's</td></tr>
       <tr><th>Left click</th><td>select (Shift adds) · drag a box for several</td></tr>
       <tr><th>Right click</th><td>march there · on an enemy: attack it</td></tr>
       <tr><th>Right click an old trench</th><td>march there and occupy it (the cursor changes over one)</td></tr>

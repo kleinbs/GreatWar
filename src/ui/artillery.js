@@ -103,6 +103,7 @@
       const width = ctx.measureText(text).width + 10;
       ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = gun.side === 0 ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center'; ctx.fillText(text, point.x, labelY + 0.5);
+      badgeBesideLabel(gun, point.x, width, labelY);
     }
   }
 

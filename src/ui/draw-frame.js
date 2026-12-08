@@ -273,8 +273,9 @@
       const danger = own && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
-      if (danger) {                                   // a warning badge beside the label
-        const r = 8, badgeX = labelX - w / 2 - r - 3;
+      const typeBadgeLeft = badgeBesideLabel(army, labelX, w, labelY);   // infantry or engineers
+      if (danger) {                                   // a warning badge beside the type badge
+        const r = 8, badgeX = typeBadgeLeft - r - 3;
         ctx.fillStyle = '#d8594d'; ctx.beginPath(); ctx.arc(badgeX, labelY, r * (1 + 0.12 * Math.sin(now / 160)), 0, 7); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 12px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText('!', badgeX, labelY + 0.5);
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';

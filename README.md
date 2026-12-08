@@ -141,6 +141,10 @@ The roster on the left lists your armies, batteries and engineers with warnings.
 
 ![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
 
+Every unit on the map carries a badge beside its label, in the style of an old staff map: a box with a cross from corner to corner is **infantry**, a box with a three-legged bridge is **engineers**, and a box with a solid ball is **artillery**. Your badges are blue and the enemy's red. Enemy badges only show where you can see the unit (or, faded, where you last saw it). The Keys card (`?`) shows the three badges.
+
+![Red badges on enemy infantry and an enemy battery](docs/screenshots/22-unit-badges.jpg)
+
 ### On a phone
 
 The game plays on a phone or tablet. Tap one of your units to select it; with units selected, a tap on the map is an order: on open ground it marches there, on an enemy it attacks (or shells it, with guns deployed), on an old trench it occupies it. Pinch to zoom and drag to pan. The **Units** button opens your forces and aircraft over the map: tap one to select it and jump to it, or tap a plane that is off the map to launch it. The **Queue** button does what `Shift` does with a mouse: while it is on, taps add stops to a march, queue engineer jobs, and add units to the selection. **More** holds game speed, stats, the rules and a new battle.

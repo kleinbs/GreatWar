@@ -320,6 +320,50 @@
     return { x: army.x + acrossX * along + Math.cos(army.facing) * bend, y: army.y + acrossY * along + Math.sin(army.facing) * bend };
   }
 
+// FILE ui/badges.js : unit type badges (infantry, engineers, artillery) drawn beside each map label.
+  // Badges follow the old staff-map style: a framed box in the side's colour with the arm of
+  // service drawn inside. Infantry: a cross from corner to corner. Engineers: a bridge with three
+  // legs. Artillery: a solid ball. They are drawn in screen space, like the labels, so they keep
+  // the same size at every zoom and stay readable on a phone.
+  const BADGE_WIDTH = 24, BADGE_HEIGHT = 17, BADGE_GAP = 4;
+  const BADGE_FILL = ['#2b5c9e', '#a8352b'], BADGE_FRAME = '#f4ecd2', BADGE_MARK = '#fbf6e6';
+  function badgeKind(unit) {
+    if (unit.kind === 'gun' || unit.gun) return 'artillery';
+    if (unit.engineer) return 'engineer';
+    return 'infantry';
+  }
+  // Draws one badge whose right edge sits at rightX, centred on y. Returns its left edge.
+  function drawBadge(kind, side, rightX, y, alpha = 1) {
+    const left = rightX - BADGE_WIDTH, top = y - BADGE_HEIGHT / 2, inset = 4;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = 'rgba(14,18,15,0.55)';                       // a soft shadow so it lifts off the map
+    ctx.beginPath(); ctx.roundRect(left + 1, top + 1.5, BADGE_WIDTH, BADGE_HEIGHT, 2.5); ctx.fill();
+    ctx.fillStyle = BADGE_FILL[side];
+    ctx.beginPath(); ctx.roundRect(left, top, BADGE_WIDTH, BADGE_HEIGHT, 2.5); ctx.fill();
+    ctx.strokeStyle = BADGE_FRAME; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = BADGE_MARK; ctx.fillStyle = BADGE_MARK; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const innerLeft = left + inset, innerRight = rightX - inset, innerTop = top + inset - 0.5, innerBottom = top + BADGE_HEIGHT - inset + 0.5, middleX = left + BADGE_WIDTH / 2;
+    ctx.beginPath();
+    if (kind === 'infantry') {
+      ctx.moveTo(innerLeft, innerTop); ctx.lineTo(innerRight, innerBottom);
+      ctx.moveTo(innerRight, innerTop); ctx.lineTo(innerLeft, innerBottom);
+      ctx.stroke();
+    } else if (kind === 'engineer') {
+      const barY = innerTop + 1.5;
+      ctx.moveTo(innerLeft + 1, innerBottom); ctx.lineTo(innerLeft + 1, barY); ctx.lineTo(innerRight - 1, barY); ctx.lineTo(innerRight - 1, innerBottom);
+      ctx.moveTo(middleX, barY); ctx.lineTo(middleX, innerBottom);
+      ctx.stroke();
+    } else {
+      ctx.arc(middleX, y, 3.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return left;
+  }
+  // Where a badge goes: just left of a label box that is centred on labelX and labelWidth wide.
+  function badgeBesideLabel(unit, labelX, labelWidth, labelY, alpha = 1) {
+    return drawBadge(badgeKind(unit), unit.side, labelX - labelWidth / 2 - BADGE_GAP, labelY, alpha);
+  }
   // FILE ui/artillery.js : drawing batteries, their camps and shell bursts.
   /* ---------- artillery ---------- */
   function drawGuns(now) {
@@ -425,6 +469,7 @@
       const width = ctx.measureText(text).width + 10;
       ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = gun.side === 0 ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center'; ctx.fillText(text, point.x, labelY + 0.5);
+      badgeBesideLabel(gun, point.x, width, labelY);
     }
   }
 
@@ -463,7 +508,7 @@
   function snapshot(unit) {
     const points = unit.dots ? unit.dots.filter((_, i) => i % 2 === 0).map(dot => ({ x: dot.x, y: dot.y })) : [{ x: unit.x, y: unit.y }];
     let x = 0, y = 0; points.forEach(point => { x += point.x; y += point.y; });
-    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army' };
+    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army', engineer: !!unit.engineer };
   }
   function updateGhosts() {
     const units = [...sim.armies, ...sim.guns, ...sim.planes];
@@ -497,6 +542,7 @@
       ctx.globalAlpha = Math.max(0.25, fade);
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = '#e8b4ab'; ctx.font = 'italic 600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText(text, point.x, labelY + 0.5);
+      if (ghost.kind !== 'plane') badgeBesideLabel(ghost, point.x, width, labelY, 0.7);
       ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
     }
     ctx.globalAlpha = 1;
@@ -1254,8 +1300,9 @@
       const danger = own && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
-      if (danger) {                                   // a warning badge beside the label
-        const r = 8, badgeX = labelX - w / 2 - r - 3;
+      const typeBadgeLeft = badgeBesideLabel(army, labelX, w, labelY);   // infantry or engineers
+      if (danger) {                                   // a warning badge beside the type badge
+        const r = 8, badgeX = typeBadgeLeft - r - 3;
         ctx.fillStyle = '#d8594d'; ctx.beginPath(); ctx.arc(badgeX, labelY, r * (1 + 0.12 * Math.sin(now / 160)), 0, 7); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 12px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText('!', badgeX, labelY + 0.5);
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
