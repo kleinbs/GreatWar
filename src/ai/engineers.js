@@ -91,7 +91,11 @@
           if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
         }
       }
-      // Nothing to do: wait behind the middle of our line, out of harm's way.
+      // Nothing to do: stand by a damaged battery that has pulled back to mend (engineers speed repairs up),
+      // otherwise wait behind the middle of our line, out of harm's way.
+      const mending = !done && sim.guns.find(gun => gun.alive && gun.side === side && gun.ai && gun.ai.resting && !gun.order && safe(gun.x, gun.y, 450) && Sim.dist(gun.x, gun.y, company.x, company.y) < 1500);
+      if (mending && !company.order && Sim.dist(company.x, company.y, mending.x, mending.y) > C.GUN_REPAIR_ENG_RANGE * 0.6) { Sim.orderMove(sim, company, mending.x - back * 60, mending.y + 50); done = true; }
+      if (mending) done = true;
       if (!done && !company.order && sim.time - (notes.parkAt || -99) > 20) {
         notes.parkAt = sim.time;
         const line = mine.filter(army => !army.parent && !army.engineer);

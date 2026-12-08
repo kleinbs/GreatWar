@@ -48,8 +48,23 @@
       }
     }
   }
+  // Repairs: a battery left alone (not shelled or shot at for a while) with supplies getting through is mended by its
+  // crews, slowly, and more slowly still while it keeps firing. Engineers of its side standing by speed it up a lot.
+  // gun.repair says what is happening, for the panel: 'resting', 'firing', 'engineers', or why not.
+  function repairGun(sim, gun, dt) {
+    if (gun.hp >= C.GUN_HP) { gun.repair = null; return; }
+    const quiet = sim.time - Math.max(gun.shelled || -999, gun.rifled || -999);
+    if (quiet < C.GUN_REPAIR_QUIET) { gun.repair = 'under fire'; return; }
+    const supply = gun.supply == null ? 1 : gun.supply;
+    if (supply <= 0) { gun.repair = 'no supply'; return; }
+    const engineers = sim.armies.some(army => army.alive && army.engineer && army.side === gun.side && !army.firing && !army.rout && dist(army.x, army.y, gun.x, gun.y) < C.GUN_REPAIR_ENG_RANGE);
+    const firing = gun.firing && gun.state === 'deployed';
+    gun.repair = engineers ? 'engineers' : firing ? 'firing' : 'resting';
+    gun.hp = Math.min(C.GUN_HP, gun.hp + C.GUN_HP / C.GUN_REPAIR_TIME * dt * Math.min(1, supply) * (firing ? C.GUN_REPAIR_FIRING : 1) * (engineers ? C.GUN_REPAIR_ENG : 1));
+  }
   function updateGuns(sim, dt) {
     for (let i = sim.shells.length - 1; i >= 0; i--) if (sim.shells[i].t1 <= sim.time) { const shell = sim.shells[i]; sim.shells.splice(i, 1); burst(sim, shell); }
+    for (const gun of sim.guns) if (gun.alive) repairGun(sim, gun, dt);
     for (const army of sim.armies) army.gunShots = [];
     for (const gun of sim.guns) if (gun.alive) {
       // Enemy troops within rifle range shoot the gun crews down.
@@ -58,7 +73,7 @@
         let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
         const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
-        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++;
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time;
         army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
         if (r < C.GUN_OVERRUN) overrun = army;
       }
@@ -123,7 +138,7 @@
         else gun.target = gun.aim;
         gun.laid += dt;
         gun.firing = !!point && gun.ammo >= 1;
-        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun); }
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
       }
     }
   }

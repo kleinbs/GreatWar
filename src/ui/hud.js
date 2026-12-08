@@ -62,9 +62,10 @@
     const name = who ? (who.side === gun.side ? 'your ' : 'enemy ') + (who.name || (who.kind === 'armoured' ? 'armoured train' : 'supply train')) : target.train != null ? 'a train' : 'a spot on the map';
     return (gun.aim ? ' · ordered to shell ' : ' · shelling ') + name;
   }
+  const REPAIR_TEXT = { resting: '<b>crews repairing</b>', firing: 'repairing slowly while it fires', engineers: '<b>engineers repairing</b> (3x)', 'under fire': 'repairs start ' + C.GUN_REPAIR_QUIET + ' s after it is last hit', 'no supply': '<span class="warn">no repairs: supply cut</span>' };
   function gunPanel(gun, foe) {
     $('pTitle').textContent = (foe ? 'Enemy ' : '') + gun.name;
-    $('pBody').innerHTML = 'Artillery · health <b>' + Math.ceil(gun.hp) + '</b> / ' + C.GUN_HP + (gun.hp < C.GUN_HP ? ' (fires ' + Math.round(C.GUN_RELOAD / Sim.gunReload(gun) * 100) + '% as fast)' : '') + ' · ' + gunState(gun) + gunTargetText(gun) +
+    $('pBody').innerHTML = 'Artillery · health <b>' + Math.ceil(gun.hp) + '</b> / ' + C.GUN_HP + (gun.hp < C.GUN_HP ? ' (fires ' + Math.round(C.GUN_RELOAD / Sim.gunReload(gun) * 100) + '% as fast)' : '') + (gun.hp < C.GUN_HP && gun.repair ? ' · ' + REPAIR_TEXT[gun.repair] : '') + ' · ' + gunState(gun) + gunTargetText(gun) +
       (foe ? '' : ' · shells <b>' + Math.floor(gun.ammo) + '</b> / ' + C.GUN_AMMO + (gun.supply < 1 ? ' · <span class="warn">' + (gun.supply === 0 ? 'no shells getting through: supply roads cut' : 'supply roads partly cut') + '</span>' : '') +
         (gun.ammo < 1 ? ' · <span class="warn">out of shells</span>' : '') + (foe ? '' : (count => count ? ' · ' + count + ' shell ' + (count === 1 ? 'convoy' : 'convoys') + ' on the way' : '')(sim.convoys.filter(convoy => convoy.gun === gun.id).length)) +
         (gun.state === 'deployed' ? ' · ranging in ' + Math.round(Math.min(1, gun.laid / C.GUN_ZERO_TIME) * 100) + '%' : '')) +
@@ -147,14 +148,15 @@
     $('hint').hidden = !armed;
     $('connect').hidden = $('drawShape').hidden = !handleArmy();
     const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
-    const canGo = armies.some(army => army.mode === 'line' && army.leaving <= 0 && !army.parent && army.near && army.nearDist < C.CHARGE_RANGE);
+    const inOpen = armies.some(army => !army.entrenched && !army.digging && !army.engineer);
+    const canGo = armies.some(army => army.leaving <= 0 && !army.parent && (army.entrenched || army.digging ? army.mode === 'line' && army.near && army.nearDist < C.CHARGE_RANGE : (army.near && army.nearDist < C.OPEN_CHARGE_RANGE) || (army.gunNear && army.gunDist < C.OPEN_CHARGE_RANGE)));
     $('charge').hidden = armies.every(army => army.engineer);
     refreshEngineerButtons(armies);
-    const waits = armies.filter(army => army.mode === 'line' && !army.parent).map(army => Sim.chargeWait(sim, army)), wait = waits.length ? Math.min(...waits) : 0;
-    $('charge').textContent = charging ? 'Fall back (T)' : wait > 0 && canGo ? 'Reorganising ' + Math.ceil(wait) + ' s' : 'Over the top (T)';
-    disableIf($('charge'), charging ? '' : !armies.some(army => army.mode === 'line') ? 'Deploy or dig in first: an army in column cannot charge.'
-      : !canGo ? 'No enemy within reach (' + C.CHARGE_RANGE + '). Get closer first.' : wait > 0 ? 'Still reorganising after the last charge: ready in ' + Math.ceil(wait) + ' s.' : '');
-    $('charge').dataset.tip = charging ? 'Call the chargers back to their own line.' : 'Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench.';
+    const waits = armies.filter(army => !army.parent).map(army => Sim.chargeWait(sim, army)), wait = waits.length ? Math.min(...waits) : 0;
+    $('charge').textContent = charging ? 'Fall back (T)' : wait > 0 && canGo ? 'Reorganising ' + Math.ceil(wait) + ' s' : inOpen ? 'Charge (T)' : 'Over the top (T)';
+    disableIf($('charge'), charging ? ''
+      : !canGo ? 'No enemy within reach (' + (inOpen ? C.OPEN_CHARGE_RANGE : C.CHARGE_RANGE) + '). Get closer first.' : wait > 0 ? 'Still reorganising after the last charge: ready in ' + Math.ceil(wait) + ' s.' : '');
+    $('charge').dataset.tip = charging ? 'Call the chargers back to their own line.' : inOpen ? 'The whole army rushes the nearest enemy, troops or guns. Troops caught in the open that lose too many men break and run; guns reached are overrun. It falls back if it loses a quarter of its men.' : 'Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench.';
     $('entrench').hidden = $('halt').hidden = armies.every(army => army.charge);
     $('wire').hidden = $('bunker').hidden = !armies.some(army => army.entrenched);
     const dug = armies.filter(army => army.entrenched);

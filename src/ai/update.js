@@ -88,6 +88,12 @@
       }
       if (army.digging) { if (army.firing) anyEngaged = true; continue; }
 
+      // (12-08) An enemy battery close by with no enemy troops near it: rush the guns.
+      if (!army.engineer && (!army.intel.near || army.intel.nearDist > 500) && sim.time - (notes.charged || -99) > 20) {
+        const gun = sim.guns.find(other => other.alive && other.side !== ai.side && Sim.sees(sim, ai.side, other) && Sim.dist(other.x, other.y, army.x, army.y) < C.OPEN_CHARGE_RANGE
+          && !foes.some(foe => Sim.dist(foe.x, foe.y, other.x, other.y) < 250));
+        if (gun && Sim.charge(sim, army, gun)) { notes.charged = sim.time; anyEngaged = true; continue; }
+      }
       // In contact: fight it out, and dig in if outnumbered here.
       if (army.mode === 'line' && army.intel.near && army.intel.nearDist < C.FIRE + 150 && !army.firing) {
         // Deployed but out of range: walk the line forward, unless they are dug in. Then dig in opposite them.

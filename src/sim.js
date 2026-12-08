@@ -68,6 +68,13 @@ const Sim = (() => {
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
+    // (Brian 12-08) Infantry out of the trenches charges as a whole army, at enemy troops or at a battery. Guesses.
+    OPEN_CHARGE_RANGE: 450,    // furthest enemy an army in the open can charge
+    OPEN_CHARGE_SPEED: 1.1,    // share of march speed: a rush, faster than crossing no man's land
+    OPEN_CHARGE_BREAK: 0.25,   // it gives up at this share of casualties
+    OPEN_MELEE: 1.5,           // losses multiplier for troops in the open caught hand to hand by a charge (no trench to help them)
+    OPEN_SHOCK: 0.22,          // troops in the open that lose this share of their men to a charge break and run (scaled by how they outnumber the chargers)
+    GUN_RUSH: 1,               // an army in line with an enemy battery in rifle range and no enemy troops near rushes it (1 = on)
     TRENCH_BREAK: 0.2,        // defenders who lose this share of their men while chargers are in their trench are driven out of it
     ROUT_FIRE: 0.4,            // a disordered army (see DISORDER) fires at this share of its strength
     SUPP_HIT: 0.2,            // every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
@@ -94,6 +101,14 @@ const Sim = (() => {
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
     GUN_HP: 100,               // a battery's health
+    GUN_UNDER_RIFLES: 2,       // (12-08) a battery under rifle fire takes this many times longer between shells: the crews are being shot down
+    // (Brian 12-08) Repairing a battery. Guesses: its crews mend it once it has been left alone for a while and
+    // supplies get through; an engineering company standing by does it much faster.
+    GUN_REPAIR_QUIET: 30,      // seconds without being shelled or shot at before repairs start
+    GUN_REPAIR_TIME: 300,      // seconds to mend a wrecked battery fully, resting
+    GUN_REPAIR_FIRING: 0.5,    // ... at this share of the pace while it keeps firing
+    GUN_REPAIR_ENG: 3,         // ... this many times faster with your engineers within GUN_REPAIR_ENG_RANGE (and not busy fighting)
+    GUN_REPAIR_ENG_RANGE: 160,
     GUN_SPEED: 24,             // march speed of a limbered battery (a 3,000 army marches about 41)
     GUN_SETUP: 15,             // seconds to unlimber and lay the guns before they can fire
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
@@ -1627,7 +1642,30 @@ const Sim = (() => {
 
   // Over the top: half the army leaves the line and charges the nearest enemy as an assault party.
   // The other half stays where it is, so a trench stays held. The party comes back to it afterwards.
+  // (Brian 12-08) Out of the trenches, a charge is the whole army rushing the enemy: troops (army.near) or a battery
+  // (army.gunNear), whichever is nearer, or the one given. A column shakes out into line first. Infantry that reaches
+  // a battery overruns it. The rush stops when the enemy is beaten or runs, or when the chargers lose heart.
+  function openCharge(sim, army, target) {
+    if (!army.alive || army.engineer || army.entrenched || army.digging || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;
+    if (army.dots.length < 12 || chargeWait(sim, army) > 0) return false;
+    let enemy = null, gun = null;
+    if (target && target.alive) { if (target.dots) enemy = target; else gun = target; }
+    else {
+      const troops = army.near && army.nearDist <= C.OPEN_CHARGE_RANGE ? army.nearDist : Infinity, guns = army.gunNear && army.gunDist <= C.OPEN_CHARGE_RANGE ? army.gunDist : Infinity;
+      if (troops === Infinity && guns === Infinity) return false;
+      if (troops <= guns) enemy = army.near; else gun = army.gunNear;
+    }
+    const reach = enemy ? bodyDist(army, enemy).d : dist(army.x, army.y, gun.x, gun.y);
+    if (reach > C.OPEN_CHARGE_RANGE + 50) return false;
+    if (army.mode === 'column') deploy(sim, army, enemy || { mode: 'line', x: gun.x, y: gun.y });
+    army.order = null; army.withdraw = false; army.chargedAt = sim.time;
+    army.charge = { open: true, target: enemy ? enemy.id : null, gun: gun ? gun.id : null, phase: 'advance', startDots: army.dots.length, lost0: army.lost, morale: 1, reached: false, breakShare: C.OPEN_CHARGE_BREAK,
+      home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } };
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging ' + (gun ? 'the enemy guns' : enemy.entrenched ? 'the enemy trench' : 'the enemy line'), x: army.x, y: army.y });
+    return true;
+  }
   function charge(sim, army, target) {
+    if (army.alive && !army.entrenched && !army.digging && !army.parent && !army.charge) return openCharge(sim, army, target);
     if (!army.alive || army.engineer || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;   // engineers do not go over the top
     // A planned offensive names the trench to storm; otherwise it is the nearest enemy.
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
@@ -1675,6 +1713,7 @@ const Sim = (() => {
       const dx = homeX - army.x, dy = homeY - army.y, distance = Math.hypot(dx, dy), step = speed * dt;
       if (distance <= step + 25) {
         if (parentArmy) rejoin(sim, army, parentArmy);
+        else if (attack.open) army.charge = null;                       // an open-field charge falls back to where it set off
         else { army.charge = null; army.parent = null; army.name = army.name.replace(' assault', ' remnant'); }   // nothing left to go back to
       } else { army.x += dx / distance * step; army.y += dy / distance * step; }
       return;
@@ -1689,8 +1728,27 @@ const Sim = (() => {
       sim.events.push({ t: sim.time, side: who.side, text: name + ' has taken the trench it stormed and is moving up to hold it', big: true });
       return;
     }
+    // Rushing a battery: straight at the guns. Infantry in among them overruns them (see updateGuns).
+    if (attack.gun != null) {
+      const gun = gunById(sim, attack.gun);
+      if (!gun) { army.charge = null; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has taken the enemy guns', x: army.x, y: army.y }); return; }
+      // Enemy troops stepping in front of the guns take the charge instead.
+      if (army.near && army.nearDist <= C.CHARGE_REACH + 5) { attack.gun = null; attack.target = army.near.id; }
+      else {
+        const dx = gun.x - army.x, dy = gun.y - army.y, distance = Math.hypot(dx, dy), step = Math.min(speed * C.OPEN_CHARGE_SPEED * dt, distance);
+        if (distance > 1) { army.facing = turnToward(army.facing, Math.atan2(dy, dx), 2 * dt); army.x += dx / distance * step; army.y += dy / distance * step; }
+        army.bend = null;
+        return;
+      }
+    }
     // Whoever stands in the way gets charged: chargers never pass through an enemy formation.
     let target = sim.armies.find(other => other.id === attack.target);
+    // In the open the fight is over once the enemy breaks and runs, or is gone: the chargers halt where they are.
+    if (attack.open && (!target || !target.alive || target.rout) && !(target && target.entrenched && attack.phase === 'melee')) {
+      army.charge = null;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + (target && target.rout ? ' has broken the enemy and halts' : ' has won the fight and halts'), x: army.x, y: army.y });
+      return;
+    }
     if (army.near && army.near.id !== attack.target && army.nearDist <= C.CHARGE_REACH + 5 && !(target && target.alive && bodyDist(army, target).d <= C.CHARGE_REACH + 25)) { attack.target = army.near.id; target = army.near; }
     if (!target || !target.alive) {
       if (target && attack.phase === 'melee' && target.entrenched && !target.takenBy) {
@@ -1732,6 +1790,15 @@ const Sim = (() => {
       army.bend = wrapBend(sim, army, pointCount);
     } else army.bend = null;
     const touching = army.near === target && army.nearDist <= C.CHARGE_REACH + 5;   // any part of the line has reached them
+    // In the open, a line caught by a charge that loses too many men in the fight breaks and runs.
+    if (attack.open && attack.phase === 'melee' && attack.reached && !target.entrenched && !target.digging && !target.parent && !target.charge) {
+      if (!target.shock || sim.time - target.shock.last > 6) target.shock = { startDots: target.dots.length, lost0: target.lost };
+      target.shock.last = sim.time;
+      if (target.lost - target.shock.lost0 >= C.OPEN_SHOCK * clamp(target.shock.startDots / Math.max(1, army.dots.length), 0.5, 2) * target.shock.startDots && rout(sim, target)) {
+        sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been broken by the charge and is running', big: true, x: target.x, y: target.y });
+        target.shock = null;
+      }
+    }
     if (attack.phase === 'melee' && attack.reached) {
       target.hitAt = sim.time;                                                // no repair work while men are fighting in the trench
       if (target.entrenched && !behind(target, army)) {
@@ -1753,7 +1820,7 @@ const Sim = (() => {
       attack.phase = 'advance';
       const wireFactor = target.entrenched && target.wire > 0 && distance < C.WIRE_DEPTH + C.CHARGE_REACH && !behind(target, army) ? 1 - C.WIRE_SLOW * target.wire : 1;
       attack.inWire = wireFactor < 1;
-      const step = Math.min(speed * C.CHARGE_SPEED * wireFactor * dt, Math.max(0, distance - C.CHARGE_REACH));
+      const step = Math.min(speed * (attack.open && !target.entrenched ? C.OPEN_CHARGE_SPEED : C.CHARGE_SPEED) * wireFactor * dt, Math.max(0, distance - C.CHARGE_REACH));
       if (distance > 1) { army.x += dx / distance * step; army.y += dy / distance * step; }
     } else if (attack.phase !== 'melee') {
       attack.phase = 'melee';
@@ -2088,6 +2155,10 @@ const Sim = (() => {
       return;
     }
     if (army.entrenched) return;                  // immobile, facing fixed
+    // (Brian 12-08) A battery in rifle range and no enemy troops at hand: the infantry rushes the guns and overruns them,
+    // rather than standing and trading fire with them while their shells tear into it. Both sides do this.
+    if (C.GUN_RUSH && !army.digging && !army.withdraw && !army.engineer && !army.parent && army.gunNear && army.gunDist < C.FIRE && (!army.near || army.nearDist > C.CONTACT + 120)
+      && (!army.order || army.order.gun === army.gunNear.id || army.chase === army.gunNear.id) && sees(sim, army.side, army.gunNear) && openCharge(sim, army, army.gunNear)) return;
     if (army.digging) {
       if (army.digAt) {                                   // still walking to where the trench will be
         const dx = army.digAt.x - army.x, dy = army.digAt.y - army.y, length = Math.hypot(dx, dy), step = speed * dt;
@@ -2255,6 +2326,7 @@ const Sim = (() => {
       // The state of the trench matters to the chargers alone: everyone else still shoots at full cover.
       const intact = enemy.entrenched ? clamp((enemy.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
       exposure = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * intact;
+      if (ownCharge.open && !enemy.entrenched && !enemy.digging) exposure = C.OPEN_MELEE;   // caught in the open hand to hand
       if (enemy.entrenched || enemy.digging) {
         // A trench has only so much frontage, shared between every party storming it.
         let stormers = 0; for (const party of sim.armies) if (party.alive && party.charge && party.charge.phase === 'melee' && party.charge.target === enemy.id) stormers += party.dots.length;
@@ -2519,8 +2591,23 @@ const Sim = (() => {
       }
     }
   }
+  // Repairs: a battery left alone (not shelled or shot at for a while) with supplies getting through is mended by its
+  // crews, slowly, and more slowly still while it keeps firing. Engineers of its side standing by speed it up a lot.
+  // gun.repair says what is happening, for the panel: 'resting', 'firing', 'engineers', or why not.
+  function repairGun(sim, gun, dt) {
+    if (gun.hp >= C.GUN_HP) { gun.repair = null; return; }
+    const quiet = sim.time - Math.max(gun.shelled || -999, gun.rifled || -999);
+    if (quiet < C.GUN_REPAIR_QUIET) { gun.repair = 'under fire'; return; }
+    const supply = gun.supply == null ? 1 : gun.supply;
+    if (supply <= 0) { gun.repair = 'no supply'; return; }
+    const engineers = sim.armies.some(army => army.alive && army.engineer && army.side === gun.side && !army.firing && !army.rout && dist(army.x, army.y, gun.x, gun.y) < C.GUN_REPAIR_ENG_RANGE);
+    const firing = gun.firing && gun.state === 'deployed';
+    gun.repair = engineers ? 'engineers' : firing ? 'firing' : 'resting';
+    gun.hp = Math.min(C.GUN_HP, gun.hp + C.GUN_HP / C.GUN_REPAIR_TIME * dt * Math.min(1, supply) * (firing ? C.GUN_REPAIR_FIRING : 1) * (engineers ? C.GUN_REPAIR_ENG : 1));
+  }
   function updateGuns(sim, dt) {
     for (let i = sim.shells.length - 1; i >= 0; i--) if (sim.shells[i].t1 <= sim.time) { const shell = sim.shells[i]; sim.shells.splice(i, 1); burst(sim, shell); }
+    for (const gun of sim.guns) if (gun.alive) repairGun(sim, gun, dt);
     for (const army of sim.armies) army.gunShots = [];
     for (const gun of sim.guns) if (gun.alive) {
       // Enemy troops within rifle range shoot the gun crews down.
@@ -2529,7 +2616,7 @@ const Sim = (() => {
         let r = Infinity, fromPoint = null; for (const point of army.body) { const distance = dist(gun.x, gun.y, point.x, point.y); if (distance < r) { r = distance; fromPoint = point; } }
         if (r > C.FIRE) continue;
         const firepower = (army.mode === 'line' ? 0.25 + 0.75 * army.formed : C.COLUMN_FIRE) * (1 - C.SUPP_FIRE * (army.suppression || 0));
-        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++;
+        gun.hp -= C.GUN_RIFLE * army.dots.length * firepower * dt; gun.underFire++; gun.rifled = sim.time;
         army.gunShots.push({ id: gun.id, s: fromPoint, t: { x: gun.x, y: gun.y } });      // for the picture: who is shooting at which battery
         if (r < C.GUN_OVERRUN) overrun = army;
       }
@@ -2594,7 +2681,7 @@ const Sim = (() => {
         else gun.target = gun.aim;
         gun.laid += dt;
         gun.firing = !!point && gun.ammo >= 1;
-        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun); }
+        if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun) * (gun.underFire ? C.GUN_UNDER_RIFLES : 1); }
       }
     }
   }

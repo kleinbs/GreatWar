@@ -129,6 +129,21 @@
     for (const gun of sim.guns) if (gun.alive && gun.side === ai.side) {
       const notes = gun.ai;
       if (Sim.unitPlan(sim, gun)) { notes.idle = 0; continue; }          // the offensive moves and aims it
+      // (12-08) Badly damaged: pull back out of harm's way and wait for the crews (and any engineers) to mend it.
+      if (notes.resting && gun.hp >= C.GUN_HP * 0.85) notes.resting = false;
+      if (!notes.resting && gun.hp < C.GUN_HP * 0.4 && sim.time - Math.max(gun.shelled || -99, gun.rifled || -99) < 20) {
+        notes.resting = true;
+        if (gun.state === 'deployed' || gun.state === 'setup') Sim.gunPack(sim, gun);
+      }
+      if (notes.resting) {
+        if (gun.state === 'limbered' && !gun.order && !notes.restSpot) {
+          const back = ai.side === 1 ? 1 : -1;
+          notes.restSpot = { x: Math.max(80, Math.min(C.W - 80, gun.x + back * 350)), y: gun.y };
+          Sim.gunMove(sim, gun, notes.restSpot.x, notes.restSpot.y, false);
+        }
+        continue;
+      }
+      notes.restSpot = null;
       if (gun.state === 'limbered') {
         if (gun.order) continue;
         if (notes.wait > sim.time) continue;

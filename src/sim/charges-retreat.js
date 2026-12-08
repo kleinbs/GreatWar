@@ -6,7 +6,30 @@
 
   // Over the top: half the army leaves the line and charges the nearest enemy as an assault party.
   // The other half stays where it is, so a trench stays held. The party comes back to it afterwards.
+  // (Brian 12-08) Out of the trenches, a charge is the whole army rushing the enemy: troops (army.near) or a battery
+  // (army.gunNear), whichever is nearer, or the one given. A column shakes out into line first. Infantry that reaches
+  // a battery overruns it. The rush stops when the enemy is beaten or runs, or when the chargers lose heart.
+  function openCharge(sim, army, target) {
+    if (!army.alive || army.engineer || army.entrenched || army.digging || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;
+    if (army.dots.length < 12 || chargeWait(sim, army) > 0) return false;
+    let enemy = null, gun = null;
+    if (target && target.alive) { if (target.dots) enemy = target; else gun = target; }
+    else {
+      const troops = army.near && army.nearDist <= C.OPEN_CHARGE_RANGE ? army.nearDist : Infinity, guns = army.gunNear && army.gunDist <= C.OPEN_CHARGE_RANGE ? army.gunDist : Infinity;
+      if (troops === Infinity && guns === Infinity) return false;
+      if (troops <= guns) enemy = army.near; else gun = army.gunNear;
+    }
+    const reach = enemy ? bodyDist(army, enemy).d : dist(army.x, army.y, gun.x, gun.y);
+    if (reach > C.OPEN_CHARGE_RANGE + 50) return false;
+    if (army.mode === 'column') deploy(sim, army, enemy || { mode: 'line', x: gun.x, y: gun.y });
+    army.order = null; army.withdraw = false; army.chargedAt = sim.time;
+    army.charge = { open: true, target: enemy ? enemy.id : null, gun: gun ? gun.id : null, phase: 'advance', startDots: army.dots.length, lost0: army.lost, morale: 1, reached: false, breakShare: C.OPEN_CHARGE_BREAK,
+      home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } };
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging ' + (gun ? 'the enemy guns' : enemy.entrenched ? 'the enemy trench' : 'the enemy line'), x: army.x, y: army.y });
+    return true;
+  }
   function charge(sim, army, target) {
+    if (army.alive && !army.entrenched && !army.digging && !army.parent && !army.charge) return openCharge(sim, army, target);
     if (!army.alive || army.engineer || army.mode !== 'line' || army.leaving > 0 || army.charge || army.parent || army.rout || detOf(sim, army)) return false;   // engineers do not go over the top
     // A planned offensive names the trench to storm; otherwise it is the nearest enemy.
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
@@ -54,6 +77,7 @@
       const dx = homeX - army.x, dy = homeY - army.y, distance = Math.hypot(dx, dy), step = speed * dt;
       if (distance <= step + 25) {
         if (parentArmy) rejoin(sim, army, parentArmy);
+        else if (attack.open) army.charge = null;                       // an open-field charge falls back to where it set off
         else { army.charge = null; army.parent = null; army.name = army.name.replace(' assault', ' remnant'); }   // nothing left to go back to
       } else { army.x += dx / distance * step; army.y += dy / distance * step; }
       return;
@@ -68,8 +92,27 @@
       sim.events.push({ t: sim.time, side: who.side, text: name + ' has taken the trench it stormed and is moving up to hold it', big: true });
       return;
     }
+    // Rushing a battery: straight at the guns. Infantry in among them overruns them (see updateGuns).
+    if (attack.gun != null) {
+      const gun = gunById(sim, attack.gun);
+      if (!gun) { army.charge = null; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has taken the enemy guns', x: army.x, y: army.y }); return; }
+      // Enemy troops stepping in front of the guns take the charge instead.
+      if (army.near && army.nearDist <= C.CHARGE_REACH + 5) { attack.gun = null; attack.target = army.near.id; }
+      else {
+        const dx = gun.x - army.x, dy = gun.y - army.y, distance = Math.hypot(dx, dy), step = Math.min(speed * C.OPEN_CHARGE_SPEED * dt, distance);
+        if (distance > 1) { army.facing = turnToward(army.facing, Math.atan2(dy, dx), 2 * dt); army.x += dx / distance * step; army.y += dy / distance * step; }
+        army.bend = null;
+        return;
+      }
+    }
     // Whoever stands in the way gets charged: chargers never pass through an enemy formation.
     let target = sim.armies.find(other => other.id === attack.target);
+    // In the open the fight is over once the enemy breaks and runs, or is gone: the chargers halt where they are.
+    if (attack.open && (!target || !target.alive || target.rout) && !(target && target.entrenched && attack.phase === 'melee')) {
+      army.charge = null;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + (target && target.rout ? ' has broken the enemy and halts' : ' has won the fight and halts'), x: army.x, y: army.y });
+      return;
+    }
     if (army.near && army.near.id !== attack.target && army.nearDist <= C.CHARGE_REACH + 5 && !(target && target.alive && bodyDist(army, target).d <= C.CHARGE_REACH + 25)) { attack.target = army.near.id; target = army.near; }
     if (!target || !target.alive) {
       if (target && attack.phase === 'melee' && target.entrenched && !target.takenBy) {
@@ -111,6 +154,15 @@
       army.bend = wrapBend(sim, army, pointCount);
     } else army.bend = null;
     const touching = army.near === target && army.nearDist <= C.CHARGE_REACH + 5;   // any part of the line has reached them
+    // In the open, a line caught by a charge that loses too many men in the fight breaks and runs.
+    if (attack.open && attack.phase === 'melee' && attack.reached && !target.entrenched && !target.digging && !target.parent && !target.charge) {
+      if (!target.shock || sim.time - target.shock.last > 6) target.shock = { startDots: target.dots.length, lost0: target.lost };
+      target.shock.last = sim.time;
+      if (target.lost - target.shock.lost0 >= C.OPEN_SHOCK * clamp(target.shock.startDots / Math.max(1, army.dots.length), 0.5, 2) * target.shock.startDots && rout(sim, target)) {
+        sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been broken by the charge and is running', big: true, x: target.x, y: target.y });
+        target.shock = null;
+      }
+    }
     if (attack.phase === 'melee' && attack.reached) {
       target.hitAt = sim.time;                                                // no repair work while men are fighting in the trench
       if (target.entrenched && !behind(target, army)) {
@@ -132,7 +184,7 @@
       attack.phase = 'advance';
       const wireFactor = target.entrenched && target.wire > 0 && distance < C.WIRE_DEPTH + C.CHARGE_REACH && !behind(target, army) ? 1 - C.WIRE_SLOW * target.wire : 1;
       attack.inWire = wireFactor < 1;
-      const step = Math.min(speed * C.CHARGE_SPEED * wireFactor * dt, Math.max(0, distance - C.CHARGE_REACH));
+      const step = Math.min(speed * (attack.open && !target.entrenched ? C.OPEN_CHARGE_SPEED : C.CHARGE_SPEED) * wireFactor * dt, Math.max(0, distance - C.CHARGE_REACH));
       if (distance > 1) { army.x += dx / distance * step; army.y += dy / distance * step; }
     } else if (attack.phase !== 'melee') {
       attack.phase = 'melee';
