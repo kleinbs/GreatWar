@@ -149,6 +149,11 @@ const Sim = (() => {
     SCOUT: { hp: 60, speed: 150, turn: 1.3, range: 120, dps: 2.5, arc: -1 },      // pot shots in any direction
     FIGHTER: { hp: 80, speed: 190, turn: 1.9, range: 170, dps: 14, arc: 0.85 },  // must point at its target
     ORBIT: 220,                // radius aircraft circle at once they reach where they were sent
+    // (Brian 12-08) Aircraft strafe supply columns: shell convoys, reinforcements on the march and supply trains. Guesses.
+    STRAFE_RANGE: 80,          // how close it must pass
+    STRAFE_HUNT: 1.6,          // it goes after columns within this many orbit radii of where it was sent
+    STRAFE_FIGHTER: { men: 0.5, shells: 0.6, train: 6 },   // a second: reinforcement dots killed, convoy shells lost, train damage
+    STRAFE_SCOUT: { men: 0.15, shells: 0.2, train: 2 },
     PLANE_LOW: 0.35,           // below this share of health an aircraft heads home on its own
     PLANE_REPAIR: 20,          // seconds at the airfield to repair from nothing to full
 
@@ -179,6 +184,27 @@ const Sim = (() => {
     DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
     DEPOT_SHUT: 40,            // ... shuts it for this many seconds
     TRAIN_TIME: 14,            // seconds a supply train takes to run in before each reinforcement
+    // (Brian 12-08) Trains can be destroyed, and armoured trains come now and then. All guesses.
+    TRAIN_HP: 100,             // a supply train's strength
+    TRAIN_RIFLE: 2,            // damage a second from every 100 dots (1,000 men) with a car in range
+    TRAIN_SHELL: 40,           // damage from a shell bursting on a train (half at the edge of the blast)
+    TRAIN_POINTS: 20,          // points for destroying an enemy supply train
+    TRAIN_WRECK_TIME: 90,      // seconds the burnt-out cars stay on the line
+    ARMOURED_HP: 400,
+    ARMOURED_RIFLE: 0.4,       // armour: share of rifle damage it takes
+    ARMOURED_SHELL: 0.6,       // ... and of shell damage
+    ARMOURED_POINTS: 60,
+    ARMOURED_EVERY: 300,       // seconds between armoured trains for a side, plus up to ARMOURED_EVERY_RAND more
+    ARMOURED_EVERY_RAND: 240,
+    ARMOURED_FIRST: 180,       // the first one comes at least this long into the battle, plus up to ARMOURED_EVERY_RAND
+    ARMOURED_SPEED: 35,        // along the track, a little faster than a marching column
+    ARMOURED_RANGE: 280,       // its cannon's reach: short (a battery's is 1,200), just inside rifle range so troops can shoot back
+    ARMOURED_MIN: 30,
+    ARMOURED_RELOAD: 4,        // seconds between shots
+    ARMOURED_SCATTER: 18, ARMOURED_SCATTER_K: 0.06,   // fairly accurate at that range
+    ARMOURED_STAY: 100,        // seconds of stopping to fight before it pulls back down the line
+    ARMOURED_FLEE: 0.35,       // ... or once it is down to this share of its strength
+    VIS_TRAIN: 450,            // how far an armoured train sees
     TOWN_HOLD: 170,            // an army this close to a town, with no enemy as close, holds it
     TOWN_POINTS: 12,           // points each town pays its holder with every reinforcement (every 30 s)
     VIS_TOWN: 260,             // a town you hold sees this far
@@ -390,7 +416,8 @@ const Sim = (() => {
     sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
     sim.depots = [];
     for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
-    sim.trains = []; sim.towns = [];
+    sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
+    sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
     const names = TOWN_NAMES.slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
     const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
     for (const road of sim.roads) {
@@ -461,7 +488,8 @@ const Sim = (() => {
       }
     }
   }
-  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * sim.rail.held[side].depots : 1;
+  // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
+  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 
   // FILE sim/hills.js : hills: height at a point, an army's height, and the high-ground bonus to defence and range.
   /* ---------- hills ---------- */
@@ -2343,6 +2371,7 @@ const Sim = (() => {
   function aimAt(sim, gun, aim) {
     let point = null;
     if (aim.gun != null) { const enemyGun = gunById(sim, aim.gun); if (enemyGun && sees(sim, gun.side, enemyGun)) point = { x: enemyGun.x, y: enemyGun.y }; }
+    else if (aim.train != null) { const train = trainById(sim, aim.train); if (train && sees(sim, gun.side, train)) point = trainAim(sim, gun, train); }
     else if (aim.army != null) {
       const army = armyById(sim, aim.army);
       if (army && army.dots.length && sees(sim, gun.side, army)) {                   // a target lost in the fog cannot be followed
@@ -2371,6 +2400,12 @@ const Sim = (() => {
       const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
       const score = (enemyGun.state === 'deployed' ? 200 : 120) / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { gun: enemyGun.id }; }
+    }
+    // Trains on the line: a supply train coming in is worth a lot, an armoured train more.
+    for (const train of sim.trains) if (train.alive && train.side !== gun.side && train.y > 0 && train.y < C.H && sees(sim, gun.side, train)) {
+      const range = dist(gun.x, gun.y, train.x, train.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const score = (train.kind === 'armoured' ? 260 : train.arrived ? 60 : 160) / (1 + range / 800);
+      if (score > bestScore) { bestScore = score; best = { train: train.id }; }
     }
     return best;
   }
@@ -2401,6 +2436,7 @@ const Sim = (() => {
     shellForest(sim, shell.x, shell.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
     // A shell bursting by a rail depot shuts it for a while.
     for (const depot of sim.depots || []) if (depot.owner !== shell.side && dist(depot.x, depot.y, shell.x, shell.y) < C.DEPOT_SHELL) depot.shutUntil = sim.time + C.DEPOT_SHUT;
+    shellTrains(sim, shell);
     const blastSq = C.GUN_BLAST * C.GUN_BLAST;
     for (const army of sim.armies) if (army.alive && army.side !== shell.side && army.dots.length) {
       let killChance;
@@ -2551,7 +2587,7 @@ const Sim = (() => {
         gun.planFire = null;
         let point = gun.aim ? aimAt(sim, gun, gun.aim) : null;
         if (gun.aim && !point && gun.aim.x == null) {
-          const gone = gun.aim.gun != null ? !gunById(sim, gun.aim.gun) : !armyById(sim, gun.aim.army);
+          const gone = gun.aim.gun != null ? !gunById(sim, gun.aim.gun) : gun.aim.train != null ? !trainById(sim, gun.aim.train) : !armyById(sim, gun.aim.army);
           if (gone) gun.aim = null;                               // its target is destroyed: back to its own choice
         }
         if (!point && !gun.aim) { const picked = pickTarget(sim, gun); gun.target = picked; if (picked) point = aimAt(sim, gun, picked); }
@@ -2561,6 +2597,161 @@ const Sim = (() => {
         if (point && gun.reload <= 0 && gun.ammo >= 1) { fireGun(sim, gun, point); gun.ammo -= 1; gun.reload = gunReload(gun); }
       }
     }
+  }
+  // FILE sim/trains.js : trains on the railway: supply trains that can be shot up, and armoured trains with a cannon.
+  /* ---------- trains ---------- */
+  // (Brian 12-08) Armies and artillery can destroy trains, and every once in a while an armoured train comes onto the
+  // line and fires a short-range cannon. All numbers here are guesses.
+  //
+  // A supply train runs in from the nearer map edge to each paying depot ahead of every reinforcement, waits, and runs
+  // back. Rifles within range and shells bursting by it wear it down. One destroyed on its way in never arrives: its
+  // depot's share of the railway bonus is lost for that reinforcement.
+  // An armoured train comes onto the line from one end now and then, for either side. It runs along the track, stops to
+  // shoot at enemies it can see within its cannon's short range, and after a while (or when badly hurt) goes back the
+  // way it came. It cannot pass enemy troops standing on the track. It is tough but not proof against massed rifles.
+
+  const TRAIN_CARS = 5, CAR_GAP = 37, ARMOURED_CARS = 3;
+  const trainById = (sim, id) => sim.trains.find(train => train.id === id && train.alive);
+  // The cars of a train, leading car first, as points on the track.
+  function trainCars(sim, train) {
+    const count = train.kind === 'armoured' ? ARMOURED_CARS : TRAIN_CARS, cars = [];
+    for (let k = 0; k < count; k++) { const y = train.y - train.dir * k * CAR_GAP; cars.push({ x: railX(sim, y), y }); }
+    return cars;
+  }
+  const onMap = y => y > -10 && y < C.H + 10;
+  // Distance from a point to the nearest car of a train that is on the map.
+  function trainDist(sim, train, x, y) {
+    let best = Infinity;
+    for (const car of trainCars(sim, train)) if (onMap(car.y)) { const d = dist(car.x, car.y, x, y); if (d < best) best = d; }
+    return best;
+  }
+  // Supply trains: one to each paying depot of a side that holds the railway, ahead of the next reinforcement.
+  function sendSupplyTrains(sim) {
+    for (const side of [0, 1]) {
+      if (!sim.rail.held[side] || sim.nextReinf - sim.time > C.TRAIN_TIME || sim.trains.some(train => train.kind === 'supply' && train.side === side && train.due === sim.nextReinf)) continue;
+      for (const depot of sim.depots) if (depot.owner === side && depot.pays) {
+        // From whichever end of the line has fewer enemy troops beside the track on the way in (the nearer, on a tie).
+        const danger = end => { let men = 0; for (const army of sim.armies) if (army.alive && army.side !== side && army.body.some(point => Math.min(point.y, depot.y) < Math.max(end, depot.y) + C.FIRE && point.y > Math.min(end, depot.y) - C.FIRE && Math.abs(point.x - railX(sim, point.y)) < C.FIRE && (end === 0 ? point.y < depot.y : point.y > depot.y))) men += army.dots.length; return men; };
+        const near = depot.y < C.H / 2 ? 0 : C.H, far = C.H - near, end = danger(far) < danger(near) ? far : near;
+        sim.trains.push({ id: sim.nextTrain++, kind: 'supply', side, end, destY: depot.y, depot: depot.id, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf,
+          hp: C.TRAIN_HP, alive: true, y: end, x: railX(sim, end), dir: end === 0 ? 1 : -1 });
+      }
+    }
+  }
+  function moveSupplyTrain(sim, train) {
+    const inbound = sim.time <= train.t1, waiting = !inbound && sim.time < train.t1 + 5;
+    let progress = inbound ? (sim.time - train.t0) / Math.max(1, train.t1 - train.t0) : waiting ? 1 : 1 - (sim.time - train.t1 - 5) / C.TRAIN_TIME;
+    progress = clamp(progress, 0, 1);
+    const headY = train.end + (train.destY - train.end) * progress, outward = train.end === 0 ? 1 : -1;
+    // Coming in, the engine leads towards the depot; going back, the last wagon leads back to the edge.
+    train.dir = inbound || waiting ? outward : -outward;
+    train.y = inbound || waiting ? headY : headY - outward * CAR_GAP * (TRAIN_CARS - 1);
+    train.x = railX(sim, train.y);
+    if (!inbound && !train.arrived) train.arrived = true;
+    if (sim.time > train.t1 + 5 + C.TRAIN_TIME + 2) train.gone = true;
+  }
+  // Every so often each side gets an armoured train, from the end of the line nearer its own depots (or its armies).
+  function sendArmouredTrains(sim) {
+    for (const side of [0, 1]) {
+      if (sim.time < sim.armouredNext[side] || sim.trains.some(train => train.kind === 'armoured' && train.side === side && train.alive)) continue;
+      sim.armouredNext[side] = sim.time + C.ARMOURED_EVERY + sim.rand() * C.ARMOURED_EVERY_RAND;
+      let sum = 0, count = 0;
+      for (const depot of sim.depots) if (depot.owner === side) { sum += depot.y; count++; }
+      if (!count) for (const army of sim.armies) if (army.alive && army.side === side && !army.engineer) { sum += army.y; count++; }
+      const end = count ? (sum / count < C.H / 2 ? 0 : C.H) : (sim.rand() < 0.5 ? 0 : C.H), dir = end === 0 ? 1 : -1;
+      const train = { id: sim.nextTrain++, kind: 'armoured', side, end, dir, y: end, x: railX(sim, end), hp: C.ARMOURED_HP, alive: true, state: 'moving', stopped: 0, reload: 2, born: sim.time };
+      sim.trains.push(train);
+      sim.events.push({ t: sim.time, side, text: 'armoured train is coming down the line from the ' + (end === 0 ? 'north' : 'south'), x: train.x, y: end === 0 ? 60 : C.H - 60, big: true, train: train.id });
+    }
+  }
+  // The nearest enemy it can see in cannon range: a man of an army, or a battery.
+  function armouredTarget(sim, train) {
+    let best = null, bestDist = C.ARMOURED_RANGE;
+    for (const army of sim.armies) if (army.alive && army.side !== train.side && army.dots.length && sees(sim, train.side, army)) {
+      for (let i = 0; i < army.dots.length; i += 3) { const dot = army.dots[i], d = dist(train.x, train.y, dot.x, dot.y); if (d < bestDist && d > C.ARMOURED_MIN) { bestDist = d; best = { x: dot.x, y: dot.y }; } }
+    }
+    for (const gun of sim.guns) if (gun.alive && gun.side !== train.side && sees(sim, train.side, gun)) { const d = dist(train.x, train.y, gun.x, gun.y); if (d < bestDist && d > C.ARMOURED_MIN) { bestDist = d; best = { x: gun.x, y: gun.y }; } }
+    return best;
+  }
+  // Enemy troops standing on the track just ahead stop it.
+  function trackBlocked(sim, train) {
+    const aheadY = train.y + train.dir * 45, aheadX = railX(sim, aheadY);
+    for (const army of sim.armies) if (army.alive && army.side !== train.side) for (const point of army.body) if (dist(point.x, point.y, aheadX, aheadY) < 45) return true;
+    return false;
+  }
+  function moveArmouredTrain(sim, train, dt) {
+    const target = armouredTarget(sim, train);
+    train.target = target;
+    if (train.state !== 'leaving' && (train.stopped >= C.ARMOURED_STAY || train.hp < C.ARMOURED_HP * C.ARMOURED_FLEE)) {
+      train.state = 'leaving'; train.dir = -train.dir; train.y += train.dir * CAR_GAP * (ARMOURED_CARS - 1);     // the rear car now leads
+      sim.events.push({ t: sim.time, side: train.side, text: 'armoured train is pulling back down the line', x: train.x, y: train.y, train: train.id });
+    }
+    const blocked = trackBlocked(sim, train), stop = train.state !== 'leaving' && !!target;
+    if (stop) train.stopped += dt;
+    if (!stop && !blocked) train.y += train.dir * C.ARMOURED_SPEED * dt;
+    else if (blocked && train.state !== 'leaving') train.stopped += dt;
+    train.firing = !!target;
+    train.x = railX(sim, train.y);
+    // Off the far end, or back off the end it came from.
+    const rearY = train.y - train.dir * CAR_GAP * (ARMOURED_CARS - 1);
+    if ((train.dir > 0 && rearY > C.H + 20) || (train.dir < 0 && rearY < -20)) train.gone = true;
+    // The cannon: quick, short-ranged and fairly accurate.
+    train.reload -= dt;
+    if (target && train.reload <= 0) {
+      const range = dist(train.x, train.y, target.x, target.y), scatter = C.ARMOURED_SCATTER + C.ARMOURED_SCATTER_K * range;
+      const x = clamp(target.x + gaussian(sim) * scatter, 0, C.W), y = clamp(target.y + gaussian(sim) * scatter, 0, C.H);
+      sim.shells.push({ side: train.side, from: 'train' + train.id, x0: train.x, y0: train.y, x, y, t0: sim.time, t1: sim.time + 0.3 + range / C.GUN_SHELL_SPEED });
+      train.reload = C.ARMOURED_RELOAD; train.shotAt = sim.time; train.aimAt = { x: target.x, y: target.y };
+    }
+  }
+  // Rifle fire at trains: every enemy army with men in range of a car wears it down, in proportion to its numbers.
+  function rifleTrains(sim, dt) {
+    for (const train of sim.trains) if (train.alive) {
+      let damage = 0; train.shotBy = null;
+      for (const army of sim.armies) if (army.alive && army.side !== train.side && army.dots.length && !army.rout && !army.charge) {
+        let close = Infinity; for (const point of army.body) { const d = trainDist(sim, train, point.x, point.y); if (d < close) close = d; }
+        if (close > C.FIRE) continue;
+        damage += C.TRAIN_RIFLE * army.dots.length / 100 * (1 - C.SUPP_FIRE * (army.suppression || 0)) * dt;
+        (train.shotBy = train.shotBy || []).push(army.id); army.trainTarget = train.id; army.trainAt = sim.time;
+      }
+      if (damage) hurtTrain(sim, train, damage * (train.kind === 'armoured' ? C.ARMOURED_RIFLE : 1), 1 - train.side);
+    }
+  }
+  // A shell bursting by a train.
+  function shellTrains(sim, shell) {
+    for (const train of sim.trains) if (train.alive && train.side !== shell.side) {
+      const d = trainDist(sim, train, shell.x, shell.y);
+      if (d < C.GUN_BLAST + 12) hurtTrain(sim, train, C.TRAIN_SHELL * (1 - 0.5 * Math.min(1, d / C.GUN_BLAST)) * (train.kind === 'armoured' ? C.ARMOURED_SHELL : 1), shell.side);
+    }
+  }
+  function hurtTrain(sim, train, amount, bySide) {
+    train.hp -= amount; train.hitAt = sim.time;
+    if (train.hp > 0) return;
+    train.alive = false;
+    const armoured = train.kind === 'armoured', depot = sim.depots.find(other => other.id === train.depot);
+    sim.points[bySide] += armoured ? C.ARMOURED_POINTS : train.arrived ? Math.round(C.TRAIN_POINTS / 4) : C.TRAIN_POINTS;   // an empty train going back is worth less
+    for (const car of trainCars(sim, train)) if (onMap(car.y)) sim.trainWrecks.push({ x: car.x, y: car.y, t: sim.time, side: train.side, armoured, angle: (sim.rand() - 0.5) * 0.9 });
+    if (!armoured && !train.arrived) sim.trainsLost[train.side]++;
+    const text = armoured ? 'armoured train has been destroyed' : (train.arrived ? 'empty supply train has been destroyed on its way back' : 'supply train to the ' + (depot ? depot.name : 'depot') + ' has been destroyed: that depot\'s share of the next reinforcements is lost');
+    sim.events.push({ t: sim.time, side: train.side, text, x: train.x, y: train.y, big: armoured || !train.arrived });
+  }
+  function updateTrains(sim, dt) {
+    sendSupplyTrains(sim);
+    sendArmouredTrains(sim);
+    for (const train of sim.trains) if (train.alive) { if (train.kind === 'armoured') moveArmouredTrain(sim, train, dt); else moveSupplyTrain(sim, train); }
+    rifleTrains(sim, dt);
+    for (let i = sim.trains.length - 1; i >= 0; i--) { const train = sim.trains[i]; if (train.gone || (!train.alive && sim.time - (train.hitAt || 0) > 1)) sim.trains.splice(i, 1); }
+    for (let i = sim.trainWrecks.length - 1; i >= 0; i--) if (sim.time - sim.trainWrecks[i].t > C.TRAIN_WRECK_TIME) sim.trainWrecks.splice(i, 1);
+  }
+  // Where a battery should aim to hit a train: where it will be when the shell lands.
+  function trainAim(sim, gun, train) {
+    let x = train.x, y = train.y;
+    const flight = 0.6 + dist(gun.x, gun.y, x, y) / C.GUN_SHELL_SPEED;
+    if (train.kind === 'armoured') { if (train.state === 'leaving' || !train.target) y += train.dir * C.ARMOURED_SPEED * flight; }
+    else if (sim.time < train.t1) y = Math.abs(train.destY - y) < 1 ? y : y + (train.destY - y) * Math.min(1, flight / Math.max(0.1, train.t1 - sim.time));
+    // Aim at the middle of the train, not its leading car.
+    y -= train.dir * CAR_GAP * ((train.kind === 'armoured' ? ARMOURED_CARS : TRAIN_CARS) - 1) / 2;
+    return { x: railX(sim, y), y };
   }
   // FILE sim/offensives.js : planned offensives: proposing, forecasting, countdown, barrage, assault, and their report.
   /* ---------- planned offensives ---------- */
@@ -3219,7 +3410,57 @@ const Sim = (() => {
     plane.state = 'air'; plane.order = { x, y }; plane.next = null; return true;
   }
   function planeHome(sim, plane) { if (!plane.alive || plane.state === 'landed') return false; plane.state = 'returning'; plane.target = null; return true; }
+  // Supply columns of each side that aircraft can strafe: shell convoys, reinforcement dots still marching up, supply trains.
+  function supplyColumns(sim) {
+    const columns = [[], []];
+    for (const convoy of sim.convoys) columns[convoy.side].push({ x: convoy.x, y: convoy.y, convoy });
+    for (const army of sim.armies) if (army.alive) army.dots.forEach((dot, i) => { if (dot.reinf && i % 3 === 0) columns[army.side].push({ x: dot.x, y: dot.y, army }); });
+    for (const train of sim.trains) if (train.alive && train.kind === 'supply') for (const car of trainCars(sim, train)) if (car.y > 0 && car.y < C.H) columns[train.side].push({ x: car.x, y: car.y, train });
+    return columns;
+  }
+  // The enemy column it can see nearest to it, within reach of the spot it was sent to circle.
+  function strafeTarget(sim, plane, columns) {
+    if (plane.state !== 'air') return null;
+    let best = null, bestDist = Infinity;
+    for (const column of columns[1 - plane.side]) {
+      if (dist(column.x, column.y, plane.order.x, plane.order.y) > C.ORBIT * C.STRAFE_HUNT) continue;
+      const sight = sim.sight && sim.sight[plane.side]; if (sight && !seen(sight, column.x, column.y)) continue;
+      const d = dist(plane.x, plane.y, column.x, column.y); if (d < bestDist) { bestDist = d; best = column; }
+    }
+    return best;
+  }
+  // Strafing: passing low over enemy columns, it shoots up whatever is under its guns.
+  function strafe(sim, plane, columns, dt) {
+    if (plane.state !== 'air' || plane.firing) return;
+    const rates = plane.kind === 'scout' ? C.STRAFE_SCOUT : C.STRAFE_FIGHTER;
+    let hitColumn = null;
+    for (const column of columns[1 - plane.side]) {
+      if (dist(plane.x, plane.y, column.x, column.y) > C.STRAFE_RANGE) continue;
+      if (Math.cos(Math.atan2(column.y - plane.y, column.x - plane.x) - plane.heading) < 0.3) continue;   // only what is ahead of it
+      hitColumn = column; break;
+    }
+    if (!hitColumn) return;
+    plane.firing = true; plane.firingAt = null; plane.strafing = sim.time; plane.strafeAt = { x: hitColumn.x, y: hitColumn.y };
+    if (hitColumn.convoy) {
+      const convoy = hitColumn.convoy; convoy.load -= rates.shells * dt; convoy.strafed = sim.time;
+      if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
+    } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side); }
+    else {
+      const army = hitColumn.army;
+      plane.strafeKills = (plane.strafeKills || 0) + rates.men * dt;
+      while (plane.strafeKills >= 1) {
+        plane.strafeKills -= 1;
+        let index = -1, best = C.STRAFE_RANGE * 1.5;
+        army.dots.forEach((dot, i) => { if (dot.reinf) { const d = dist(dot.x, dot.y, hitColumn.x, hitColumn.y); if (d < best) { best = d; index = i; } } });
+        if (index < 0 || army.dots.length <= 1) break;
+        const dot = army.dots.splice(index, 1)[0]; army.lost++; sim.points[plane.side] += C.GUN_POINT;
+        sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
+      }
+    }
+    if (sim.time - (plane.toldStrafe || -99) > 30) { plane.toldStrafe = sim.time; sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' is strafing an enemy ' + (hitColumn.convoy ? 'shell convoy' : hitColumn.train ? 'supply train' : 'column of reinforcements'), x: hitColumn.x, y: hitColumn.y }); }
+  }
   function updatePlanes(sim, dt) {
+    const columns = supplyColumns(sim);
     for (const plane of sim.planes) if (plane.alive) { plane.firing = false; plane.hit = false; }
     for (const plane of sim.planes) if (plane.alive) {
       const specs = plane.kind === 'scout' ? C.SCOUT : C.FIGHTER, home = airfield(sim, plane.side);
@@ -3235,7 +3476,7 @@ const Sim = (() => {
       for (const other of sim.planes) if (other.alive && other.side !== plane.side && other.state !== 'landed' && other.x > 0 && other.y > 0 && other.x < C.W && other.y < C.H) { const distance = dist(plane.x, plane.y, other.x, other.y); if (distance < foeDist) { foeDist = distance; foe = other; } }
       const sight = plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER;
       plane.target = plane.kind === 'fighter' && plane.state === 'air' && foe && foeDist < sight ? foe.id : null;
-      let wantHeading;
+      let wantHeading, column = null;
       if (plane.state === 'returning') {
         wantHeading = Math.atan2(home.y - plane.y, home.x - plane.x);
         if (dist(plane.x, plane.y, home.x, home.y) < 30) { plane.state = 'landed'; plane.order = null; sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has landed for repairs' }); continue; }
@@ -3243,6 +3484,8 @@ const Sim = (() => {
         // Lead the target a little.
         const lead = foeDist / specs.speed * 0.5 * (foe.kind === 'scout' ? C.SCOUT : C.FIGHTER).speed, leadX = foe.x + Math.cos(foe.heading) * lead, leadY = foe.y + Math.sin(foe.heading) * lead;
         wantHeading = Math.atan2(leadY - plane.y, leadX - plane.x);
+      } else if (plane.order && (column = strafeTarget(sim, plane, columns))) {
+        wantHeading = Math.atan2(column.y - plane.y, column.x - plane.x);          // dive on a supply column near where it was sent
       } else if (plane.order) {
         const order = plane.order, distance = dist(plane.x, plane.y, order.x, order.y), toCentre = Math.atan2(order.y - plane.y, order.x - plane.x);
         // Far off: fly straight there. Near: fly round the circle, steering in or out to hold its radius.
@@ -3268,6 +3511,7 @@ const Sim = (() => {
         const aimCos = Math.cos(Math.atan2(foe.y - plane.y, foe.x - plane.x) - plane.heading);
         if (aimCos >= specs.arc) { foe.hp -= specs.dps * dt; foe.hit = true; foe.shotBy = plane.id; plane.firing = true; plane.firingAt = foe.id; }
       }
+      strafe(sim, plane, columns, dt);
     }
     for (const plane of sim.planes) if (plane.alive && plane.hp <= 0) {
       plane.alive = false; plane.hp = 0;
@@ -3297,6 +3541,7 @@ const Sim = (() => {
       stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_ARMY); stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_WOOD_ARMY, 2);
     }
     for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
+    for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
     for (const place of sim.towns || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
     for (const place of sim.depots || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
     for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
@@ -3390,14 +3635,8 @@ const Sim = (() => {
     sim.time += dt;
     updateRoads(sim);
     if (!sim.railAt || sim.time - sim.railAt >= 0.5) { sim.railAt = sim.time; updateRail(sim); }
-    // A supply train runs in along the track ahead of each reinforcement, for every side that holds the railway.
-    for (const side of [0, 1]) {
-      if (!sim.rail.held[side] || sim.nextReinf - sim.time > C.TRAIN_TIME || sim.trains.some(train => train.side === side && train.due === sim.nextReinf)) continue;
-      // One train to each depot it holds, from whichever end of the line is nearer.
-      for (const d of sim.depots) if (d.owner === side && d.pays) sim.trains.push({ side, end: d.y < C.H / 2 ? 0 : C.H, y: d.y, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf });
-    }
-    for (let i = sim.trains.length - 1; i >= 0; i--) if (sim.time > sim.trains[i].t1 + C.TRAIN_TIME + 6) sim.trains.splice(i, 1);
-    if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); }
+    updateTrains(sim, dt);
+    if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); sim.trainsLost = [0, 0]; }
     // A side with nothing left but engineers has lost: the engineers are not an army.
     const side0Alive = sim.armies.some(army => army.alive && army.side === 0 && !army.engineer), side1Alive = sim.armies.some(army => army.alive && army.side === 1 && !army.engineer);
     if (!side0Alive || !side1Alive) sim.winner = side0Alive ? 0 : side1Alive ? 1 : -1;
@@ -3408,7 +3647,7 @@ const Sim = (() => {
 
   return { C, forestAt, forestCover, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax };
 })();

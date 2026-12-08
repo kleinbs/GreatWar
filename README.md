@@ -60,6 +60,16 @@ Once the road reaches the flanking army, it is supplied along it again, and its 
 
 ![An engineering company with a reserve trench under way and three numbered jobs queued](docs/screenshots/14-engineer-job-queue.jpg)
 
+**Trains under fire.** Rifles and shells can destroy trains. A supply train shot up on its way in never arrives, and its depot's share of the next reinforcements is lost. Every five to nine minutes each side also gets an armoured train. It runs along the line and stops to fire a short-range cannon at troops it can see, then pulls back when it has fought long enough or is badly hurt.
+
+![An enemy armoured train shelling a dug-in army beside the railway](docs/screenshots/15-armoured-train.jpg)
+
+![The burnt-out wreck of a supply train shot up by riflemen beside the track](docs/screenshots/16-supply-train-wrecked.jpg)
+
+**Strafing.** An aircraft sent over the enemy's roads dives on the supply columns it can see. Shell convoys lose shells, reinforcements still on the march lose men, and supply trains are shot up. The computer sends a fighter hunting when the sky is clear.
+
+![A fighter strafing a column of enemy reinforcements on the road](docs/screenshots/17-strafing.jpg)
+
 Engineering companies are bought in the store, at most two at a time.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
@@ -78,9 +88,9 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Artillery.** Batteries deploy before firing, range in over time, need shells by road, and can counter-battery. Guns pin down trenches.
 - **Store.** Kills earn points to spend on batteries, scout and fighter planes, replacement armies and engineering companies.
 - **Engineers.** A 500-man company that fights and holds a short trench but never charges. Its jobs: build roads (they wind round hills and can supply an army on a wide flank), break roads (open ground for marching, half supply over the break), repair roads, dig empty reserve trenches, wire and bunker any of your trenches, and wreck or repair rail depots. Shift + click queues jobs: the company works through them in order. The computer uses engineers too, under the same rules and fog.
-- **Aircraft.** Scouts see far, fighters hunt planes. Planes fly off the map for repairs and launch from the tiles at the top right.
+- **Aircraft.** Scouts see far, fighters hunt planes, and both strafe supply columns (shell convoys, marching reinforcements, supply trains) near where they are sent. Planes fly off the map for repairs and launch from the tiles at the top right.
 - **Fog of war.** You only see near your own units and along roads your armies touch. Seen-then-lost enemies show as fading ghosts. The computer plays under the same fog.
-- **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked or shut by shelling; a captured depot pays as soon as you hold it. Every depot has a road leading to it. An army that retreats from a depot wrecks it. Towns pay points.
+- **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked or shut by shelling; a captured depot pays as soon as you hold it. Every depot has a road leading to it. An army that retreats from a depot wrecks it. Trains can be shot up by rifles and shells (a lost supply train costs its depot's share of the next reinforcements), and now and then an armoured train with a short-range cannon comes onto the line for each side. Towns pay points.
 - **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
 - **Trench works.** Wire, bunkers, old trenches either side can re-occupy (right click one to march in), retreats and fall-back lines, and a tiredness meter.
 - **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.

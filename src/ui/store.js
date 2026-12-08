@@ -34,12 +34,12 @@
   function cmdFire(wx, wy) {
     leavePlan(selectedGuns());
     const guns = selectedGuns().filter(gun => gun.state === 'deployed' || gun.state === 'setup'); if (!guns.length) return;
-    const enemyGun = gunAt(wx, wy, 1), enemyArmy = enemyGun ? null : armyAt(wx, wy, 1);
-    const aim = enemyGun ? { gun: enemyGun.id } : enemyArmy ? { army: enemyArmy.id } : { x: wx, y: wy };
-    addMarker('fire', wx, wy, enemyGun || enemyArmy);
+    const enemyGun = gunAt(wx, wy, 1), enemyArmy = enemyGun ? null : armyAt(wx, wy, 1), enemyTrain = enemyGun || enemyArmy ? null : trainAt(wx, wy, 1);
+    const aim = enemyGun ? { gun: enemyGun.id } : enemyArmy ? { army: enemyArmy.id } : enemyTrain ? { train: enemyTrain.id } : { x: wx, y: wy };
+    addMarker('fire', wx, wy, enemyGun || enemyArmy || enemyTrain);
     let outOfRange = 0;
     for (const gun of guns) {
-      const aimPoint = enemyGun || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
+      const aimPoint = enemyGun || enemyTrain || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
       if (!Sim.gunReach(gun, aimPoint.x, aimPoint.y)) outOfRange++;
       Sim.gunTarget(sim, gun, aim);
     }

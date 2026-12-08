@@ -9,7 +9,8 @@
     sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
     sim.depots = [];
     for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
-    sim.trains = []; sim.towns = [];
+    sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
+    sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
     const names = TOWN_NAMES.slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
     const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
     for (const road of sim.roads) {
@@ -80,5 +81,6 @@
       }
     }
   }
-  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * sim.rail.held[side].depots : 1;
+  // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
+  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 

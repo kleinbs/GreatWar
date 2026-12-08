@@ -37,7 +37,7 @@
       // Where it is shooting: a thin line to the target for your own selected guns.
       const target = gun.side === 0 && isSelected ? gun.aim || (gun.state === 'deployed' && gun.target) : null;
       if (target) {
-        const aimedAt = target.gun != null ? sim.guns.find(candidate => candidate.id === target.gun && candidate.alive) : target.army != null ? sim.armies.find(candidate => candidate.id === target.army && candidate.alive) : target;
+        const aimedAt = target.gun != null ? sim.guns.find(candidate => candidate.id === target.gun && candidate.alive) : target.army != null ? sim.armies.find(candidate => candidate.id === target.army && candidate.alive) : target.train != null ? sim.trains.find(candidate => candidate.id === target.train && candidate.alive) : target;
         if (aimedAt) { ctx.save(); ctx.strokeStyle = 'rgba(200,60,40,0.7)'; ctx.lineWidth = 1.5 * onePixel; ctx.setLineDash([3 * onePixel, 6 * onePixel]); ctx.beginPath(); ctx.moveTo(gun.x, gun.y); ctx.lineTo(aimedAt.x, aimedAt.y); ctx.stroke(); ctx.restore();
           if (target.x != null) { ctx.strokeStyle = 'rgba(200,60,40,0.8)'; ctx.lineWidth = 2 * onePixel; ctx.beginPath(); ctx.arc(target.x, target.y, C.GUN_BLAST, 0, 7); ctx.moveTo(target.x - 10 * onePixel, target.y); ctx.lineTo(target.x + 10 * onePixel, target.y); ctx.moveTo(target.x, target.y - 10 * onePixel); ctx.lineTo(target.x, target.y + 10 * onePixel); ctx.stroke(); } }
       }

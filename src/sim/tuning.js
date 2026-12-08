@@ -141,6 +141,11 @@
     SCOUT: { hp: 60, speed: 150, turn: 1.3, range: 120, dps: 2.5, arc: -1 },      // pot shots in any direction
     FIGHTER: { hp: 80, speed: 190, turn: 1.9, range: 170, dps: 14, arc: 0.85 },  // must point at its target
     ORBIT: 220,                // radius aircraft circle at once they reach where they were sent
+    // (Brian 12-08) Aircraft strafe supply columns: shell convoys, reinforcements on the march and supply trains. Guesses.
+    STRAFE_RANGE: 80,          // how close it must pass
+    STRAFE_HUNT: 1.6,          // it goes after columns within this many orbit radii of where it was sent
+    STRAFE_FIGHTER: { men: 0.5, shells: 0.6, train: 6 },   // a second: reinforcement dots killed, convoy shells lost, train damage
+    STRAFE_SCOUT: { men: 0.15, shells: 0.2, train: 2 },
     PLANE_LOW: 0.35,           // below this share of health an aircraft heads home on its own
     PLANE_REPAIR: 20,          // seconds at the airfield to repair from nothing to full
 
@@ -171,6 +176,27 @@
     DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
     DEPOT_SHUT: 40,            // ... shuts it for this many seconds
     TRAIN_TIME: 14,            // seconds a supply train takes to run in before each reinforcement
+    // (Brian 12-08) Trains can be destroyed, and armoured trains come now and then. All guesses.
+    TRAIN_HP: 100,             // a supply train's strength
+    TRAIN_RIFLE: 2,            // damage a second from every 100 dots (1,000 men) with a car in range
+    TRAIN_SHELL: 40,           // damage from a shell bursting on a train (half at the edge of the blast)
+    TRAIN_POINTS: 20,          // points for destroying an enemy supply train
+    TRAIN_WRECK_TIME: 90,      // seconds the burnt-out cars stay on the line
+    ARMOURED_HP: 400,
+    ARMOURED_RIFLE: 0.4,       // armour: share of rifle damage it takes
+    ARMOURED_SHELL: 0.6,       // ... and of shell damage
+    ARMOURED_POINTS: 60,
+    ARMOURED_EVERY: 300,       // seconds between armoured trains for a side, plus up to ARMOURED_EVERY_RAND more
+    ARMOURED_EVERY_RAND: 240,
+    ARMOURED_FIRST: 180,       // the first one comes at least this long into the battle, plus up to ARMOURED_EVERY_RAND
+    ARMOURED_SPEED: 35,        // along the track, a little faster than a marching column
+    ARMOURED_RANGE: 280,       // its cannon's reach: short (a battery's is 1,200), just inside rifle range so troops can shoot back
+    ARMOURED_MIN: 30,
+    ARMOURED_RELOAD: 4,        // seconds between shots
+    ARMOURED_SCATTER: 18, ARMOURED_SCATTER_K: 0.06,   // fairly accurate at that range
+    ARMOURED_STAY: 100,        // seconds of stopping to fight before it pulls back down the line
+    ARMOURED_FLEE: 0.35,       // ... or once it is down to this share of its strength
+    VIS_TRAIN: 450,            // how far an armoured train sees
     TOWN_HOLD: 170,            // an army this close to a town, with no enemy as close, holds it
     TOWN_POINTS: 12,           // points each town pays its holder with every reinforcement (every 30 s)
     VIS_TOWN: 260,             // a town you hold sees this far

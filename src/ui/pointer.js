@@ -121,7 +121,8 @@
       if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
       const foe = armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
-      const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && foe;
+      const enemyTrain = foe ? null : trainAt(worldPos.x, worldPos.y, 1);
+      const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && (foe || enemyTrain);
       if (onFoe) cmdFire(worldPos.x, worldPos.y);
       if (onFoe && !selectedArmies().length) { refreshPanel(); return; }
       cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;
