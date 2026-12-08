@@ -205,7 +205,36 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   header button { padding: 2px 7px; font-size: 12px; }
   #panel { padding: 4px 10px; }
 }
-@media (max-width: 720px) { #hint { display: none; } #side { display: none; } }
+/* Phones and touch screens: a Units drawer, a Queue button that does what Shift does, and a More menu. */
+#mapBtns { position: absolute; right: 10px; bottom: 10px; display: none; flex-direction: column; gap: 6px; }
+#mapBtns button { padding: 10px 12px; min-width: 76px; font-size: 14px; font-weight: 600; background: rgba(22,27,23,0.92); }
+#mapBtns button[aria-pressed="true"] { background: var(--brass); color: #1a1a10; }
+#menuBtn, #unitsBtn { display: none; }
+@media (max-width: 720px), (pointer: coarse) { #mapBtns { display: flex; } }
+@media (max-width: 720px) {
+  #hint { display: none; }
+  #menuBtn, #unitsBtn { display: inline-block; }
+  body:not(.menu) header .more { display: none !important; }
+  h1 { display: none; }
+  header { padding: 4px 8px; gap: 4px 8px; }
+  .tally { flex-basis: 100%; min-width: 0; font-size: 12px; }
+  header button { padding: 5px 9px; font-size: 13px; }
+  .points b { font-size: 17px; }
+  #side { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: min(280px, 74vw); z-index: 5; box-shadow: 6px 0 24px rgba(0,0,0,0.5); }
+  body.units #side { display: flex; }
+  .unit { padding: 8px 10px; }
+  #hangar { width: 136px; right: 6px; top: 6px; }
+  #hangar .tile { padding: 6px 7px; font-size: 11px; }
+  #hangar .tile .st { font-size: 10px; }
+  #toasts { left: 6px; max-width: calc(100% - 156px); }
+  #banner, #planBar { left: 6px; transform: none; max-width: calc(100% - 156px); font-size: 12px; }
+  .toast { font-size: 12px; }
+  .toast:nth-last-child(n+3) { display: none; }
+  #planReport { left: 6px; right: 98px; bottom: 6px; max-width: none; max-height: 50%; overflow: auto; font-size: 12px; }
+  #panel { padding: 4px 8px; gap: 4px 8px; max-height: 40vh; overflow-y: auto; }
+  #pActions, #eActions, #gActions, #aActions { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  #panel button { padding: 7px 10px; white-space: nowrap; }
+}
 
 .overlay { position: absolute; inset: 0; background: rgba(15,19,16,0.72); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
 .overlay[hidden] { display: none; }
@@ -231,21 +260,22 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <span class="points" title="Points to spend in the store. You earn a point for every 10 enemy troops killed."><b id="points">0</b><span>points</span></span>
     <button id="storeBtn" type="button" data-tip="Spend points on guns, aircraft and replacement armies. You earn a point for every 10 enemy troops killed." aria-expanded="false" aria-controls="store">Store (B)</button>
     <button id="planBtn" type="button" data-tip="Plan an offensive: pick a stretch of enemy trench, the armies to go over the top, the guns and the barrage, and a countdown to zero hour. Works while paused." aria-pressed="false">Plan offensive (O)</button>
-    <span id="supply" title="Your supply roads">Reinforcements in 30 s</span>
-    <span id="clock">0:00</span>
+    <span id="supply" class="more" title="Your supply roads">Reinforcements in 30 s</span>
+    <span id="clock" class="more">0:00</span>
     <button id="pause" type="button" data-tip="Pause or resume the battle (Space)." aria-pressed="true">Resume</button>
-    <div class="grp" role="group" aria-label="Game speed">
+    <div class="grp more" role="group" aria-label="Game speed">
       <button type="button" data-speed="0" data-tip="Half speed (- slows down)" id="speed0">½×</button>
       <button type="button" data-speed="1" data-tip="Normal speed" id="speed1">1×</button>
       <button type="button" data-speed="2" data-tip="Double speed" id="speed2">2×</button>
       <button type="button" data-speed="3" data-tip="Four times speed (+ speeds up)" id="speed3">4×</button>
     </div>
-    <button id="fit" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
-    <label class="check" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
-    <button id="restart" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
-    <button id="statsBtn" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
-    <button id="keysBtn" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
-    <button id="help" type="button" data-tip="Quick start and the full rules.">How to play</button>
+    <button id="fit" class="more" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
+    <label class="check more" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
+    <button id="restart" class="more" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
+    <button id="statsBtn" class="more" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
+    <button id="keysBtn" class="more" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
+    <button id="help" class="more" type="button" data-tip="Quick start and the full rules.">How to play</button>
+    <button id="menuBtn" type="button" aria-expanded="false" data-tip="Speed, stats, keys, rules and a new battle.">More</button>
   </div>
 </header>
 <main>
@@ -262,6 +292,10 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div id="planPanel" hidden></div>
   <div id="planReport" hidden></div>
   <div id="hangar" aria-label="Your aircraft" hidden></div>
+  <div id="mapBtns">
+    <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
+    <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
+  </div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -293,6 +327,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
+      <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
   <div class="store" id="store" hidden>
@@ -340,11 +375,11 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Aiming.</b> Right click an enemy army or battery, or press <kbd>X</kbd> and click any spot, to make the selected deployed guns shell it. Free fire hands the choice back to them. The gold rings show the range: 220 to 1,200. A battery on a hill reaches further at targets below it, up to 30% more a full hill up (a dotted ring shows its reach over low ground), and shells and rifle fire from below hurt it less. Hills are the place for guns.</li>
         <li><b>Ranging in.</b> The longer a battery stays deployed in one place, the more accurate it gets: after a minute and a half its shells land about half as far off. Limber up and it starts again from scratch. A ring on the map round the spot your battery is shelling shows where its shells are landing: it starts wide and orange and draws in, turning yellow and then green when fully ranged in, and the battery's label shows how far it has got.</li>
         <li><b>Shells.</b> A battery fires a shell every 3 seconds and holds 80, so a quiet spell lets it stockpile. The gold meter beside each of your batteries shows its stock. Shells come up from your base by wagon: a shell convoy sets out every 30 seconds for each battery that has room, carrying 12 shells, along an open road and then across country to the battery, wherever it stands. With roads cut a convoy carries fewer shells, and with every road cut none set out; holding the railway doubles them. A convoy that runs into enemy troops is destroyed, so a battery out on a flank can be starved. Once a battery runs out it stops firing.</li>
-        <li><b>Storm of steel</b> (<kbd>M</kbd>): for 30 seconds the selected batteries fire four times as fast, a little less accurately, emptying their stock. Then the crews need 90 seconds before they can do it again. It needs at least 10 shells to start. Use it to catch an attack in the open or to smother a trench before a charge. In a planned offensive every battery with the shells for it fires a storm in the last 30 seconds before zero hour, so stockpiling before an offensive pays. The computer storms too.</li>
+        <li><b>Storm of steel</b> (<kbd>M</kbd>): for 30 seconds the selected batteries fire four times as fast, a little less accurately, emptying their stock. Then the crews need 90 seconds before they can do it again. It needs at least 10 shells and something in reach to start. Use it to catch an attack in the open or to smother a trench before a charge. In a planned offensive every battery with the shells for it fires a storm in the last 30 seconds before zero hour, so stockpiling before an offensive pays. The computer storms too.</li>
         <li><b>Dirt tracks.</b> Where convoys keep passing the same way (about 8 times) they wear a dirt track into the ground, drawn as wheel ruts. Anything moving along a worn track, armies, guns or wagons, goes a little faster (up to a fifth), and marches are planned to use them. You see the enemy's tracks once your units have seen that ground.</li>
         <li><b>Damage.</b> A damaged battery has lost guns and crews: the camp shows fewer guns, it fires slower (down to 40% of its rate) and its shells scatter wider.</li>
         <li><b>Effect.</b> Shells are inaccurate: they land further off the further they fly. A burst is devastating to men in the open or in column. Men in a trench take light losses, more in a wrecked trench, and every burst on a trench knocks a little off it and holds up repairs, so a long bombardment softens a trench for a charge. Every burst among an army's men also pins it down for a few seconds: it fires up to 80% less while the shells keep coming. Guns left to choose for themselves, and guns you point at an army, can only shell what your side can see.</li>
-        <li><b>Health.</b> A battery has 100 health. Enemy shells wear it down, and any enemy troops within rifle range shoot the crews down fast, so keep guns behind your lines. Guns never push through the enemy's line; a battery stops short of it.</li>
+        <li><b>Health.</b> A battery has 100 health. Enemy shells wear it down, and any enemy troops within rifle range shoot the crews down fast, so keep guns behind your lines. A battery with enemy infantry within 500 and no friendly line in between limbers up and pulls back on its own, with a warning, and a battery on the march halts short of them. Limbered guns are slower than any infantry, so a battery caught close is still overrun. Guns never push through the enemy's line; a battery stops short of it.</li>
       </ul>
       <h3>Store</h3>
       <ul>
@@ -358,7 +393,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h3>Aircraft</h3>
       <ul>
         <li>Aircraft are based off the map behind your edge. Each one has a tile at the top right of the map showing whether it is flying, being repaired or ready. Click a ready tile and it flies on to the map and circles over your front; with it selected, right click to send it somewhere else. Scouts see a very wide circle and take pot shots at enemy aircraft near them. Fighters see half as far but hunt down enemy aircraft they spot and are deadly to them. Aircraft do not attack troops in the line.</li>
-        <li><b>Strafing:</b> send an aircraft to circle over the enemy's roads or railway and, when no enemy aircraft needs fighting, it dives on supply columns it can see near there: shell convoys lose shells (and are lost if emptied), reinforcements still marching up lose men, and supply trains are shot up. A fighter strafes about three times as hard as a scout. The computer sends a fighter hunting your supply when the sky is clear.</li>
+        <li><b>Strafing:</b> send an aircraft to circle over the enemy's roads or railway and, when no enemy aircraft needs fighting, it dives on supply columns it can see near there: shell convoys lose shells (and are lost if emptied), reinforcements still marching up lose men, and supply trains are shot up. A fighter strafes about three times as hard as a scout: a few passes destroy a shell convoy. The computer sends a fighter hunting your supply when the sky is clear.</li>
         <li>Smoke shows damage: the more smoke, the worse hit. Badly hit aircraft head home on their own; press <kbd>Q</kbd> to call one home yourself. Landed, it is repaired in up to 20 seconds and can be sent out again for free. Shot down, it is gone and must be bought again.</li>
         <li><b>Spotting for the guns:</b> while one of your scouts is circling over the place a battery is shelling, its shells land 130% more accurately (2.3 times closer to the mark). The battery's label says so.</li>
       </ul>

@@ -78,6 +78,19 @@
     for (const gun of sim.guns) if (gun.alive) repairGun(sim, gun, dt);
     for (const army of sim.armies) army.gunShots = [];
     for (const gun of sim.guns) if (gun.alive) {
+      // (12-08, playtest 13) Enemy infantry closing with nothing between: the battery limbers up and pulls back on its own.
+      if ((gun.state === 'deployed' || gun.state === 'setup' || (gun.state === 'limbered' && !gun.order)) && sim.time - (gun.threatAt || -99) > 0.5) {
+        gun.threatAt = sim.time;
+        const threat = gunThreat(sim, gun, C.GUN_DANGER);
+        if (threat) {
+          let dx = gun.x - threat.point.x, dy = gun.y - threat.point.y; const length = Math.hypot(dx, dy) || 1; dx /= length; dy /= length;
+          const home = gun.side === 0 ? -1 : 1; if (dx * home < 0.3) { dx = dx * 0.5 + home * 0.7; dy *= 0.7; }
+          const x = clamp(gun.x + dx * C.GUN_PULLBACK, 60, C.W - 60), y = clamp(gun.y + dy * C.GUN_PULLBACK, 60, C.H - 60);
+          planDrop(sim, gun.id); gun.aim = null;
+          gunMove(sim, gun, x, y, true);
+          if (sim.time - (gun.toldPullback || -99) > 20) { gun.toldPullback = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: true, x: gun.x, y: gun.y, text: 'enemy infantry within ' + Math.round(threat.distance) + ' of ' + gun.name + ': it is limbering up and pulling back' }); }
+        }
+      }
       // Enemy troops within rifle range shoot the gun crews down.
       gun.underFire = 0; let overrun = null;
       for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !(army.charge && army.charge.phase === 'retreat')) {
@@ -119,7 +132,9 @@
           const newX = gun.x + dirX * Math.min(step, length), newY = gun.y + dirY * Math.min(step, length);
           const clearNow = enemyClear(sim, gun.side, gun.x, gun.y), clearNext = enemyClear(sim, gun.side, newX, newY);
           // A battery never pushes into or through the enemy's line: it stops short and waits for orders.
-          if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          const threat = clearNext < clearNow && clearNext < C.GUN_DANGER ? gunThreat(sim, { x: newX, y: newY, side: gun.side }, C.GUN_DANGER) : null;
+          if (threat) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: gun.side === 0, x: gun.x, y: gun.y, text: gun.name + ' halted short of enemy infantry (' + threat.army.name + ' ahead)' }); }
+          else if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
           else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
       } else if (gun.state === 'deployed') {

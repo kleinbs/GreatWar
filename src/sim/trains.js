@@ -129,9 +129,9 @@
     if (train.hp > 0) return;
     train.alive = false;
     tallyLoss(sim, train.side, train.kind === 'armoured' ? 'armoured' : 'supplyTrains');
-    if (by) credit(sim, by.unit, by.kind, 'trains');
     const armoured = train.kind === 'armoured', depot = sim.depots.find(other => other.id === train.depot);
-    sim.points[bySide] += armoured ? C.ARMOURED_POINTS : train.arrived ? Math.round(C.TRAIN_POINTS / 4) : C.TRAIN_POINTS;   // an empty train going back is worth less
+    if (by && armoured) credit(sim, by.unit, by.kind, 'trains');   // only armoured trains count toward a unit's record
+    if (armoured) sim.points[bySide] += C.ARMOURED_POINTS;   // (12-08 Brian: no train farming) a supply train pays no points
     for (const car of trainCars(sim, train)) if (onMap(car.y)) sim.trainWrecks.push({ x: car.x, y: car.y, t: sim.time, side: train.side, armoured, angle: (sim.rand() - 0.5) * 0.9 });
     if (!armoured && !train.arrived) sim.trainsLost[train.side]++;
     const text = armoured ? 'armoured train has been destroyed' : (train.arrived ? 'empty supply train has been destroyed on its way back' : 'supply train to the ' + (depot ? depot.name : 'depot') + ' has been destroyed: that depot\'s share of the next reinforcements is lost');

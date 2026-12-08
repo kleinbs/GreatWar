@@ -6,8 +6,10 @@
   function buyGun(sim, side) {
     if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
     sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
-    const road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
+    // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
+    let road = sim.roads[sim.gunsBought[side] % sim.roads.length];
+    for (let k = 0; k < sim.roads.length; k++) { const other = sim.roads[(sim.gunsBought[side] + k) % sim.roads.length]; if (enemyClear(sim, side, x1, roadY(other, x1)) > C.GUN_DANGER) { road = other; break; } }
     const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
       hp: C.GUN_HP, state: 'limbered', t: 0, order: null, aim: null, target: null, reload: 2, alive: true, firing: false, underFire: 0, ai: {},
       ammo: C.GUN_AMMO, laid: 0, supply: 1 };
@@ -41,6 +43,18 @@
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // (12-08, playtest 13) The nearest enemy infantry a battery is exposed to: within reach, seen, and with no friendly line in between.
+  function gunThreat(sim, gun, reach) {
+    let best = null, bestDist = reach;
+    for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !army.rout && sees(sim, gun.side, army)) {
+      for (const point of army.body) {
+        const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= bestDist) continue;
+        const screened = sim.armies.some(friend => friend.alive && friend.side === gun.side && !friend.rout && friend.body.some(f => distToSegment(f.x, f.y, gun, point) < 70 && dist(f.x, f.y, gun.x, gun.y) > 40));
+        if (!screened) { bestDist = distance; best = { army, point, distance }; }
+      }
+    }
+    return best;
+  }
   // Storm of steel: fire as fast as the crews can load for a short time. Why it cannot start now, or '' if it can.
   function cantStorm(sim, gun) {
     if (!gun.alive) return 'destroyed';
@@ -48,6 +62,7 @@
     if (storming(sim, gun)) return 'already firing a storm';
     if (sim.time < (gun.stormReady || 0)) return 'crews recovering: ' + Math.ceil(gun.stormReady - sim.time) + ' s';
     if (gun.ammo < C.STORM_MIN_AMMO) return 'needs at least ' + C.STORM_MIN_AMMO + ' shells';
+    if (!gun.firing) return 'nothing in reach to fire at';   // (12-08, playtest 13) no storm, and no cooldown, at nothing
     return '';
   }
   function gunStorm(sim, gun) {

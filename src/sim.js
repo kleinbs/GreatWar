@@ -104,6 +104,9 @@ const Sim = (() => {
     // (12-08 Brian) Engineers wiring or bunkering a trench work in its cover: they keep at it under fire, slowly, and lose few men.
     ENG_COVER: 0.15,           // share of normal losses (rifles and shells) they take while at work on the trench (guess for "minimal")
     ENG_COVER_RATE: 0.25,      // work pace under fire (Brian)
+    // (12-08, playtest 13) Batteries get out of the way of enemy infantry. Guesses.
+    GUN_DANGER: 500,           // enemy infantry this close, with no friendly line between, makes a battery pull back (and stops one marching up)
+    GUN_PULLBACK: 450,         // how far back it goes before deploying again
     STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
     STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
     STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
@@ -118,7 +121,7 @@ const Sim = (() => {
     GUN_REPAIR_FIRING: 0.5,    // ... at this share of the pace while it keeps firing
     GUN_REPAIR_ENG: 3,         // ... this many times faster with your engineers within GUN_REPAIR_ENG_RANGE (and not busy fighting)
     GUN_REPAIR_ENG_RANGE: 160,
-    GUN_SPEED: 24,             // march speed of a limbered battery (a 3,000 army marches about 41)
+    GUN_SPEED: 20,             // march speed of a limbered battery (12-08 Brian: slower than any infantry, even a 4,200 army charging; was 24)
     GUN_SETUP: 15,             // seconds to unlimber and lay the guns before they can fire
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
     GUN_RANGE: 1200,           // furthest a battery can fire
@@ -176,8 +179,8 @@ const Sim = (() => {
     // (Brian 12-08) Aircraft strafe supply columns: shell convoys, reinforcements on the march and supply trains. Guesses.
     STRAFE_RANGE: 80,          // how close it must pass
     STRAFE_HUNT: 1.6,          // it goes after columns within this many orbit radii of where it was sent
-    STRAFE_FIGHTER: { men: 0.5, shells: 0.6, train: 6 },   // a second: reinforcement dots killed, convoy shells lost, train damage
-    STRAFE_SCOUT: { men: 0.15, shells: 0.2, train: 2 },
+    STRAFE_FIGHTER: { men: 1.5, shells: 1.5, train: 12 },  // (12-08, playtest 13: was 0.5/0.6/6, did almost nothing)   // a second: reinforcement dots killed, convoy shells lost, train damage
+    STRAFE_SCOUT: { men: 0.5, shells: 0.5, train: 4 },
     PLANE_LOW: 0.35,           // below this share of health an aircraft heads home on its own
     PLANE_REPAIR: 20,          // seconds at the airfield to repair from nothing to full
 
@@ -2499,8 +2502,10 @@ const Sim = (() => {
   function buyGun(sim, side) {
     if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
     sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
-    const road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
+    // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
+    let road = sim.roads[sim.gunsBought[side] % sim.roads.length];
+    for (let k = 0; k < sim.roads.length; k++) { const other = sim.roads[(sim.gunsBought[side] + k) % sim.roads.length]; if (enemyClear(sim, side, x1, roadY(other, x1)) > C.GUN_DANGER) { road = other; break; } }
     const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
       hp: C.GUN_HP, state: 'limbered', t: 0, order: null, aim: null, target: null, reload: 2, alive: true, firing: false, underFire: 0, ai: {},
       ammo: C.GUN_AMMO, laid: 0, supply: 1 };
@@ -2534,6 +2539,18 @@ const Sim = (() => {
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // (12-08, playtest 13) The nearest enemy infantry a battery is exposed to: within reach, seen, and with no friendly line in between.
+  function gunThreat(sim, gun, reach) {
+    let best = null, bestDist = reach;
+    for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !army.rout && sees(sim, gun.side, army)) {
+      for (const point of army.body) {
+        const distance = dist(gun.x, gun.y, point.x, point.y); if (distance >= bestDist) continue;
+        const screened = sim.armies.some(friend => friend.alive && friend.side === gun.side && !friend.rout && friend.body.some(f => distToSegment(f.x, f.y, gun, point) < 70 && dist(f.x, f.y, gun.x, gun.y) > 40));
+        if (!screened) { bestDist = distance; best = { army, point, distance }; }
+      }
+    }
+    return best;
+  }
   // Storm of steel: fire as fast as the crews can load for a short time. Why it cannot start now, or '' if it can.
   function cantStorm(sim, gun) {
     if (!gun.alive) return 'destroyed';
@@ -2541,6 +2558,7 @@ const Sim = (() => {
     if (storming(sim, gun)) return 'already firing a storm';
     if (sim.time < (gun.stormReady || 0)) return 'crews recovering: ' + Math.ceil(gun.stormReady - sim.time) + ' s';
     if (gun.ammo < C.STORM_MIN_AMMO) return 'needs at least ' + C.STORM_MIN_AMMO + ' shells';
+    if (!gun.firing) return 'nothing in reach to fire at';   // (12-08, playtest 13) no storm, and no cooldown, at nothing
     return '';
   }
   function gunStorm(sim, gun) {
@@ -2744,6 +2762,19 @@ const Sim = (() => {
     for (const gun of sim.guns) if (gun.alive) repairGun(sim, gun, dt);
     for (const army of sim.armies) army.gunShots = [];
     for (const gun of sim.guns) if (gun.alive) {
+      // (12-08, playtest 13) Enemy infantry closing with nothing between: the battery limbers up and pulls back on its own.
+      if ((gun.state === 'deployed' || gun.state === 'setup' || (gun.state === 'limbered' && !gun.order)) && sim.time - (gun.threatAt || -99) > 0.5) {
+        gun.threatAt = sim.time;
+        const threat = gunThreat(sim, gun, C.GUN_DANGER);
+        if (threat) {
+          let dx = gun.x - threat.point.x, dy = gun.y - threat.point.y; const length = Math.hypot(dx, dy) || 1; dx /= length; dy /= length;
+          const home = gun.side === 0 ? -1 : 1; if (dx * home < 0.3) { dx = dx * 0.5 + home * 0.7; dy *= 0.7; }
+          const x = clamp(gun.x + dx * C.GUN_PULLBACK, 60, C.W - 60), y = clamp(gun.y + dy * C.GUN_PULLBACK, 60, C.H - 60);
+          planDrop(sim, gun.id); gun.aim = null;
+          gunMove(sim, gun, x, y, true);
+          if (sim.time - (gun.toldPullback || -99) > 20) { gun.toldPullback = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: true, x: gun.x, y: gun.y, text: 'enemy infantry within ' + Math.round(threat.distance) + ' of ' + gun.name + ': it is limbering up and pulling back' }); }
+        }
+      }
       // Enemy troops within rifle range shoot the gun crews down.
       gun.underFire = 0; let overrun = null;
       for (const army of sim.armies) if (army.alive && army.side !== gun.side && army.body.length && !(army.charge && army.charge.phase === 'retreat')) {
@@ -2785,7 +2816,9 @@ const Sim = (() => {
           const newX = gun.x + dirX * Math.min(step, length), newY = gun.y + dirY * Math.min(step, length);
           const clearNow = enemyClear(sim, gun.side, gun.x, gun.y), clearNext = enemyClear(sim, gun.side, newX, newY);
           // A battery never pushes into or through the enemy's line: it stops short and waits for orders.
-          if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          const threat = clearNext < clearNow && clearNext < C.GUN_DANGER ? gunThreat(sim, { x: newX, y: newY, side: gun.side }, C.GUN_DANGER) : null;
+          if (threat) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: gun.side === 0, x: gun.x, y: gun.y, text: gun.name + ' halted short of enemy infantry (' + threat.army.name + ' ahead)' }); }
+          else if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
           else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
       } else if (gun.state === 'deployed') {
@@ -2954,9 +2987,9 @@ const Sim = (() => {
     if (train.hp > 0) return;
     train.alive = false;
     tallyLoss(sim, train.side, train.kind === 'armoured' ? 'armoured' : 'supplyTrains');
-    if (by) credit(sim, by.unit, by.kind, 'trains');
     const armoured = train.kind === 'armoured', depot = sim.depots.find(other => other.id === train.depot);
-    sim.points[bySide] += armoured ? C.ARMOURED_POINTS : train.arrived ? Math.round(C.TRAIN_POINTS / 4) : C.TRAIN_POINTS;   // an empty train going back is worth less
+    if (by && armoured) credit(sim, by.unit, by.kind, 'trains');   // only armoured trains count toward a unit's record
+    if (armoured) sim.points[bySide] += C.ARMOURED_POINTS;   // (12-08 Brian: no train farming) a supply train pays no points
     for (const car of trainCars(sim, train)) if (onMap(car.y)) sim.trainWrecks.push({ x: car.x, y: car.y, t: sim.time, side: train.side, armoured, angle: (sim.rand() - 0.5) * 0.9 });
     if (!armoured && !train.arrived) sim.trainsLost[train.side]++;
     const text = armoured ? 'armoured train has been destroyed' : (train.arrived ? 'empty supply train has been destroyed on its way back' : 'supply train to the ' + (depot ? depot.name : 'depot') + ' has been destroyed: that depot\'s share of the next reinforcements is lost');
@@ -3219,7 +3252,7 @@ const Sim = (() => {
     let first = null, high = null, highScore = 0.08;
     for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) for (const side of [0, -250, 250]) {
       const x = clamp(stretch.x + dx * range - dy * side, 60, C.W - 60), y = clamp(stretch.y + dy * range + dx * side, 60, C.H - 60);
-      if (enemyClear(sim, plan.side, x, y) <= C.FIRE + 150 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
+      if (enemyClear(sim, plan.side, x, y) <= C.GUN_DANGER + 50 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
       if (!first) first = { x, y };
       const height = heightAt(sim, x, y) - heightAt(sim, stretch.x, stretch.y);
       if (height > highScore) { highScore = height; high = { x, y }; }

@@ -25,11 +25,14 @@
     const el = e.target.closest('.unit'); if (!el || !started) return;
     const id = Number(el.dataset.id), now = performance.now();
     const u = [...sim.armies, ...sim.guns, ...sim.planes].find(o => o.id === id); if (!u) return;
-    if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, e.shiftKey); el.blur(); return; }
-    if (e.shiftKey) { selected.has(id) ? selected.delete(id) : selected.add(id); }
+    if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, queuing(e)); el.blur(); return; }
+    if (u.plane && u.alive && u.state === 'landed' && !u.next) launchPlane(u);
+    if (queuing(e)) { selected.has(id) ? selected.delete(id) : selected.add(id); }
     else { selected.clear(); selected.add(id); }
     inspected = null;
-    if (el.dataset.last && now - Number(el.dataset.last) < 400) findUnit(u);
+    // On a phone one tap selects, finds the unit and closes the drawer (with Queue on it stays open to pick several).
+    if (phoneLayout() && !queuing(e)) { findUnit(u); toggleUnits(false); }
+    else if (el.dataset.last && now - Number(el.dataset.last) < 400) findUnit(u);
     el.dataset.last = now;
     refreshPanel(); refreshRoster(); el.blur();
   });
@@ -37,8 +40,8 @@
   $('hangar').addEventListener('click', e => {
     const el = e.target.closest('.tile'); if (!el || !started) return;
     const p = sim.planes.find(o => o.id === Number(el.dataset.id) && o.alive); if (!p) return;
-    if (p.state === 'landed' && !p.next) { const at = launchSpot(); Sim.planeTo(sim, p, at.x, at.y); toast(p.name + (p.state === 'landed' ? ' will launch when repaired' : ' is taking off'), 'blue'); }
-    if (!e.shiftKey) selected.clear();
+    if (p.state === 'landed' && !p.next) launchPlane(p);
+    if (!queuing(e)) selected.clear();
     selected.add(p.id); inspected = null;
     refreshPanel(); refreshRoster(); el.blur();
   });
@@ -90,7 +93,7 @@
     const b = e.target.closest('[data-barrage]'); if (b) { planBarrage(b.dataset.barrage); return; }
     if (e.target.closest('#planGo')) { planConfirm(); return; }
     if (e.target.closest('#planCancelDraft')) { arm(null); return; }
-    const li = e.target.closest('li[data-id]'); if (li) { const u = unitById(Number(li.dataset.id)); if (u) planToggle(u, e.shiftKey); }
+    const li = e.target.closest('li[data-id]'); if (li) { const u = unitById(Number(li.dataset.id)); if (u) planToggle(u, queuing(e)); }
   });
   $('planBar').addEventListener('click', e => { const b = e.target.closest('[data-plan]'); if (b) { planCmd(b.dataset.plan, +b.dataset.id); b.blur(); } });
   $('planReport').addEventListener('click', e => {

@@ -96,6 +96,9 @@
     // (12-08 Brian) Engineers wiring or bunkering a trench work in its cover: they keep at it under fire, slowly, and lose few men.
     ENG_COVER: 0.15,           // share of normal losses (rifles and shells) they take while at work on the trench (guess for "minimal")
     ENG_COVER_RATE: 0.25,      // work pace under fire (Brian)
+    // (12-08, playtest 13) Batteries get out of the way of enemy infantry. Guesses.
+    GUN_DANGER: 500,           // enemy infantry this close, with no friendly line between, makes a battery pull back (and stops one marching up)
+    GUN_PULLBACK: 450,         // how far back it goes before deploying again
     STORM_RELOAD: 0.25,        // a storming battery reloads in this share of the time (4x the rate)
     STORM_TIME: 30,            // seconds a storm lasts (sooner over if the shells run out)
     STORM_COOLDOWN: 90,        // seconds after a storm before the crews can do it again
@@ -110,7 +113,7 @@
     GUN_REPAIR_FIRING: 0.5,    // ... at this share of the pace while it keeps firing
     GUN_REPAIR_ENG: 3,         // ... this many times faster with your engineers within GUN_REPAIR_ENG_RANGE (and not busy fighting)
     GUN_REPAIR_ENG_RANGE: 160,
-    GUN_SPEED: 24,             // march speed of a limbered battery (a 3,000 army marches about 41)
+    GUN_SPEED: 20,             // march speed of a limbered battery (12-08 Brian: slower than any infantry, even a 4,200 army charging; was 24)
     GUN_SETUP: 15,             // seconds to unlimber and lay the guns before they can fire
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move
     GUN_RANGE: 1200,           // furthest a battery can fire
@@ -168,8 +171,8 @@
     // (Brian 12-08) Aircraft strafe supply columns: shell convoys, reinforcements on the march and supply trains. Guesses.
     STRAFE_RANGE: 80,          // how close it must pass
     STRAFE_HUNT: 1.6,          // it goes after columns within this many orbit radii of where it was sent
-    STRAFE_FIGHTER: { men: 0.5, shells: 0.6, train: 6 },   // a second: reinforcement dots killed, convoy shells lost, train damage
-    STRAFE_SCOUT: { men: 0.15, shells: 0.2, train: 2 },
+    STRAFE_FIGHTER: { men: 1.5, shells: 1.5, train: 12 },  // (12-08, playtest 13: was 0.5/0.6/6, did almost nothing)   // a second: reinforcement dots killed, convoy shells lost, train damage
+    STRAFE_SCOUT: { men: 0.5, shells: 0.5, train: 4 },
     PLANE_LOW: 0.35,           // below this share of health an aircraft heads home on its own
     PLANE_REPAIR: 20,          // seconds at the airfield to repair from nothing to full
 

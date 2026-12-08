@@ -125,7 +125,7 @@
     const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
     const from = drag && drag.engFrom, to = hover;
     if (armed === 'road') {
-      const at = from || to, pending = shiftHeld ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
+      const at = from || to, pending = (shiftHeld || queueMode) ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
       const start = pending || Sim.roadPointNear(sim, at.x, at.y, C.ENG_SNAP);
       if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
       if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }

@@ -30,13 +30,12 @@
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
     rows += row('Points earned', num(stats.earned[0]), open ? num(stats.earned[1]) : hidden);
-    const ratio = you.men > 0 ? them.men / you.men : null;
     let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
-    if (ratio !== null) html += '<p class="small">The enemy lost ' + ratio.toFixed(2) + ' men for every one of yours.</p>';
+    const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
     const best = stats.ranked[0], theirBest = stats.ranked[1];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
-    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, a train 100.</p>';
+    html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';
     return html;
   }
   function toggleStats(open) {

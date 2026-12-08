@@ -237,7 +237,7 @@
     let first = null, high = null, highScore = 0.08;
     for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) for (const side of [0, -250, 250]) {
       const x = clamp(stretch.x + dx * range - dy * side, 60, C.W - 60), y = clamp(stretch.y + dy * range + dx * side, 60, C.H - 60);
-      if (enemyClear(sim, plan.side, x, y) <= C.FIRE + 150 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
+      if (enemyClear(sim, plan.side, x, y) <= C.GUN_DANGER + 50 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
       if (!first) first = { x, y };
       const height = heightAt(sim, x, y) - heightAt(sim, stretch.x, stretch.y);
       if (height > highScore) { highScore = height; high = { x, y }; }

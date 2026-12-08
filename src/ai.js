@@ -155,7 +155,7 @@ const AI = (() => {
     let first = null, high = null, highScore = 0.08;
     for (const range of [want, want + 120, want + 240, want + 360]) for (const side of [0, -260, 260, -520, 520]) {
       const x = Math.max(60, Math.min(C.W - 60, enemyPoint.x + dx * range - dy * side)), y = Math.max(60, Math.min(C.H - 60, enemyPoint.y + dy * range + dx * side));
-      if (foeDist(foes, x, y) <= C.FIRE + 220) continue;
+      if (foeDist(foes, x, y) <= C.GUN_DANGER + 40) continue;
       if (Sim.dist(x, y, enemyPoint.x, enemyPoint.y) > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85) continue;
       // Not on top of another of our batteries: one lucky shell should not catch two.
       if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
@@ -287,7 +287,7 @@ const AI = (() => {
         if (notes.wait > sim.time) continue;
         const spot = gunSpot(ai, gun, mine, foes);
         if (spot && Sim.dist(spot.x, spot.y, gun.x, gun.y) > 40) Sim.gunMove(sim, gun, spot.x, spot.y, true);
-        else if (spot || foeDist(foes, gun.x, gun.y) > C.FIRE + 100) Sim.gunDeploy(sim, gun);
+        else if (spot || foeDist(foes, gun.x, gun.y) > C.GUN_DANGER + 20) Sim.gunDeploy(sim, gun);
         notes.wait = sim.time + 10; notes.idle = 0;
       } else if (gun.state === 'deployed' || gun.state === 'setup') {
         // Enemy troops close enough to shoot the crews: pack up and pull back.
