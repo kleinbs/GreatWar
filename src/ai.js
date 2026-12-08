@@ -218,8 +218,16 @@ const AI = (() => {
     if (sim.time - (ai.airSeen || -999) < 90 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && points >= 2 * C.COST_FIGHTER && planes.length + 2 <= C.PLANE_MAX) {
       Sim.buy(sim, side, 'fighter'); Sim.buy(sim, side, 'fighter'); return;
     }
+    // (12-08) One fighter to strafe the enemy's supply columns, once the guns are bought and points are to spare.
+    if (!count('fighter') && points >= 2 * C.COST_FIGHTER && planes.length < C.PLANE_MAX && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6) { Sim.buy(sim, side, 'fighter'); return; }
     // Guns at the limit and points to spare: another army for the line.
     if (points >= C.COST_ARMY + 2 * C.COST_FIGHTER && canBuy('army')) Sim.buy(sim, side, 'army');
+  }
+  // Where the enemy's supply comes up: the road nearest their armies, some way behind their front.
+  function strafeSpot(sim, side, theirs) {
+    const x = Math.max(250, Math.min(C.W - 250, theirs.x + (side === 1 ? -450 : 450)));
+    let road = sim.roads[0]; for (const other of sim.roads) if (Math.abs(Sim.roadY(other, x) - theirs.y) < Math.abs(Sim.roadY(road, x) - theirs.y)) road = other;
+    return { x, y: Sim.roadY(road, x) };
   }
   // The computer's aircraft: a scout circles over the enemy's front, fighters over our own front to guard it.
   // Repaired aircraft go back up. (They head home on their own when badly hit.)
@@ -227,10 +235,14 @@ const AI = (() => {
     const sim = ai.sim, centreOf = list => { let x = 0, y = 0; for (const army of list) { x += army.x; y += army.y; } return list.length ? { x: x / list.length, y: y / list.length } : null; };
     const front = mine.filter(army => army.intel.near && army.intel.nearDist < 900), theirs = centreOf(foes), ours = centreOf(front.length ? front : mine);
     if (!theirs || !ours) return;
+    if (sim.planes.some(plane => plane.alive && plane.side !== ai.side && plane.state !== 'landed' && Sim.sees(sim, ai.side, plane))) ai.airSeen = sim.time;
     for (const plane of sim.planes) if (plane.alive && plane.side === ai.side) {
       if (plane.state === 'returning' || Sim.unitPlan(sim, plane)) continue;
       // The scout circles just behind their front, where it can see their guns as well as their line.
-      const target = plane.kind === 'scout' ? { x: theirs.x + (ai.side === 1 ? -150 : 150), y: theirs.y } : { x: (ours.x * 2 + theirs.x) / 3, y: ours.y };
+      let target = plane.kind === 'scout' ? { x: theirs.x + (ai.side === 1 ? -150 : 150), y: theirs.y } : { x: (ours.x * 2 + theirs.x) / 3, y: ours.y };
+      // With the sky clear for a while, the first fighter goes hunting supply columns on the road behind their front.
+      const firstFighter = sim.planes.find(other => other.alive && other.side === ai.side && other.kind === 'fighter');
+      if (plane === firstFighter && sim.time - (ai.airSeen || -999) > 90) target = strafeSpot(sim, ai.side, theirs);
       if (plane.state === 'landed') {
         // Fighters go up in pairs when it has a pair: one on its own waits for the other to be repaired.
         const mates = sim.planes.filter(mate => mate.alive && mate.side === ai.side && mate.kind === 'fighter' && mate !== plane);
@@ -382,8 +394,7 @@ const AI = (() => {
 
   // FILE ai/engineers.js : the computer's engineering companies: what job each takes on next, under the same fog and rules as the player.
   // Each free company takes the most useful job it can reach without walking into known enemies, in this order:
-  // wreck a depot about to be lost, repair a wrecked depot it holds, road to a depot of its own that has no open
-  // road, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
+  // wreck a depot about to be lost, repair a wrecked depot it holds, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
   // the firing line, a reserve trench behind the line, and last, break an enemy side road it can see.
   function handleEngineers(ai, engineers, mine, foes) {
     const sim = ai.sim, side = ai.side, back = side === 0 ? -1 : 1;
@@ -440,10 +451,7 @@ const AI = (() => {
       }
       // 2. A wrecked depot that is ours (or that nobody holds, behind our line): repair it.
       for (const depot of sim.depots) if (!done && depot.wrecked && known(depot.x, depot.y) && (depot.owner === side || (depot.owner < 0 && safe(depot.x, depot.y, 500))) && safe(depot.x, depot.y, 330) && clearWay(company, depot.x, depot.y)) done = give(company, 'depot', depot.x, depot.y);
-      // 3. A depot of ours with no open road to it: lay one.
-      for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked && depot.why && depot.why.startsWith('no open road')) {
-        const way = roadTo(depot.x, depot.y, 20); if (way) done = give(company, 'road', way.x, way.y, way.x2, way.y2);
-      }
+      // 3. (Dropped 12-07: a captured depot no longer needs a road back to its holder.)
       // 4. An army of ours that is cut off (a wide flank, a raid): a road out to it.
       for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {
         const way = roadTo(army.x, army.y, 140);

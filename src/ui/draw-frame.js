@@ -194,6 +194,21 @@
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
     drawJobPreview();
+    // Hovering an empty old trench with armies selected: light it up, a right click occupies it.
+    updateOccupyCursor();
+    if (!armed && hover && !drag) {
+      const work = occupyTarget(hover);
+      if (work) {
+        const size = 1 / cam.scale;
+        ctx.strokeStyle = 'rgba(255,226,120,0.35)'; ctx.lineWidth = 16 * size; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.beginPath(); trenchPoints(work, 1).forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke(); ctx.lineCap = 'butt';
+        drawTrench(work, 1, 0.95, COLOURS.sel);
+        const label = Sim.closestOnLine(work, hover.x, hover.y);
+        ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(20,18,12,0.85)'; ctx.strokeText('Right click: occupy trench', label.x, label.y - 34 * size);
+        ctx.fillStyle = '#fff2b0'; ctx.fillText('Right click: occupy trench', label.x, label.y - 34 * size); ctx.textAlign = 'start';
+      }
+    }
     if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {

@@ -29,10 +29,12 @@
       }
       // Machine-gun fire at the aircraft it is shooting.
       if (plane.firing && !paused) {
-        const q = sim.planes.find(other => other.id === plane.firingAt);
+        const q = plane.firingAt != null ? sim.planes.find(other => other.id === plane.firingAt) : plane.strafeAt;
         if (q) { ctx.strokeStyle = 'rgba(255,240,170,0.95)'; ctx.lineWidth = 1.6 * onePixel; ctx.beginPath();
           for (let k = 0; k < 3; k++) { const t0 = Math.random() * 0.7, t1 = t0 + 0.18; ctx.moveTo(plane.x + (q.x - plane.x) * t0, plane.y + (q.y - plane.y) * t0); ctx.lineTo(plane.x + (q.x - plane.x) * t1, plane.y + (q.y - plane.y) * t1); }
-          ctx.stroke(); }
+          ctx.stroke();
+          // Strafing: bullets kicking up dust along the column.
+          if (plane.firingAt == null) { ctx.fillStyle = 'rgba(200,180,140,0.6)'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(q.x + (Math.random() - 0.5) * 30, q.y + (Math.random() - 0.5) * 30, 2.5 * onePixel, 0, 7); ctx.fill(); } } }
       }
       const air = plane.state !== 'landed';
       if (air) { ctx.fillStyle = 'rgba(20,20,20,0.18)'; ctx.beginPath(); ctx.ellipse(plane.x + 14, plane.y + 22, size * 0.9, size * 0.35, plane.heading, 0, 7); ctx.fill(); }   // shadow on the ground

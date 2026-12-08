@@ -58,8 +58,8 @@
   function gunTargetText(gun) {
     const target = gun.aim || (gun.state === 'deployed' && gun.target);
     if (!target) return '';
-    const who = target.gun != null ? sim.guns.find(other => other.id === target.gun) : target.army != null ? sim.armies.find(other => other.id === target.army) : null;
-    const name = who ? (who.side === gun.side ? 'your ' : 'enemy ') + who.name : 'a spot on the map';
+    const who = target.gun != null ? sim.guns.find(other => other.id === target.gun) : target.army != null ? sim.armies.find(other => other.id === target.army) : target.train != null ? sim.trains.find(other => other.id === target.train) : null;
+    const name = who ? (who.side === gun.side ? 'your ' : 'enemy ') + (who.name || (who.kind === 'armoured' ? 'armoured train' : 'supply train')) : target.train != null ? 'a train' : 'a spot on the map';
     return (gun.aim ? ' · ordered to shell ' : ' · shelling ') + name;
   }
   function gunPanel(gun, foe) {

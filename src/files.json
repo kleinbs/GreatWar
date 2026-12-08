@@ -18,6 +18,7 @@
   "sim/combat.js",
   "sim/artillery.js",
   "sim/convoys.js",
+  "sim/trains.js",
   "sim/offensives.js",
   "sim/store.js",
   "sim/engineers.js",

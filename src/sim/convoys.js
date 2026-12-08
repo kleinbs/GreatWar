@@ -116,7 +116,7 @@
         gun.planFire = null;
         let point = gun.aim ? aimAt(sim, gun, gun.aim) : null;
         if (gun.aim && !point && gun.aim.x == null) {
-          const gone = gun.aim.gun != null ? !gunById(sim, gun.aim.gun) : !armyById(sim, gun.aim.army);
+          const gone = gun.aim.gun != null ? !gunById(sim, gun.aim.gun) : gun.aim.train != null ? !trainById(sim, gun.aim.train) : !armyById(sim, gun.aim.army);
           if (gone) gun.aim = null;                               // its target is destroyed: back to its own choice
         }
         if (!point && !gun.aim) { const picked = pickTarget(sim, gun); gun.target = picked; if (picked) point = aimAt(sim, gun, picked); }

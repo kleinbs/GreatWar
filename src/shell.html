@@ -257,6 +257,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <table>
       <tr><th>Left click</th><td>select (Shift adds) · drag a box for several</td></tr>
       <tr><th>Right click</th><td>march there · on an enemy: attack it</td></tr>
+      <tr><th>Right click an old trench</th><td>march there and occupy it (the cursor changes over one)</td></tr>
       <tr><th>Shift + right click</th><td>add a stop to the march</td></tr>
       <tr><th>Alt + right click</th><td>march there and dig in</td></tr>
       <tr><th>E</th><td>entrench / leave trench · guns: deploy / limber up</td></tr>
@@ -296,6 +297,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Select</b> an army: left click it, click its card on the left, or drag a box. <kbd>Shift</kbd> adds.</li>
         <li><b>March</b>: right click the ground. A gold ring marks the spot.</li>
         <li><b>Attack</b>: right click an enemy. A red target marks it and your army marches in to fight.</li>
+        <li><b>Occupy an old trench</b>: with armies selected, hover an empty old trench. It lights up and the cursor turns into a spade over a trench. Right click to march there and move in. Several armies split the trench between them. Unlike march and dig, meeting the enemy on the way does not cancel it: the army keeps edging forward in line until it is in.</li>
         <li><b>Dig in</b>: <kbd>E</kbd> where you stand, or <kbd>G</kbd> then click to march there and dig in.</li>
         <li><b>Over the top</b>: <kbd>T</kbd> sends half a dug-in army charging the nearest enemy.</li>
         <li><b>Planned offensive</b>: <kbd>O</kbd>, click an enemy trench, check the force and barrage, <kbd>Enter</kbd>. Guns, chargers and a follow-up army go in on one countdown.</li>
@@ -339,7 +341,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       </ul>
       <h3>Aircraft</h3>
       <ul>
-        <li>Aircraft are based off the map behind your edge. Each one has a tile at the top right of the map showing whether it is flying, being repaired or ready. Click a ready tile and it flies on to the map and circles over your front; with it selected, right click to send it somewhere else. Scouts see a very wide circle and take pot shots at enemy aircraft near them. Fighters see half as far but hunt down enemy aircraft they spot and are deadly to them. Aircraft do not attack troops.</li>
+        <li>Aircraft are based off the map behind your edge. Each one has a tile at the top right of the map showing whether it is flying, being repaired or ready. Click a ready tile and it flies on to the map and circles over your front; with it selected, right click to send it somewhere else. Scouts see a very wide circle and take pot shots at enemy aircraft near them. Fighters see half as far but hunt down enemy aircraft they spot and are deadly to them. Aircraft do not attack troops in the line.</li>
+        <li><b>Strafing:</b> send an aircraft to circle over the enemy's roads or railway and, when no enemy aircraft needs fighting, it dives on supply columns it can see near there: shell convoys lose shells (and are lost if emptied), reinforcements still marching up lose men, and supply trains are shot up. A fighter strafes about three times as hard as a scout. The computer sends a fighter hunting your supply when the sky is clear.</li>
         <li>Smoke shows damage: the more smoke, the worse hit. Badly hit aircraft head home on their own; press <kbd>Q</kbd> to call one home yourself. Landed, it is repaired in up to 20 seconds and can be sent out again for free. Shot down, it is gone and must be bought again.</li>
         <li><b>Spotting for the guns:</b> while one of your scouts is circling over the place a battery is shelling, its shells land 130% more accurately (2.3 times closer to the mark). The battery's label says so.</li>
       </ul>
@@ -368,6 +371,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <ul>
         <li>An <b>engineering company</b> costs 150 points in the store (at most 2). It is 500 men: it fights and can hold a trench, but only a short one well, it never goes over the top, and it is reinforced up to 500.</li>
         <li>Select it and pick a job; it marches to the work and a ring there fills as it works. It stops work while it is in a fight, pinned down or running, and goes back to it after. A march order takes it off the job.</li>
+        <li><b>Job queue.</b> Hold <kbd>Shift</kbd> while you click or drag a job and it joins the company's queue instead of replacing the current job; the job mode stays on so you can keep adding. Queued jobs show as numbered rings, and the company starts each in turn as the one before ends. A queued road can start from the end of a queued road not yet built. A queued job that can no longer be done when its turn comes is skipped with a message; wire and bunkers wait until you have the points. A march order or <b>Stop jobs</b> clears the queue.</li>
         <li><b>Build road</b> (<kbd>N</kbd>, then drag from a road to the spot): laid at about 9 a second, winding round hills. Use it to supply an army on a wide flank: once the road reaches it, the army is supplied along it, and its reinforcements and shell convoys come that way. The enemy can cut it by sitting on it, or break it with engineers.</li>
         <li><b>Break or repair a road</b> (<kbd>J</kbd>, then click), <b>reserve trench</b> (<kbd>U</kbd>, click or drag along its line: an empty trench any of your armies moves straight into), <b>wire</b> (<kbd>W</kbd>, 60 points) and <b>bunkers</b> (<kbd>K</kbd>, 120 points) for any trench of yours, manned or empty, and <b>wreck or repair a depot</b> (<kbd>Y</kbd>). The instant wire and bunkers for a dug-in army are still there at their old prices.</li>
         <li>The computer buys engineers once it has a couple of batteries, and uses them under the same rules and the same fog of war.</li>
@@ -395,7 +399,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h3>Railway and towns</h3>
       <ul>
         <li><b>The railway</b> runs from the north edge of the map to the south edge, with three <b>rail depots</b> along it (a goods shed beside the track), each with a road to it. <b>Each depot pays its holder</b>: every one adds a third to that side's reinforcements and shells, so all three double them, and losing one costs a third, not everything. A supply train runs in to each paying depot before every convoy. A depot is taken like a town: have an army close to it when the enemy has none. A depot in a town goes with the town.</li>
-        <li><b>A depot pays nothing</b> while it is <b>wrecked</b>, while it is <b>shut by shelling</b> (40 s after a shell bursts beside it), or while there is <b>no open road</b> from it back to its holder's own edge. Its label on the map says which. So a captured depot only pays once the road behind it is clear.</li>
+        <li><b>Trains can be destroyed.</b> Rifles within range and shells bursting on the track wear a train down (a bar shows its strength once hit). A supply train comes in from whichever end of the line has fewer enemy troops beside it. One destroyed on its way in never arrives, and its depot's share of the next reinforcements is lost. Right click an enemy train with batteries selected to shell it: they aim where it will be when the shell lands. Wrecks burn on the line for a while.</li>
+        <li><b>Armoured trains.</b> Every five to nine minutes or so each side gets an armoured train, coming in from the end of the line nearer its depots. It runs along the track, stops to fire a short-range cannon (280, just inside rifle range, against a battery's 1,200) at enemies it can see, and after about a minute and a half of fighting, or when badly hurt, goes back the way it came. It cannot pass enemy troops on the track. Armour shrugs off most rifle fire and some of each shell, so it takes massed rifles or guns to stop one.</li>
+        <li><b>A depot pays nothing</b> while it is <b>wrecked</b>, while it is <b>shut by shelling</b> (40 s after a shell bursts beside it). Its label on the map says which. A captured depot pays as soon as you hold it: it does not need a road back to your line.</li>
         <li><b>Wreck it as you leave.</b> An army ordered to retreat (<kbd>V</kbd>) from beside a depot it holds blows it up, unless another of your armies stays there. Engineers can wreck a depot too, and only engineers (either side's) can repair one, in two minutes. So falling back costs the enemy time: they must bring engineers up before the depot they took is worth anything.</li>
         <li><b>Towns</b> stand where the railway crosses a road, and one in each half of the map. A town is yours when you have an army close to it and the enemy has none (select an army and a faint ring round each town shows how close), and it stays yours until they take it. Each town pays 12 points with every convoy and lets you see a little way round it.</li>
       </ul>
@@ -453,7 +459,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="engWire" type="button" data-tip="Then click one of your trenches, manned or empty: the company wires it (35 s, 60 points, cheaper than the instant 100)." aria-pressed="false">Wire (W) 60</button>
       <button id="engBunker" type="button" data-tip="Then click one of your trenches: the company builds bunkers in it (60 s, 120 points, cheaper than the instant 200)." aria-pressed="false">Bunkers (K) 120</button>
       <button id="engDepot" type="button" data-tip="Then click a rail depot: wreck it (20 s) so it pays nobody, or repair a wrecked one (2 min) so it pays its holder again." aria-pressed="false">Wreck / repair depot (Y)</button>
-      <button id="engCancel" type="button" data-tip="Stop the job. Points are given back for work not done; a road keeps the stretch already laid." hidden>Stop job</button>
+      <button id="engCancel" type="button" data-tip="Stop the job and clear the queue. Points are given back for work not done; a road keeps the stretch already laid." hidden>Stop jobs</button>
     </div>
     <div id="gActions" hidden>
       <button id="gDeploy" type="button" data-tip="Unlimber the guns where they stand. Guns must be deployed to fire; it takes a while either way.">Deploy here (E)</button>

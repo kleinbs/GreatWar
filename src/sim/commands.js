@@ -7,7 +7,7 @@
     if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null;
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null; army.occupyShare = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {
@@ -15,6 +15,15 @@
       const point = aimPoint(army, enemy);
       army.withdraw = dist(x, y, point.x, point.y) > dist(army.x, army.y, point.x, point.y);
     } else army.withdraw = false;
+    return true;
+  }
+
+  // March to an old trench and move into it. Unlike a plain march-and-dig, meeting the enemy on the way
+  // does not drop the order: the army deploys and keeps edging forward in line until it reaches the trench.
+  // share: the length of trench this army is to take when several armies split one between them.
+  function orderOccupy(sim, army, work, x, y, share) {
+    if (!orderMove(sim, army, x, y, true) || !army.order) return false;
+    army.order.occupy = work.id; army.occupyShare = share || null;
     return true;
   }
 
@@ -45,8 +54,9 @@
     let onTop = friendTrenchDist(sim, army, army.x, army.y) < C.TRENCH_GAP;
     // An old trench close by: move into it. Most of the digging is done already.
     const oldWork = onTop ? null : workAt(sim, army.x, army.y);
+    const share = army.occupyShare; army.occupyShare = null;
     if (oldWork) {
-      takeWork(sim, army, oldWork, width, army.facing);
+      takeWork(sim, army, oldWork, share ? Math.min(width, share / 1.5) : width, army.facing);
       army.dig = C.REOCCUPY_DIG; army.how = 'old@' + (sim.time | 0); army.reoccupied = sim.time;
       trimFriendly(sim, army); trimEnemy(sim, army); computeBody(army);
       if (dist(startX, startY, army.x, army.y) > 30) { army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }

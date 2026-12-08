@@ -87,8 +87,16 @@
     if (sim.time - (ai.airSeen || -999) < 90 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && points >= 2 * C.COST_FIGHTER && planes.length + 2 <= C.PLANE_MAX) {
       Sim.buy(sim, side, 'fighter'); Sim.buy(sim, side, 'fighter'); return;
     }
+    // (12-08) One fighter to strafe the enemy's supply columns, once the guns are bought and points are to spare.
+    if (!count('fighter') && points >= 2 * C.COST_FIGHTER && planes.length < C.PLANE_MAX && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6) { Sim.buy(sim, side, 'fighter'); return; }
     // Guns at the limit and points to spare: another army for the line.
     if (points >= C.COST_ARMY + 2 * C.COST_FIGHTER && canBuy('army')) Sim.buy(sim, side, 'army');
+  }
+  // Where the enemy's supply comes up: the road nearest their armies, some way behind their front.
+  function strafeSpot(sim, side, theirs) {
+    const x = Math.max(250, Math.min(C.W - 250, theirs.x + (side === 1 ? -450 : 450)));
+    let road = sim.roads[0]; for (const other of sim.roads) if (Math.abs(Sim.roadY(other, x) - theirs.y) < Math.abs(Sim.roadY(road, x) - theirs.y)) road = other;
+    return { x, y: Sim.roadY(road, x) };
   }
   // The computer's aircraft: a scout circles over the enemy's front, fighters over our own front to guard it.
   // Repaired aircraft go back up. (They head home on their own when badly hit.)
@@ -96,10 +104,14 @@
     const sim = ai.sim, centreOf = list => { let x = 0, y = 0; for (const army of list) { x += army.x; y += army.y; } return list.length ? { x: x / list.length, y: y / list.length } : null; };
     const front = mine.filter(army => army.intel.near && army.intel.nearDist < 900), theirs = centreOf(foes), ours = centreOf(front.length ? front : mine);
     if (!theirs || !ours) return;
+    if (sim.planes.some(plane => plane.alive && plane.side !== ai.side && plane.state !== 'landed' && Sim.sees(sim, ai.side, plane))) ai.airSeen = sim.time;
     for (const plane of sim.planes) if (plane.alive && plane.side === ai.side) {
       if (plane.state === 'returning' || Sim.unitPlan(sim, plane)) continue;
       // The scout circles just behind their front, where it can see their guns as well as their line.
-      const target = plane.kind === 'scout' ? { x: theirs.x + (ai.side === 1 ? -150 : 150), y: theirs.y } : { x: (ours.x * 2 + theirs.x) / 3, y: ours.y };
+      let target = plane.kind === 'scout' ? { x: theirs.x + (ai.side === 1 ? -150 : 150), y: theirs.y } : { x: (ours.x * 2 + theirs.x) / 3, y: ours.y };
+      // With the sky clear for a while, the first fighter goes hunting supply columns on the road behind their front.
+      const firstFighter = sim.planes.find(other => other.alive && other.side === ai.side && other.kind === 'fighter');
+      if (plane === firstFighter && sim.time - (ai.airSeen || -999) > 90) target = strafeSpot(sim, ai.side, theirs);
       if (plane.state === 'landed') {
         // Fighters go up in pairs when it has a pair: one on its own waits for the other to be repaired.
         const mates = sim.planes.filter(mate => mate.alive && mate.side === ai.side && mate.kind === 'fighter' && mate !== plane);

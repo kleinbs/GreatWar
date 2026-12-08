@@ -76,19 +76,79 @@
     return { why: 'Unknown job' };
   }
   function cantJob(sim, army, kind, x, y, x2, y2) { return planJob(sim, army, kind, x, y, x2, y2).why || ''; }
-  // Give an engineering company a job. It replaces any job it had (a road part-built stays as far as it got).
-  function engineerJob(sim, army, kind, x, y, x2, y2) {
+  // Give an engineering company a job. It replaces any job it had (a road part-built stays as far as it got),
+  // and clears its queue unless the job came from the queue.
+  function engineerJob(sim, army, kind, x, y, x2, y2, fromQueue) {
     const plan = planJob(sim, army, kind, x, y, x2, y2);
     if (!plan.job) return false;
-    cancelJob(sim, army, true);
+    cancelJob(sim, army, true, true);
+    if (!fromQueue || !army.jobQueue) army.jobQueue = [];
     const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
     if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
     if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; job.paid = JOB_COST[job.kind]; }
     army.job = job;
     return true;
   }
+  // (Brian 12-07) A job queue: later jobs wait their turn and start, in order, as each one ends.
+  // A queued job is checked again when its turn comes; one that can no longer be done is skipped with a message.
+  // Where the queue's last road will end, so a queued road can start from a road not laid yet.
+  function pendingRoadEnds(sim, army) {
+    const ends = [];
+    if (army.job && army.job.kind === 'road') { const lane = jobLane(sim, army.job); if (lane) ends.push(lane.pts[lane.pts.length - 1]); }
+    for (const queued of army.jobQueue || []) if (queued.kind === 'road' && queued.x2 != null) ends.push(queued.end || { x: queued.x2, y: queued.y2 });
+    return ends;
+  }
+  // Reserve trenches the company is digging or has queued, so wire and bunkers for them can be queued too.
+  function pendingTrenches(army) {
+    const trenches = [];
+    if (army.job && army.job.kind === 'trench') trenches.push({ x: army.job.x, y: army.job.y, facing: army.job.facing, width: army.job.width, bend: null });
+    for (const queued of army.jobQueue || []) if (queued.kind === 'trench' && queued.width) trenches.push({ x: queued.siteX, y: queued.siteY, facing: queued.facing, width: queued.width, bend: null });
+    return trenches;
+  }
+  // Can this job join the queue? '' if so. Same checks as giving it now, except that a road may start from the
+  // end of a road the company has still to build, and points are only needed when the job starts.
+  function cantQueue(sim, army, kind, x, y, x2, y2) {
+    if (!army || !army.alive || !army.engineer) return 'Only engineers can do that';
+    if ((army.jobQueue || []).length >= C.ENG_QUEUE_MAX) return 'The queue is full (' + C.ENG_QUEUE_MAX + ' jobs)';
+    if (kind === 'road') {
+      const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP);
+      if (end) return x2 == null || dist(end.x, end.y, x2, y2) < 80 ? 'Drag from a road to where the new road should go' : '';
+    }
+    if ((kind === 'wire' || kind === 'bunker') && pendingTrenches(army).some(trench => { const point = closestOnLine(trench, x, y); return dist(point.x, point.y, x, y) < 90; })) return '';
+    const why = planJob(sim, army, kind, x, y, x2, y2).why || '';
+    return /^Needs \d+ points$/.test(why) ? '' : why;
+  }
+  function queueJob(sim, army, kind, x, y, x2, y2) {
+    if (cantQueue(sim, army, kind, x, y, x2, y2)) return false;
+    if (!army.job && !(army.jobQueue || []).length && engineerJob(sim, army, kind, x, y, x2, y2, true)) return true;
+    army.jobQueue = army.jobQueue || [];
+    const queued = { kind, x, y, x2, y2 };
+    // Remember the spot it will work at, for drawing the queue.
+    if (kind === 'road') { const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP); if (end) { queued.x = end.x; queued.y = end.y; } queued.end = { x: x2, y: y2 }; }
+    else {
+      const plan = planJob(sim, army, kind, x, y, x2, y2);
+      if (plan.job) Object.assign(queued, { siteX: plan.job.x, siteY: plan.job.y, facing: plan.job.facing, width: plan.job.width });
+      else if (kind === 'wire' || kind === 'bunker') { const trench = pendingTrenches(army).find(other => { const point = closestOnLine(other, x, y); return dist(point.x, point.y, x, y) < 90; }); if (trench) { const point = closestOnLine(trench, x, y); queued.siteX = point.x; queued.siteY = point.y; } }
+    }
+    army.jobQueue.push(queued);
+    return true;
+  }
+  // Start the next queued job that can still be done.
+  function startNextJob(sim, army) {
+    while (army.jobQueue && army.jobQueue.length) {
+      const next = army.jobQueue[0];
+      if (next.kind === 'road' && sim.netDirty) return;              // wait for the road just finished to join the network
+      const why = cantJob(sim, army, next.kind, next.x, next.y, next.x2, next.y2);
+      if (/^Needs \d+ points$/.test(why)) { army.jobWait = why.toLowerCase(); return; }   // wire and bunkers wait for the points
+      army.jobWait = null; army.jobQueue.shift();
+      if (!why && engineerJob(sim, army, next.kind, next.x, next.y, next.x2, next.y2, true)) return;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' skipped a queued job (' + JOB_NAME[next.kind === 'roadwork' ? 'break' : next.kind === 'depot' ? 'wreck' : next.kind] + '): ' + (why || 'it cannot be done now').replace(/^./, letter => letter.toLowerCase()), x: next.x, y: next.y });
+    }
+  }
   // Stop the job. Points paid for work not done are given back; a road keeps the stretch already laid.
-  function cancelJob(sim, army, quiet) {
+  // The queue goes too, unless keepQueue (then the next job starts).
+  function cancelJob(sim, army, quiet, keepQueue) {
+    if (army && !keepQueue) { army.jobQueue = []; army.jobWait = null; }
     const job = army && army.job; if (!job) return false;
     if (job.paid) sim.points[army.side] += job.paid;
     if (job.kind === 'road') {
@@ -134,9 +194,10 @@
     job.paid = 0;
   }
   function updateEngineers(sim, dt) {
+    for (const army of sim.armies) if (army.alive && army.engineer && !army.job && army.jobQueue && army.jobQueue.length && !army.rout) startNextJob(sim, army);
     for (const army of sim.armies) if (army.alive && army.engineer && army.job) {
       const job = army.job, site = jobSite(sim, army, job);
-      if (!site) { cancelJob(sim, army); continue; }
+      if (!site) { cancelJob(sim, army, false, true); continue; }
       // No work while it is fighting, pinned down or running.
       if (army.rout || army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4 || disordered(sim, army)) { job.state = 'held up'; continue; }
       if (army.entrenched) { if (army.leaving <= 0) entrench(sim, army); job.state = 'leaving its trench'; continue; }

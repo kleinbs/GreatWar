@@ -52,6 +52,24 @@ Once the road reaches the flanking army, it is supplied along it again, and its 
 
 ![A wrecked depot, a broken road and a reserve trench being dug](docs/screenshots/11-depot-wrecked-road-broken.jpg)
 
+**Occupying an old trench.** With armies selected, hover an empty old trench: it lights up and the cursor turns into a spade over a trench. A right click marches the army there and moves it in, most of the digging already done. Several armies split the trench between them, and meeting the enemy on the way does not cancel the order.
+
+![Hovering an old trench with an army selected: the trench lights up and the cursor changes](docs/screenshots/13-occupy-old-trench.jpg)
+
+**Job queue.** Hold Shift while giving engineers a job and it joins their queue. Here a company is digging a reserve trench, with three more jobs queued: wire that trench (2), then a road off the main road (3), then a second road on from the end of the first (4).
+
+![An engineering company with a reserve trench under way and three numbered jobs queued](docs/screenshots/14-engineer-job-queue.jpg)
+
+**Trains under fire.** Rifles and shells can destroy trains. A supply train shot up on its way in never arrives, and its depot's share of the next reinforcements is lost. Every five to nine minutes each side also gets an armoured train. It runs along the line and stops to fire a short-range cannon at troops it can see, then pulls back when it has fought long enough or is badly hurt.
+
+![An enemy armoured train shelling a dug-in army beside the railway](docs/screenshots/15-armoured-train.jpg)
+
+![The burnt-out wreck of a supply train shot up by riflemen beside the track](docs/screenshots/16-supply-train-wrecked.jpg)
+
+**Strafing.** An aircraft sent over the enemy's roads dives on the supply columns it can see. Shell convoys lose shells, reinforcements still on the march lose men, and supply trains are shot up. The computer sends a fighter hunting when the sky is clear.
+
+![A fighter strafing a column of enemy reinforcements on the road](docs/screenshots/17-strafing.jpg)
+
 Engineering companies are bought in the store, at most two at a time.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
@@ -69,12 +87,12 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Supply and roads.** Off-map bases send reinforcements along the main roads. Side roads join main roads and lead to every depot, and supply runs along any open road: an army is supplied when a route along open roads leads home to it. An enemy army sitting on a road closes it there, and reinforcements on the march are destroyed if they meet an enemy.
 - **Artillery.** Batteries deploy before firing, range in over time, need shells by road, and can counter-battery. Guns pin down trenches.
 - **Store.** Kills earn points to spend on batteries, scout and fighter planes, replacement armies and engineering companies.
-- **Engineers.** A 500-man company that fights and holds a short trench but never charges. Its jobs: build roads (they wind round hills and can supply an army on a wide flank), break roads (open ground for marching, half supply over the break), repair roads, dig empty reserve trenches, wire and bunker any of your trenches, and wreck or repair rail depots. The computer uses engineers too, under the same rules and fog.
-- **Aircraft.** Scouts see far, fighters hunt planes. Planes fly off the map for repairs and launch from the tiles at the top right.
+- **Engineers.** A 500-man company that fights and holds a short trench but never charges. Its jobs: build roads (they wind round hills and can supply an army on a wide flank), break roads (open ground for marching, half supply over the break), repair roads, dig empty reserve trenches, wire and bunker any of your trenches, and wreck or repair rail depots. Shift + click queues jobs: the company works through them in order. The computer uses engineers too, under the same rules and fog.
+- **Aircraft.** Scouts see far, fighters hunt planes, and both strafe supply columns (shell convoys, marching reinforcements, supply trains) near where they are sent. Planes fly off the map for repairs and launch from the tiles at the top right.
 - **Fog of war.** You only see near your own units and along roads your armies touch. Seen-then-lost enemies show as fading ghosts. The computer plays under the same fog.
-- **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked, shut by shelling, or cut off from its holder's edge by road. An army that retreats from a depot wrecks it. Towns pay points.
+- **Railway and towns.** Each rail depot on the north-south railway adds a third to its holder's reinforcements and shells, so losing one is not the end of the battle. A depot pays nothing while it is wrecked or shut by shelling; a captured depot pays as soon as you hold it. Every depot has a road leading to it. An army that retreats from a depot wrecks it. Trains can be shot up by rifles and shells (a lost supply train costs its depot's share of the next reinforcements), and now and then an armoured train with a short-range cannon comes onto the line for each side. Towns pay points.
 - **Forests.** Slow to cross, strong cover, hide troops, and stripped by shellfire.
-- **Trench works.** Wire, bunkers, old trenches either side can re-occupy, retreats and fall-back lines, and a tiredness meter.
+- **Trench works.** Wire, bunkers, old trenches either side can re-occupy (right click one to march in), retreats and fall-back lines, and a tiredness meter.
 - **Planned offensives.** Plan a target, count down, barrage, then go over the top. The computer plans them too.
 - **Interface.** Army roster, warnings, clickable event log, hover tips, waypoints and groups, and distinct move and attack markers.
 
@@ -117,6 +135,7 @@ node src/checks6/flank.js
 | --- | --- |
 | Left click / drag box | Select (`Shift` adds, `Tab` cycles) |
 | Right click | March there, or attack an enemy |
+| Right click an old trench | March there and occupy it (the cursor changes over one) |
 | `Shift` + right click | Add a stop to the march |
 | `Alt` + right click | March there and dig in |
 | `E` | Entrench / leave trench (guns: deploy / limber up) |
@@ -127,6 +146,7 @@ node src/checks6/flank.js
 | `T` | Over the top / call the charge off |
 | `X`, then click | Guns: pick a target |
 | `N`, then drag from a road | Engineers: build a road |
+| `Shift` + any engineer job | Add the job to the company's queue (the job mode stays on) |
 | `J`, then click | Engineers: break a road, or repair a broken stretch |
 | `U`, then click or drag | Engineers: dig a reserve trench |
 | `W` / `K`, then click a trench | Engineers: wire it / build bunkers (without engineers selected: instant wire / bunkers for a dug-in army) |

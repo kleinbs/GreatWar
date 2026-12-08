@@ -9,7 +9,8 @@
     sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
     sim.depots = [];
     for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
-    sim.trains = []; sim.towns = [];
+    sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
+    sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
     const names = TOWN_NAMES.slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
     const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
     for (const road of sim.roads) {
@@ -31,21 +32,16 @@
   }
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
-  // and shells, so losing one costs a third, not everything. A depot pays only while it is whole (not wrecked by
-  // engineers or a retreating army, and not shut by shelling) and linked to its holder's own edge by an open road.
+  // and shells, so losing one costs a third, not everything. A depot pays only while it is whole: not wrecked by
+  // engineers or a retreating army, and not shut by shelling. (Brian, later on 12-07: a captured depot does not need
+  // a road back to your line; he only wanted every depot to have a road to it, which the map lays.)
   // A depot, like a town, belongs to the side with an army beside it when the enemy has none there,
   // and stays theirs until it is taken.
-  function depotLinked(sim, depot, side) {
-    const perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return true;
-    for (const node of nodesNear(sim.net, depot.x, depot.y, C.DEPOT_LINK)) if (perRoad.some(reach => reach.quality[node] > 0)) return true;
-    return false;
-  }
   // Why a depot pays its holder nothing just now, or '' if it pays.
   function depotWhy(sim, depot) {
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
-    if (!depotLinked(sim, depot, depot.owner)) return 'no open road to it from its holder\'s side';
     return '';
   }
   function updateRail(sim) {
@@ -85,5 +81,6 @@
       }
     }
   }
-  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * sim.rail.held[side].depots : 1;
+  // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
+  const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 

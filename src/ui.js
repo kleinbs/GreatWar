@@ -357,7 +357,7 @@
       // Where it is shooting: a thin line to the target for your own selected guns.
       const target = gun.side === 0 && isSelected ? gun.aim || (gun.state === 'deployed' && gun.target) : null;
       if (target) {
-        const aimedAt = target.gun != null ? sim.guns.find(candidate => candidate.id === target.gun && candidate.alive) : target.army != null ? sim.armies.find(candidate => candidate.id === target.army && candidate.alive) : target;
+        const aimedAt = target.gun != null ? sim.guns.find(candidate => candidate.id === target.gun && candidate.alive) : target.army != null ? sim.armies.find(candidate => candidate.id === target.army && candidate.alive) : target.train != null ? sim.trains.find(candidate => candidate.id === target.train && candidate.alive) : target;
         if (aimedAt) { ctx.save(); ctx.strokeStyle = 'rgba(200,60,40,0.7)'; ctx.lineWidth = 1.5 * onePixel; ctx.setLineDash([3 * onePixel, 6 * onePixel]); ctx.beginPath(); ctx.moveTo(gun.x, gun.y); ctx.lineTo(aimedAt.x, aimedAt.y); ctx.stroke(); ctx.restore();
           if (target.x != null) { ctx.strokeStyle = 'rgba(200,60,40,0.8)'; ctx.lineWidth = 2 * onePixel; ctx.beginPath(); ctx.arc(target.x, target.y, C.GUN_BLAST, 0, 7); ctx.moveTo(target.x - 10 * onePixel, target.y); ctx.lineTo(target.x + 10 * onePixel, target.y); ctx.moveTo(target.x, target.y - 10 * onePixel); ctx.lineTo(target.x, target.y + 10 * onePixel); ctx.stroke(); } }
       }
@@ -531,21 +531,70 @@
       ctx.fillStyle = '#6b5a44'; ctx.fillRect(38, -38, 10, 10); ctx.fillRect(50, -36, 8, 8);        // stacked stores
       ctx.restore();
     }
-    // Supply trains: an engine and four wagons run in from the map edge, stop at a depot, unload and go back.
+    drawTrains();
+  }
+  // Is a train (or a car of it) where you can see it? Your own always.
+  const trainShown = train => train.side === 0 || Sim.trainCars(sim, train).some(car => car.y > 0 && car.y < C.H && canSee(car.x, car.y));
+  // The enemy train under a point on the map, for aiming guns at it.
+  function trainAt(wx, wy, side) {
+    let best = null, bestDist = 26 / cam.scale;
+    for (const train of sim.trains) if (train.alive && train.side === side && (side === 0 || trainShown(train))) { const d = Sim.trainDist(sim, train, wx, wy); if (d < bestDist) { bestDist = d; best = train; } }
+    return best;
+  }
+  // Trains: supply trains (an engine and four wagons) and armoured trains (an armoured engine between two gun wagons),
+  // burnt-out wrecks, smoke from a damaged train, and the flash of an armoured train's gun.
+  function drawTrains() {
+    const size = 1 / cam.scale;
+    for (const wreck of sim.trainWrecks) {
+      if (wreck.side !== 0 && !canSee(wreck.x, wreck.y)) continue;
+      const angle = Math.atan2(25, Sim.railX(sim, wreck.y + 25) - wreck.x) + wreck.angle, age = sim.time - wreck.t;
+      ctx.save(); ctx.translate(wreck.x, wreck.y); ctx.rotate(angle);
+      ctx.fillStyle = 'rgba(20,18,16,0.9)'; ctx.fillRect(-16, -8, 32, 16);
+      ctx.fillStyle = 'rgba(120,60,30,0.7)'; ctx.fillRect(-12, -4, 10, 8); ctx.fillRect(4, -5, 8, 6);
+      ctx.restore();
+      if (age < 40 && !paused) { ctx.fillStyle = 'rgba(60,56,52,' + (0.45 * (1 - age / 40)) + ')'; for (let puff = 0; puff < 2; puff++) { ctx.beginPath(); ctx.arc(wreck.x + (Math.random() - 0.5) * 10, wreck.y - 14 - puff * 14 - Math.random() * 6, 7 + puff * 4, 0, 7); ctx.fill(); } }
+    }
     for (const train of sim.trains) {
-      const returnTime = C.TRAIN_TIME, direction = train.end === 0 ? 1 : -1;
-      let progress = sim.time <= train.t1 ? (sim.time - train.t0) / Math.max(1, train.t1 - train.t0) : sim.time < train.t1 + 5 ? 1 : 1 - (sim.time - train.t1 - 5) / returnTime;
-      progress = Math.max(0, Math.min(1, progress)); if (progress <= 0 && sim.time > train.t1) continue;
-      const headY = train.end + (train.y - train.end) * progress, returning = sim.time > train.t1 + 5;
-      for (let k = 0; k < 5; k++) {
-        const y = headY - direction * k * 37 * (returning ? -1 : 1) - (returning ? direction * 148 : 0), x = Sim.railX(sim, y);
-        if (y < 0 || y > C.H || (train.side !== 0 && !canSee(x, y))) continue;
-        const angle = Math.atan2(25, Sim.railX(sim, y + 25) - x), isEngine = returning ? k === 4 : k === 0;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
-        ctx.fillStyle = isEngine ? '#1c1a18' : '#5a4630'; ctx.fillRect(-16, -8, 32, 16);
-        ctx.fillStyle = COLOURS.side[train.side]; ctx.fillRect(-16, -2.5, 32, 5);
+      if (!train.alive || !trainShown(train)) continue;
+      const cars = Sim.trainCars(sim, train), armoured = train.kind === 'armoured';
+      const moving = armoured ? !(train.target && train.state !== 'leaving') : sim.time < train.t1 || sim.time > train.t1 + 5;
+      cars.forEach((car, k) => {
+        if (car.y < 0 || car.y > C.H || (train.side !== 0 && !canSee(car.x, car.y))) return;
+        const angle = Math.atan2(25, Sim.railX(sim, car.y + 25) - car.x);
+        // The engine: the leading car coming in; going back a supply train is pushed, engine last.
+        const isEngine = armoured ? k === 1 : (train.arrived ? k === cars.length - 1 : k === 0);
+        ctx.save(); ctx.translate(car.x, car.y); ctx.rotate(angle);
+        if (armoured) {
+          ctx.fillStyle = '#3a3d3a'; ctx.fillRect(-17, -10, 34, 20);
+          ctx.strokeStyle = '#1b1c1b'; ctx.lineWidth = 1.5; ctx.strokeRect(-17, -10, 34, 20);
+          ctx.fillStyle = COLOURS.side[train.side]; ctx.fillRect(-17, -2.5, 34, 5);
+          if (!isEngine) {
+            // A turret: its barrel points at what it is shooting at.
+            ctx.restore(); ctx.save(); ctx.translate(car.x, car.y);
+            const aim = train.aimAt ? Math.atan2(train.aimAt.y - car.y, train.aimAt.x - car.x) : (train.side === 0 ? 0 : Math.PI);
+            ctx.rotate(aim); ctx.fillStyle = '#262826'; ctx.beginPath(); ctx.arc(0, 0, 7, 0, 7); ctx.fill(); ctx.fillRect(0, -2, 17, 4);
+            if (sim.time - (train.shotAt || -9) < 0.25) { ctx.fillStyle = 'rgba(255,214,120,0.95)'; ctx.beginPath(); ctx.arc(21, 0, 6, 0, 7); ctx.fill(); }
+          } else { ctx.fillStyle = '#1d1e1d'; ctx.fillRect(-5, -6, 10, 12); }
+        } else {
+          ctx.fillStyle = isEngine ? '#1c1a18' : '#5a4630'; ctx.fillRect(-16, -8, 32, 16);
+          ctx.fillStyle = COLOURS.side[train.side]; ctx.fillRect(-16, -2.5, 32, 5);
+        }
         ctx.restore();
-        if (isEngine && progress > 0 && progress < 1 && !paused) { ctx.fillStyle = 'rgba(235,235,230,0.5)'; for (let puff = 0; puff < 3; puff++) { ctx.beginPath(); ctx.arc(x + (Math.random() - 0.5) * 14, y - direction * (returning ? -1 : 1) * (14 + puff * 12) + (Math.random() - 0.5) * 8, 5 + puff * 2.5, 0, 7); ctx.fill(); } }
+        if (isEngine && moving && !paused) { ctx.fillStyle = 'rgba(235,235,230,0.5)'; for (let puff = 0; puff < 3; puff++) { ctx.beginPath(); ctx.arc(car.x + (Math.random() - 0.5) * 14, car.y - train.dir * (14 + puff * 12) + (Math.random() - 0.5) * 8, 5 + puff * 2.5, 0, 7); ctx.fill(); } }
+      });
+      const full = armoured ? C.ARMOURED_HP : C.TRAIN_HP, middle = cars[Math.floor(cars.length / 2)];
+      // Hurt: dark smoke, and a strength bar once it has been hit.
+      if (train.hp < full * 0.6 && !paused) { ctx.fillStyle = 'rgba(40,38,36,0.45)'; for (let puff = 0; puff < 2; puff++) { ctx.beginPath(); ctx.arc(middle.x + (Math.random() - 0.5) * 16, middle.y - 16 - puff * 12, 6 + puff * 3, 0, 7); ctx.fill(); } }
+      if (train.hp < full && middle.y > 0 && middle.y < C.H) {
+        const width = 40 * size, x = middle.x + 24 * size, y = middle.y - 4 * size;
+        ctx.fillStyle = 'rgba(20,20,20,0.7)'; ctx.fillRect(x, y, width, 5 * size);
+        ctx.fillStyle = train.hp / full > 0.5 ? '#8fc46a' : train.hp / full > 0.25 ? '#e3b23c' : '#e0453a'; ctx.fillRect(x, y, width * Math.max(0, train.hp) / full, 5 * size);
+      }
+      if (armoured && cam.scale > 0.35 && middle.y > 0 && middle.y < C.H) {
+        ctx.font = '600 ' + 11 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+        const text = (train.side === 0 ? 'Your' : 'Enemy') + ' armoured train', width = ctx.measureText(text).width + 10 * size;
+        ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.fillRect(middle.x - width / 2, middle.y - 72 * size, width, 16 * size);
+        ctx.fillStyle = train.side === 0 ? '#9cc3ff' : '#ffb0a6'; ctx.fillText(text, middle.x, middle.y - 60 * size); ctx.textAlign = 'start';
       }
     }
   }
@@ -691,7 +740,7 @@
       for (const offset of [-1, 1]) { ctx.beginPath(); ctx.moveTo(roadBreak.x + offset * C.BREAK_LEN * 0.5, roadBreak.y - 12); ctx.lineTo(roadBreak.x + offset * C.BREAK_LEN * 0.5, roadBreak.y + 12); ctx.stroke(); }
     }
   }
-  // Depots that pay nothing say why: wrecked, shut by shelling, or no open road to them. Only those you can see, or hold.
+  // Depots that pay nothing say why: wrecked or shut by shelling. Only those you can see, or hold.
   function drawDepotState() {
     const size = 1 / cam.scale;
     for (const depot of sim.depots) {
@@ -701,7 +750,7 @@
         ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
         ctx.fillStyle = 'rgba(70,66,62,0.35)'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(depot.x - 10 + k * 12, depot.y - 52 - k * 10, 10 + k * 3, 0, 7); ctx.fill(); }
       }
-      const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : depot.why ? 'no road home' : 'paying';
+      const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : 'paying';
       if (!why || (why === 'paying' && cam.scale < 0.45)) continue;
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, y = depot.y + 58 + 6 * size, width = ctx.measureText(text).width + 10 * size;
@@ -718,7 +767,7 @@
       const isSelected = selected.has(army.id);
       if (job.kind === 'trench') {
         const outline = { x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH };
-        ctx.setLineDash([6 * size, 6 * size]); drawTrench(outline, Math.max(0.05, job.progress), 0.85, job.progress > 0 ? COLOURS.trench : 'rgba(29,79,145,0.8)'); ctx.setLineDash([]);
+        ctx.setLineDash([6 * size, 6 * size]); drawTrench(outline, 1, 0.7, 'rgba(29,79,145,0.8)'); if (job.progress > 0) drawTrench(outline, job.progress, 0.9, COLOURS.trench); ctx.setLineDash([]);
       }
       if (isSelected || job.state === 'working') {
         ctx.strokeStyle = 'rgba(29,79,145,0.7)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]);
@@ -732,6 +781,28 @@
       ctx.fillStyle = '#f2e6c0'; ctx.font = '700 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(JOB_ICON[job.kind] || '⛏', site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
+    // Queued jobs: numbered rings, chained from the current job in order (the line only for a selected company).
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.jobQueue && army.jobQueue.length) {
+      const isSelected = selected.has(army.id);
+      let previous = army.job ? Sim.jobSite(sim, army, army.job) : army;
+      if (army.job && army.job.kind === 'road') { const lane = sim.lanes.find(other => other.id === army.job.laneId); if (lane) previous = lane.pts[lane.pts.length - 1]; }
+      army.jobQueue.forEach((queued, i) => {
+        const site = queued.kind === 'road' ? { x: queued.x, y: queued.y } : { x: queued.siteX != null ? queued.siteX : queued.x, y: queued.siteY != null ? queued.siteY : queued.y };
+        // Two jobs at one spot (a trench, then wire on it): set the later ring beside the earlier one.
+        if (previous && Sim.dist(previous.x, previous.y, site.x, site.y) < 22 * size) { site.x = previous.x + 26 * size; site.y = previous.y; }
+        ctx.globalAlpha = isSelected ? 0.95 : 0.55;
+        if (queued.kind === 'road') { ctx.strokeStyle = 'rgba(29,79,145,0.8)'; ctx.lineWidth = 2 * size; ctx.setLineDash([7 * size, 7 * size]); ctx.beginPath(); ctx.moveTo(queued.x, queued.y); ctx.lineTo(queued.end.x, queued.end.y); ctx.stroke(); ctx.setLineDash([]); }
+        if (queued.kind === 'trench' && queued.width) { ctx.setLineDash([6 * size, 6 * size]); drawTrench({ x: queued.siteX, y: queued.siteY, facing: queued.facing, width: queued.width, bend: null, depth: C.TRENCH_DEPTH }, 1, 0.7, 'rgba(29,79,145,0.8)'); ctx.setLineDash([]); }
+        if (isSelected && previous) { ctx.strokeStyle = 'rgba(242,194,48,0.75)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]); ctx.beginPath(); ctx.moveTo(previous.x, previous.y); ctx.lineTo(site.x, site.y); ctx.stroke(); ctx.setLineDash([]); }
+        const r = 10 * size;
+        ctx.fillStyle = 'rgba(22,27,23,0.8)'; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.fill();
+        ctx.strokeStyle = i === 0 && army.jobWait ? '#e0453a' : 'rgba(242,194,48,0.9)'; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.stroke();
+        ctx.fillStyle = '#f2e6c0'; ctx.font = '700 ' + 11 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + (army.job ? 2 : 1)), site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+        ctx.globalAlpha = 1;
+        previous = queued.kind === 'road' ? queued.end : site;
+      });
+    }
     // Enemy engineers at work, where you can see them, show a small pick.
     for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && army.job.state === 'working' && spottedIds.has(army.id)) {
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
@@ -744,7 +815,8 @@
     const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
     const from = drag && drag.engFrom, to = hover;
     if (armed === 'road') {
-      const start = from ? Sim.roadPointNear(sim, from.x, from.y, C.ENG_SNAP) : Sim.roadPointNear(sim, to.x, to.y, C.ENG_SNAP);
+      const at = from || to, pending = shiftHeld ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
+      const start = pending || Sim.roadPointNear(sim, at.x, at.y, C.ENG_SNAP);
       if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
       if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }
       return;
@@ -764,9 +836,25 @@
   const selectedEngineers = () => selectedArmies().filter(army => army.engineer);
   // The company that takes a job: the one selected (the first, if more are).
   const jobEngineer = () => selectedEngineers()[0] || null;
-  function cmdEngineer(mode, from, to) {
+  // Shift adds to a queue: the selected company with the fewest jobs waiting takes it (the first, on a tie).
+  function queueEngineer(point) {
+    const engineers = selectedEngineers(), load = army => (army.job ? 1 : 0) + (army.jobQueue ? army.jobQueue.length : 0);
+    return engineers.slice().sort((first, second) => load(first) - load(second))[0] || null;
+  }
+  function cmdEngineer(mode, from, to, add) {
     const engineers = selectedEngineers(); if (!engineers.length) return;
     const kind = ENG_MODES[mode];
+    if (add) {
+      const engineer = queueEngineer(from), x2 = to ? to.x : null, y2 = to ? to.y : null;
+      const why = Sim.cantQueue(sim, engineer, kind, from.x, from.y, x2, y2);
+      if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
+      Sim.queueJob(sim, engineer, kind, from.x, from.y, x2, y2);
+      queue.delete(engineer.id);
+      addMarker('way', (to || from).x, (to || from).y);
+      const waiting = (engineer.jobQueue || []).length;
+      toast(engineer.name + ': ' + (waiting ? 'job ' + (waiting + 1) + ' queued' : Sim.jobName(engineer.job)) + '.', 'blue');
+      refreshPanel(); refreshBar(); return;
+    }
     // With two companies selected, the one nearest the work takes it.
     const point = from || to, engineer = engineers.slice().sort((first, second) => Sim.dist(first.x, first.y, point.x, point.y) - Sim.dist(second.x, second.y, point.x, point.y))[0];
     const why = Sim.cantJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
@@ -779,18 +867,19 @@
   }
   function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
   const ENG_HINT = {
-    road: 'Drag from a road to where the new road should go · it bends round hills · Esc cancels',
-    roadwork: 'Click a road to break it there, or a broken stretch to repair it · Esc cancels',
-    trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Esc cancels',
-    engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Esc cancels',
-    engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Esc cancels',
-    depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Esc cancels'
+    road: 'Drag from a road to where the new road should go · it bends round hills · Shift adds to the queue · Esc cancels',
+    roadwork: 'Click a road to break it there, or a broken stretch to repair it · Shift adds to the queue · Esc cancels',
+    trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Shift adds to the queue · Esc cancels',
+    engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Shift adds to the queue · Esc cancels',
+    engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Shift adds to the queue · Esc cancels',
+    depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Shift adds to the queue · Esc cancels'
   };
   const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'BREAK OR REPAIR A ROAD', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
   // What a company is doing, for its card and the panel.
   function jobText(army) {
-    const job = army.job; if (!job) return 'no job';
-    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' (' + job.state + ')');
+    const job = army.job, waiting = army.jobQueue ? army.jobQueue.length : 0, more = waiting ? ' · ' + waiting + ' queued' : '';
+    if (!job) return waiting ? 'next job ' + (army.jobWait ? 'waiting: ' + army.jobWait : 'starting') + more : 'no job';
+    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' (' + job.state + ')') + more;
   }
   function refreshEngineerButtons(armies) {
     const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
@@ -799,7 +888,7 @@
     for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
     disableIf($('engWire'), sim.points[0] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
     disableIf($('engBunker'), sim.points[0] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
-    $('engCancel').hidden = !engineers.some(army => army.job);
+    $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
   /* ---------- aircraft ---------- */
@@ -832,10 +921,12 @@
       }
       // Machine-gun fire at the aircraft it is shooting.
       if (plane.firing && !paused) {
-        const q = sim.planes.find(other => other.id === plane.firingAt);
+        const q = plane.firingAt != null ? sim.planes.find(other => other.id === plane.firingAt) : plane.strafeAt;
         if (q) { ctx.strokeStyle = 'rgba(255,240,170,0.95)'; ctx.lineWidth = 1.6 * onePixel; ctx.beginPath();
           for (let k = 0; k < 3; k++) { const t0 = Math.random() * 0.7, t1 = t0 + 0.18; ctx.moveTo(plane.x + (q.x - plane.x) * t0, plane.y + (q.y - plane.y) * t0); ctx.lineTo(plane.x + (q.x - plane.x) * t1, plane.y + (q.y - plane.y) * t1); }
-          ctx.stroke(); }
+          ctx.stroke();
+          // Strafing: bullets kicking up dust along the column.
+          if (plane.firingAt == null) { ctx.fillStyle = 'rgba(200,180,140,0.6)'; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(q.x + (Math.random() - 0.5) * 30, q.y + (Math.random() - 0.5) * 30, 2.5 * onePixel, 0, 7); ctx.fill(); } } }
       }
       const air = plane.state !== 'landed';
       if (air) { ctx.fillStyle = 'rgba(20,20,20,0.18)'; ctx.beginPath(); ctx.ellipse(plane.x + 14, plane.y + 22, size * 0.9, size * 0.35, plane.heading, 0, 7); ctx.fill(); }   // shadow on the ground
@@ -1069,6 +1160,21 @@
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
     drawJobPreview();
+    // Hovering an empty old trench with armies selected: light it up, a right click occupies it.
+    updateOccupyCursor();
+    if (!armed && hover && !drag) {
+      const work = occupyTarget(hover);
+      if (work) {
+        const size = 1 / cam.scale;
+        ctx.strokeStyle = 'rgba(255,226,120,0.35)'; ctx.lineWidth = 16 * size; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.beginPath(); trenchPoints(work, 1).forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke(); ctx.lineCap = 'butt';
+        drawTrench(work, 1, 0.95, COLOURS.sel);
+        const label = Sim.closestOnLine(work, hover.x, hover.y);
+        ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(20,18,12,0.85)'; ctx.strokeText('Right click: occupy trench', label.x, label.y - 34 * size);
+        ctx.fillStyle = '#fff2b0'; ctx.fillText('Right click: occupy trench', label.x, label.y - 34 * size); ctx.textAlign = 'start';
+      }
+    }
     if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {
@@ -1457,8 +1563,8 @@
   function gunTargetText(gun) {
     const target = gun.aim || (gun.state === 'deployed' && gun.target);
     if (!target) return '';
-    const who = target.gun != null ? sim.guns.find(other => other.id === target.gun) : target.army != null ? sim.armies.find(other => other.id === target.army) : null;
-    const name = who ? (who.side === gun.side ? 'your ' : 'enemy ') + who.name : 'a spot on the map';
+    const who = target.gun != null ? sim.guns.find(other => other.id === target.gun) : target.army != null ? sim.armies.find(other => other.id === target.army) : target.train != null ? sim.trains.find(other => other.id === target.train) : null;
+    const name = who ? (who.side === gun.side ? 'your ' : 'enemy ') + (who.name || (who.kind === 'armoured' ? 'armoured train' : 'supply train')) : target.train != null ? 'a train' : 'a spot on the map';
     return (gun.aim ? ' · ordered to shell ' : ' · shelling ') + name;
   }
   function gunPanel(gun, foe) {
@@ -1620,6 +1726,54 @@
     if (blocked && !armies.some(army => army.charge)) toast(blocked === 1 && armies.length === 1 ? armies[0].name + ' is entrenched and cannot move. Leave the trenches first.' : blocked + ' entrenched ' + (blocked === 1 ? 'army' : 'armies') + ' stayed put. Leave the trenches first.');
     refreshPanel();
   }
+  // Right click on an empty old trench you have seen: march there and move into it.
+  // The trench under a point, if the selection could occupy it (only armies, not one just leaving or running).
+  function occupyTarget(point) {
+    if (!point || armed) return null;
+    const armies = selectedArmies().filter(army => !army.rout);
+    if (!armies.length || armies.every(army => army.entrenched || army.leaving > 0)) return null;
+    if (armyAt(point.x, point.y, 1) || gunAt(point.x, point.y, 1)) return null;     // an enemy under the mouse means attack
+    const work = Sim.workAt(sim, point.x, point.y, Math.max(22, 14 / cam.scale));
+    return work && workSeen.has(work.id) ? work : null;
+  }
+  // Each army takes its own stretch of the trench, in the order they stand along it.
+  function cmdOccupy(work, wx, wy) {
+    leavePlan(selectedArmies());
+    const armies = selectedArmies().filter(army => !army.rout);
+    const rightX = -Math.sin(work.facing), rightY = Math.cos(work.facing);
+    const along = (x, y) => (x - work.x) * rightX + (y - work.y) * rightY;
+    armies.sort((first, second) => along(first.x, first.y) - along(second.x, second.y));
+    let blocked = 0;
+    armies.forEach((army, i) => {
+      queue.delete(army.id);
+      if (army.job) Sim.cancelJob(sim, army, true);
+      // One army: the stretch nearest the click. Several: the trench split evenly between them.
+      const lateral = armies.length === 1 ? along(wx, wy) : (-0.5 + (i + 0.5) / armies.length) * work.width;
+      const spot = Sim.closestOnLine(work, work.x + rightX * lateral, work.y + rightY * lateral);
+      if (!Sim.orderOccupy(sim, army, work, spot.x, spot.y, armies.length > 1 ? work.width / armies.length : null)) blocked++;
+    });
+    const centre = Sim.closestOnLine(work, wx, wy);
+    if (blocked === armies.length) addMarker('no', centre.x, centre.y); else addMarker('dig', centre.x, centre.y);
+    if (blocked) toast(blocked === 1 && armies.length === 1 ? armies[0].name + ' is entrenched and cannot move. Leave the trenches first.' : blocked + ' entrenched ' + (blocked === 1 ? 'army' : 'armies') + ' stayed put. Leave the trenches first.');
+    else toast(armies.length === 1 ? armies[0].name + ' is marching to occupy the old trench.' : armies.length + ' armies are marching to occupy the old trench.');
+    refreshPanel();
+  }
+  // A cursor that shows a right click will occupy the trench under it: a spade over a trench line.
+  const OCCUPY_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
+    '<path d="M3 22 L9 18 L15 22 L21 18 L29 22" fill="none" stroke="#1d1a12" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M3 22 L9 18 L15 22 L21 18 L29 22" fill="none" stroke="#f0c85a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M16 2 V10" stroke="#1d1a12" stroke-width="5" stroke-linecap="round"/><path d="M16 2 V10" stroke="#fff6d8" stroke-width="2.4" stroke-linecap="round"/>' +
+    '<path d="M11 9 H21 L16 15 Z" fill="#fff6d8" stroke="#1d1a12" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '</svg>') + '") 16 18, pointer';
+  let occupyCursor = false;
+  function updateOccupyCursor() {
+    const want = !!occupyTarget(hover);
+    if (want === occupyCursor) return;
+    occupyCursor = want;
+    if (!armed) canvas.style.cursor = want ? OCCUPY_CURSOR : '';
+  }
+
   // Shift + right click: add a stop after the current march (or start one).
   function cmdWaypoint(wx, wy, digIn) {
     leavePlan(selectedArmies());
@@ -1698,7 +1852,7 @@
     $('gMarch').setAttribute('aria-pressed', armed === 'dig'); $('gFire').setAttribute('aria-pressed', armed === 'fire');
     $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
-    canvas.style.cursor = armed ? 'cell' : '';
+    canvas.style.cursor = armed ? 'cell' : ''; occupyCursor = false;
     $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
     if (!$('eActions').hidden) refreshEngineerButtons(selectedArmies());
     refreshBanner();
@@ -1781,12 +1935,12 @@
   function cmdFire(wx, wy) {
     leavePlan(selectedGuns());
     const guns = selectedGuns().filter(gun => gun.state === 'deployed' || gun.state === 'setup'); if (!guns.length) return;
-    const enemyGun = gunAt(wx, wy, 1), enemyArmy = enemyGun ? null : armyAt(wx, wy, 1);
-    const aim = enemyGun ? { gun: enemyGun.id } : enemyArmy ? { army: enemyArmy.id } : { x: wx, y: wy };
-    addMarker('fire', wx, wy, enemyGun || enemyArmy);
+    const enemyGun = gunAt(wx, wy, 1), enemyArmy = enemyGun ? null : armyAt(wx, wy, 1), enemyTrain = enemyGun || enemyArmy ? null : trainAt(wx, wy, 1);
+    const aim = enemyGun ? { gun: enemyGun.id } : enemyArmy ? { army: enemyArmy.id } : enemyTrain ? { train: enemyTrain.id } : { x: wx, y: wy };
+    addMarker('fire', wx, wy, enemyGun || enemyArmy || enemyTrain);
     let outOfRange = 0;
     for (const gun of guns) {
-      const aimPoint = enemyGun || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
+      const aimPoint = enemyGun || enemyTrain || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
       if (!Sim.gunReach(gun, aimPoint.x, aimPoint.y)) outOfRange++;
       Sim.gunTarget(sim, gun, aim);
     }
@@ -2083,6 +2237,10 @@
   // FILE ui/pointer.js : mouse and touch input on the map.
   /* ---------- pointer input ---------- */
   let drag = null, hover = null;      // hover: where the mouse is on the map, for the dig preview
+  let shiftHeld = false;              // for previews that change with Shift (queuing engineer jobs)
+  addEventListener('keydown', e => { if (e.key === 'Shift') shiftHeld = true; });
+  addEventListener('keyup', e => { if (e.key === 'Shift') shiftHeld = false; });
+  addEventListener('blur', () => { shiftHeld = false; });
   const pointers = new Map();
   let pinch = null;
   const pointerPos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -2119,10 +2277,11 @@
       }
     }
   });
-  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('pointerleave', () => { hover = null; updateOccupyCursor(); });
   canvas.addEventListener('pointermove', e => {
     const p = pointerPos(e);
-    hover = e.pointerType === 'touch' ? null : toWorld(p.x, p.y);
+    hover = e.pointerType === 'touch' ? null : toWorld(p.x, p.y); shiftHeld = e.shiftKey;
+    updateOccupyCursor();
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -2163,8 +2322,8 @@
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
-    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null); if (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job)) arm(null); return; }
-    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null); arm(null); return; }
+    if (gesture.engFrom) { cmdEngineer(armed, gesture.engFrom, gesture.moved ? worldPos : null, gesture.shift); if (!gesture.shift && (armed !== 'road' || !gesture.moved || selectedEngineers().every(army => army.job))) arm(null); return; }
+    if (ENG_MODES[armed] && !gesture.moved && (gesture.button === 0 || gesture.button === 2)) { cmdEngineer(armed, worldPos, null, gesture.shift); if (!gesture.shift) arm(null); return; }
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
@@ -2194,9 +2353,12 @@
     }
     if (gesture.button === 2) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
+      const oldTrench = occupyTarget(worldPos);
+      if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
       const foe = armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
-      const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && foe;
+      const enemyTrain = foe ? null : trainAt(worldPos.x, worldPos.y, 1);
+      const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && (foe || enemyTrain);
       if (onFoe) cmdFire(worldPos.x, worldPos.y);
       if (onFoe && !selectedArmies().length) { refreshPanel(); return; }
       cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;

@@ -48,6 +48,7 @@
   function aimAt(sim, gun, aim) {
     let point = null;
     if (aim.gun != null) { const enemyGun = gunById(sim, aim.gun); if (enemyGun && sees(sim, gun.side, enemyGun)) point = { x: enemyGun.x, y: enemyGun.y }; }
+    else if (aim.train != null) { const train = trainById(sim, aim.train); if (train && sees(sim, gun.side, train)) point = trainAim(sim, gun, train); }
     else if (aim.army != null) {
       const army = armyById(sim, aim.army);
       if (army && army.dots.length && sees(sim, gun.side, army)) {                   // a target lost in the fog cannot be followed
@@ -76,6 +77,12 @@
       const range = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
       const score = (enemyGun.state === 'deployed' ? 200 : 120) / (1 + range / 800);
       if (score > bestScore) { bestScore = score; best = { gun: enemyGun.id }; }
+    }
+    // Trains on the line: a supply train coming in is worth a lot, an armoured train more.
+    for (const train of sim.trains) if (train.alive && train.side !== gun.side && train.y > 0 && train.y < C.H && sees(sim, gun.side, train)) {
+      const range = dist(gun.x, gun.y, train.x, train.y); if (range < C.GUN_MIN || range > C.GUN_RANGE) continue;
+      const score = (train.kind === 'armoured' ? 260 : train.arrived ? 60 : 160) / (1 + range / 800);
+      if (score > bestScore) { bestScore = score; best = { train: train.id }; }
     }
     return best;
   }
@@ -106,6 +113,7 @@
     shellForest(sim, shell.x, shell.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
     // A shell bursting by a rail depot shuts it for a while.
     for (const depot of sim.depots || []) if (depot.owner !== shell.side && dist(depot.x, depot.y, shell.x, shell.y) < C.DEPOT_SHELL) depot.shutUntil = sim.time + C.DEPOT_SHUT;
+    shellTrains(sim, shell);
     const blastSq = C.GUN_BLAST * C.GUN_BLAST;
     for (const army of sim.armies) if (army.alive && army.side !== shell.side && army.dots.length) {
       let killChance;
