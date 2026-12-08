@@ -49,6 +49,7 @@
       // The state of the trench matters to the chargers alone: everyone else still shoots at full cover.
       const intact = enemy.entrenched ? clamp((enemy.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
       exposure = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * intact;
+      if (ownCharge.open && !enemy.entrenched && !enemy.digging) exposure = C.OPEN_MELEE;   // caught in the open hand to hand
       if (enemy.entrenched || enemy.digging) {
         // A trench has only so much frontage, shared between every party storming it.
         let stormers = 0; for (const party of sim.armies) if (party.alive && party.charge && party.charge.phase === 'melee' && party.charge.target === enemy.id) stormers += party.dots.length;

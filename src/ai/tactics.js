@@ -13,8 +13,10 @@
     // Attacks behind a barrage now go through a planned offensive (see offensive()), with its countdown and
     // the warning it gives. Outside one, only a wrecked trench or crushing numbers tempt it.
     if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4);
-    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * 1.5;   // an opening, but only with a clear edge
-    return ourMen >= enemyMen * 2;
+    // (12-08) Out of the trenches the whole army charges, so a smaller edge will do.
+    const open = !army.entrenched && !army.digging;
+    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * (open ? 1.2 : 1.5);   // an opening, but only with a clear edge
+    return ourMen >= enemyMen * (open ? 1.4 : 2);
   }
 
   // How close a point is to any enemy formation.

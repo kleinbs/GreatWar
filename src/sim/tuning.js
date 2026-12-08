@@ -60,6 +60,13 @@
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
+    // (Brian 12-08) Infantry out of the trenches charges as a whole army, at enemy troops or at a battery. Guesses.
+    OPEN_CHARGE_RANGE: 450,    // furthest enemy an army in the open can charge
+    OPEN_CHARGE_SPEED: 1.1,    // share of march speed: a rush, faster than crossing no man's land
+    OPEN_CHARGE_BREAK: 0.25,   // it gives up at this share of casualties
+    OPEN_MELEE: 1.5,           // losses multiplier for troops in the open caught hand to hand by a charge (no trench to help them)
+    OPEN_SHOCK: 0.22,          // troops in the open that lose this share of their men to a charge break and run (scaled by how they outnumber the chargers)
+    GUN_RUSH: 1,               // an army in line with an enemy battery in rifle range and no enemy troops near rushes it (1 = on)
     TRENCH_BREAK: 0.2,        // defenders who lose this share of their men while chargers are in their trench are driven out of it
     ROUT_FIRE: 0.4,            // a disordered army (see DISORDER) fires at this share of its strength
     SUPP_HIT: 0.2,            // every shell burst among an army's men pins it down this much more (0 = steady, 1 = fully pinned)
@@ -86,6 +93,14 @@
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
     GUN_HP: 100,               // a battery's health
+    GUN_UNDER_RIFLES: 2,       // (12-08) a battery under rifle fire takes this many times longer between shells: the crews are being shot down
+    // (Brian 12-08) Repairing a battery. Guesses: its crews mend it once it has been left alone for a while and
+    // supplies get through; an engineering company standing by does it much faster.
+    GUN_REPAIR_QUIET: 30,      // seconds without being shelled or shot at before repairs start
+    GUN_REPAIR_TIME: 300,      // seconds to mend a wrecked battery fully, resting
+    GUN_REPAIR_FIRING: 0.5,    // ... at this share of the pace while it keeps firing
+    GUN_REPAIR_ENG: 3,         // ... this many times faster with your engineers within GUN_REPAIR_ENG_RANGE (and not busy fighting)
+    GUN_REPAIR_ENG_RANGE: 160,
     GUN_SPEED: 24,             // march speed of a limbered battery (a 3,000 army marches about 41)
     GUN_SETUP: 15,             // seconds to unlimber and lay the guns before they can fire
     GUN_TEARDOWN: 25,          // seconds to limber up again before the battery can move

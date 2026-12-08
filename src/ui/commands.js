@@ -182,7 +182,7 @@
     if (charging.length) charging.forEach(army => Sim.fallBack(sim, army));
     else {
       let sent = 0; armies.forEach(army => { if (Sim.charge(sim, army)) sent++; });
-      if (!sent) toast(armies.some(army => Sim.chargeWait(sim, army) > 0) ? 'That army is still reorganising after its last charge. It needs a minute between charges.' : 'That army cannot charge now. It must be deployed or dug in, with an enemy in sight and no charge already under way.');
+      if (!sent) toast(armies.some(army => Sim.chargeWait(sim, army) > 0) ? 'That army is still reorganising after its last charge. It needs a minute between charges.' : 'That army cannot charge now. It needs an enemy close enough (troops or guns within ' + C.OPEN_CHARGE_RANGE + ' in the open, ' + C.CHARGE_RANGE + ' from a trench) and no charge already under way.');
     }
     refreshPanel();
   }

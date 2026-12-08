@@ -125,6 +125,10 @@
       return;
     }
     if (army.entrenched) return;                  // immobile, facing fixed
+    // (Brian 12-08) A battery in rifle range and no enemy troops at hand: the infantry rushes the guns and overruns them,
+    // rather than standing and trading fire with them while their shells tear into it. Both sides do this.
+    if (C.GUN_RUSH && !army.digging && !army.withdraw && !army.engineer && !army.parent && army.gunNear && army.gunDist < C.FIRE && (!army.near || army.nearDist > C.CONTACT + 120)
+      && (!army.order || army.order.gun === army.gunNear.id || army.chase === army.gunNear.id) && sees(sim, army.side, army.gunNear) && openCharge(sim, army, army.gunNear)) return;
     if (army.digging) {
       if (army.digAt) {                                   // still walking to where the trench will be
         const dx = army.digAt.x - army.x, dy = army.digAt.y - army.y, length = Math.hypot(dx, dy), step = speed * dt;

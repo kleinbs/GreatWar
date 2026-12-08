@@ -27,8 +27,10 @@ const AI = (() => {
     // Attacks behind a barrage now go through a planned offensive (see offensive()), with its countdown and
     // the warning it gives. Outside one, only a wrecked trench or crushing numbers tempt it.
     if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4);
-    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * 1.5;   // an opening, but only with a clear edge
-    return ourMen >= enemyMen * 2;
+    // (12-08) Out of the trenches the whole army charges, so a smaller edge will do.
+    const open = !army.entrenched && !army.digging;
+    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * (open ? 1.2 : 1.5);   // an opening, but only with a clear edge
+    return ourMen >= enemyMen * (open ? 1.4 : 2);
   }
 
   // How close a point is to any enemy formation.
@@ -260,6 +262,21 @@ const AI = (() => {
     for (const gun of sim.guns) if (gun.alive && gun.side === ai.side) {
       const notes = gun.ai;
       if (Sim.unitPlan(sim, gun)) { notes.idle = 0; continue; }          // the offensive moves and aims it
+      // (12-08) Badly damaged: pull back out of harm's way and wait for the crews (and any engineers) to mend it.
+      if (notes.resting && gun.hp >= C.GUN_HP * 0.85) notes.resting = false;
+      if (!notes.resting && gun.hp < C.GUN_HP * 0.4 && sim.time - Math.max(gun.shelled || -99, gun.rifled || -99) < 20) {
+        notes.resting = true;
+        if (gun.state === 'deployed' || gun.state === 'setup') Sim.gunPack(sim, gun);
+      }
+      if (notes.resting) {
+        if (gun.state === 'limbered' && !gun.order && !notes.restSpot) {
+          const back = ai.side === 1 ? 1 : -1;
+          notes.restSpot = { x: Math.max(80, Math.min(C.W - 80, gun.x + back * 350)), y: gun.y };
+          Sim.gunMove(sim, gun, notes.restSpot.x, notes.restSpot.y, false);
+        }
+        continue;
+      }
+      notes.restSpot = null;
       if (gun.state === 'limbered') {
         if (gun.order) continue;
         if (notes.wait > sim.time) continue;
@@ -485,7 +502,11 @@ const AI = (() => {
           if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
         }
       }
-      // Nothing to do: wait behind the middle of our line, out of harm's way.
+      // Nothing to do: stand by a damaged battery that has pulled back to mend (engineers speed repairs up),
+      // otherwise wait behind the middle of our line, out of harm's way.
+      const mending = !done && sim.guns.find(gun => gun.alive && gun.side === side && gun.ai && gun.ai.resting && !gun.order && safe(gun.x, gun.y, 450) && Sim.dist(gun.x, gun.y, company.x, company.y) < 1500);
+      if (mending && !company.order && Sim.dist(company.x, company.y, mending.x, mending.y) > C.GUN_REPAIR_ENG_RANGE * 0.6) { Sim.orderMove(sim, company, mending.x - back * 60, mending.y + 50); done = true; }
+      if (mending) done = true;
       if (!done && !company.order && sim.time - (notes.parkAt || -99) > 20) {
         notes.parkAt = sim.time;
         const line = mine.filter(army => !army.parent && !army.engineer);
@@ -587,6 +608,12 @@ const AI = (() => {
       }
       if (army.digging) { if (army.firing) anyEngaged = true; continue; }
 
+      // (12-08) An enemy battery close by with no enemy troops near it: rush the guns.
+      if (!army.engineer && (!army.intel.near || army.intel.nearDist > 500) && sim.time - (notes.charged || -99) > 20) {
+        const gun = sim.guns.find(other => other.alive && other.side !== ai.side && Sim.sees(sim, ai.side, other) && Sim.dist(other.x, other.y, army.x, army.y) < C.OPEN_CHARGE_RANGE
+          && !foes.some(foe => Sim.dist(foe.x, foe.y, other.x, other.y) < 250));
+        if (gun && Sim.charge(sim, army, gun)) { notes.charged = sim.time; anyEngaged = true; continue; }
+      }
       // In contact: fight it out, and dig in if outnumbered here.
       if (army.mode === 'line' && army.intel.near && army.intel.nearDist < C.FIRE + 150 && !army.firing) {
         // Deployed but out of range: walk the line forward, unless they are dug in. Then dig in opposite them.

@@ -70,6 +70,12 @@ Once the road reaches the flanking army, it is supplied along it again, and its 
 
 ![A fighter strafing a column of enemy reinforcements on the road](docs/screenshots/17-strafing.jpg)
 
+**Charging in the open.** An army that is not dug in charges with `T` instead of going over the top. The whole army goes in, closes fast and fights hand to hand; if it loses about a quarter of its men it breaks off. Lines in the open rush any enemy battery within rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so a lone deployed gun can no longer beat an infantry column. The computer charges in the open and rushes guns too.
+
+![An army charging across open ground into an enemy line](docs/screenshots/18-charge-in-the-open.jpg)
+
+**Repairing guns.** A battery that has not been hit for 30 seconds is slowly mended by its crew: a full repair takes about five minutes, half pace while firing, three times faster with engineers standing by. The computer pulls badly hurt batteries back to mend.
+
 Engineering companies are bought in the store, at most two at a time.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
@@ -85,7 +91,8 @@ Open `index.html` in a browser. It is a single self-contained page with no depen
 - **Over the top.** Half a dug-in army charges. Chargers take heavy losses, every charge wears the trench down, and defenders who lose about a fifth of their men are driven out. Barrages pin defenders and give charges a real chance.
 - **Hills and roads.** A topographic map with hills. Hills give defence and range, more when dug in. Armies pick the quickest route: slow uphill, fast on roads. One to three roads per match.
 - **Supply and roads.** Off-map bases send reinforcements along the main roads. Side roads join main roads and lead to every depot, and supply runs along any open road: an army is supplied when a route along open roads leads home to it. An enemy army sitting on a road closes it there, and reinforcements on the march are destroyed if they meet an enemy.
-- **Artillery.** Batteries deploy before firing, range in over time, need shells by road, and can counter-battery. Guns pin down trenches.
+- **Charging in the open.** Armies out of trenches charge with the whole army and overrun guns they reach. Lines rush unguarded batteries in rifle range.
+- **Artillery.** Batteries deploy before firing, range in over time, need shells by road, and can counter-battery. Guns pin down trenches. Crews repair a battery when it has been left alone for a while; engineers speed it up.
 - **Store.** Kills earn points to spend on batteries, scout and fighter planes, replacement armies and engineering companies.
 - **Engineers.** A 500-man company that fights and holds a short trench but never charges. Its jobs: build roads (they wind round hills and can supply an army on a wide flank), break roads (open ground for marching, half supply over the break), repair roads, dig empty reserve trenches, wire and bunker any of your trenches, and wreck or repair rail depots. Shift + click queues jobs: the company works through them in order. The computer uses engineers too, under the same rules and fog.
 - **Aircraft.** Scouts see far, fighters hunt planes, and both strafe supply columns (shell convoys, marching reinforcements, supply trains) near where they are sent. Planes fly off the map for repairs and launch from the tiles at the top right.
@@ -143,7 +150,7 @@ node src/checks6/flank.js
 | `R`, then draw | Draw a new trench shape |
 | `C` | Curve a trench to face the enemy again |
 | `L`, then click | Join two of your trenches |
-| `T` | Over the top / call the charge off |
+| `T` | Charge (over the top from a trench) / call the charge off |
 | `X`, then click | Guns: pick a target |
 | `N`, then drag from a road | Engineers: build a road |
 | `Shift` + any engineer job | Add the job to the company's queue (the job mode stays on) |
