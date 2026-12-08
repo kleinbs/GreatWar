@@ -10,7 +10,9 @@ A real-time strategy game of trench warfare on the Western Front, played in the 
 
 ## Play
 
-Open `index.html` in a browser. It is one self-contained page with no dependencies. Every battle starts paused so you can look over the field; press `Space` to begin and `?` for every key. You win by destroying the enemy's armies.
+**[Play it in your browser](https://kleinbs.github.io/GreatWar/)**: no install, nothing to download. The live page updates on its own whenever a change is merged to `main`.
+
+Or open `index.html` from this repository in a browser. It is one self-contained page with no dependencies. Every battle starts paused so you can look over the field; press `Space` to begin and `?` for every key. You win by destroying the enemy's armies.
 
 ## How the game works
 
