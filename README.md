@@ -20,6 +20,7 @@ The game is in **alpha**. Every build shows its version at the bottom of the map
 
 - The version number lives in `src/VERSION`. Bump the minor number (`0.1.0` to `0.2.0`) for a round of new gameplay and the patch number (`0.1.0` to `0.1.1`) for a round of fixes only. It keeps the `-alpha` suffix until the game leaves alpha.
 - The build id is stamped by `src/build.sh`: the short commit hash and that commit's date (UTC). `+dev` means the source had uncommitted changes when it was built; `dev` means it was built outside a git checkout. The live page is built from `main` by the Pages workflow, so its hash is the deployed commit. Set `GAME_BUILD` to override the build id.
+- Every pull request bumps `src/VERSION` and starts its title with the new version, like `[0.1.1-alpha] Fix guns firing out of range`, so you can see which features came in which version. The full rule is in `AGENTS.md`.
 
 When you report a bug, say which version and build you were playing.
 
