@@ -1,6 +1,10 @@
 # Empire of the Infantry
 
-A real-time strategy game of trench warfare on the Western Front, played in the browser against a computer opponent. The name comes from Ernst Jünger's account of Operation Michael, the German spring offensive of 1918.
+> "We were in the battle-tossed empire of the infantry."
+>
+> Ernst Jünger, *The Storm of Steel* on the fighting at Les Éparges, April 1915
+
+A real-time strategy game of trench warfare on the Western Front, played in the browser against a computer opponent.
 
 ![Two trench lines face each other across hills, woods and a railway, under fog of war](docs/screenshots/4-the-trench-line.jpg)
 
