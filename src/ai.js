@@ -150,24 +150,29 @@ const AI = (() => {
     dx /= enemyDist; dy /= enemyDist;
     if (dx * back < 0.2) { dx = back; dy = 0; }                  // never in front of our own line
     const want = Math.min(C.GUN_RANGE * 0.72, enemyDist + 330);
-    for (const range of [want, want + 120, want + 240]) {
-      const x = Math.max(60, Math.min(C.W - 60, enemyPoint.x + dx * range)), y = Math.max(60, Math.min(C.H - 60, enemyPoint.y + dy * range));
+    // (12-08) Several spots at that distance and to either side; take the highest ground that still has the enemy well in reach
+    // (a hill reaches further and shelters the guns), or else the first that works, as before.
+    let first = null, high = null, highScore = 0.08;
+    for (const range of [want, want + 120, want + 240, want + 360]) for (const side of [0, -260, 260, -520, 520]) {
+      const x = Math.max(60, Math.min(C.W - 60, enemyPoint.x + dx * range - dy * side)), y = Math.max(60, Math.min(C.H - 60, enemyPoint.y + dy * range + dx * side));
       if (foeDist(foes, x, y) <= C.FIRE + 220) continue;
+      if (Sim.dist(x, y, enemyPoint.x, enemyPoint.y) > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85) continue;
       // Not on top of another of our batteries: one lucky shell should not catch two.
-      const nearbyGun = sim.guns.find(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130);
-      if (nearbyGun) { const shiftedY = y + (y > C.H / 2 ? -170 : 170); if (foeDist(foes, x, shiftedY) > C.FIRE + 220) return { x, y: shiftedY }; continue; }
-      return { x, y };
+      if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
+      if (!first) first = { x, y };
+      const height = Sim.heightAt(sim, x, y) - Sim.heightAt(sim, enemyPoint.x, enemyPoint.y);
+      if (height > highScore) { highScore = height; high = { x, y }; }
     }
-    return null;
+    return high || first;
   }
   // What a deployed battery should shell. Troops in the open in reach: leave it to the guns' own choice.
   // An enemy battery firing from not too far off: knock it out. Otherwise wear down the most battered
   // enemy trench in reach, so the raids that follow find it wrecked.
   function gunAim(ai, gun, foes) {
-    const sim = ai.sim, inReach = foe => foe.dots.some((dot, i) => i % 9 === 0 && Sim.gunReach(gun, dot.x, dot.y));
+    const sim = ai.sim, inReach = foe => foe.dots.some((dot, i) => i % 9 === 0 && Sim.gunReach(sim, gun, dot.x, dot.y));
     const aimAt = foe => foe.ghost ? { x: foe.x, y: foe.y } : { army: foe.id };      // a line only remembered is shelled where it was last seen
     if (foes.some(foe => !foe.entrenched && !foe.digging && inReach(foe))) return null;
-    const counterTarget = sim.guns.filter(enemyGun => enemyGun.alive && enemyGun.side !== ai.side && Sim.sees(sim, ai.side, enemyGun) && enemyGun.state === 'deployed' && sim.time - (enemyGun.shotAt || -99) < 20 && Sim.gunReach(gun, enemyGun.x, enemyGun.y) && Sim.dist(gun.x, gun.y, enemyGun.x, enemyGun.y) < 900)
+    const counterTarget = sim.guns.filter(enemyGun => enemyGun.alive && enemyGun.side !== ai.side && Sim.sees(sim, ai.side, enemyGun) && enemyGun.state === 'deployed' && sim.time - (enemyGun.shotAt || -99) < 20 && Sim.gunReach(sim, gun, enemyGun.x, enemyGun.y) && Sim.dist(gun.x, gun.y, enemyGun.x, enemyGun.y) < 900)
       .sort((first, second) => Sim.dist(gun.x, gun.y, first.x, first.y) - Sim.dist(gun.x, gun.y, second.x, second.y))[0];
     if (counterTarget) return { gun: counterTarget.id };
     const trench = foes.filter(foe => foe.entrenched && inReach(foe)).sort((first, second) => first.trench - second.trench || Sim.dist(gun.x, gun.y, first.x, first.y) - Sim.dist(gun.x, gun.y, second.x, second.y))[0];
@@ -292,7 +297,7 @@ const AI = (() => {
         // (12-08) Storm of steel when it counts: enemy coming over the top within reach, or a fat target caught in the open,
         // and only with a good stock of shells (the rest of the time it saves them).
         if (gun.state === 'deployed' && gun.firing && gun.ammo >= C.GUN_AMMO * 0.5 && !Sim.cantStorm(sim, gun)) {
-          const inReach = foe => !foe.ghost && Sim.dist(foe.x, foe.y, gun.x, gun.y) <= C.GUN_RANGE && Sim.dist(foe.x, foe.y, gun.x, gun.y) >= C.GUN_MIN;
+          const inReach = foe => !foe.ghost && Sim.gunReach(sim, gun, foe.x, foe.y);
           const charging = foes.some(foe => inReach(foe) && foe.charge && foe.charge.phase !== 'retreat');
           const exposed = foes.some(foe => inReach(foe) && !foe.entrenched && !foe.digging && foe.dots.length >= 150 && (foe.mode === 'column' || foe.rout));
           if (charging || exposed) Sim.gunStorm(sim, gun);
@@ -377,7 +382,7 @@ const AI = (() => {
       if (!assault.length) continue;
       let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
       const stretch = Sim.makeStretch(foe, x, y);
-      const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < C.GUN_RANGE + 600).map(gun => gun.id);
+      const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
       const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
       // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
       const barrage = (foe.wire || 0) > 0.3 ? 'long' : foe.trench < 0.7 && (foe.wire || 0) < 0.1 ? 'hurricane' : 'standard';
@@ -411,7 +416,7 @@ const AI = (() => {
       const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
       let assigned = 0;
       for (const gun of sim.guns) if (gun.alive && gun.side === side && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {
-        const enemyGun = theirs.filter(enemyGun => Sim.gunReach(gun, enemyGun.x, enemyGun.y)).sort((first, second) => Sim.dist(gun.x, gun.y, first.x, first.y) - Sim.dist(gun.x, gun.y, second.x, second.y))[0];
+        const enemyGun = theirs.filter(enemyGun => Sim.gunReach(sim, gun, enemyGun.x, enemyGun.y)).sort((first, second) => Sim.dist(gun.x, gun.y, first.x, first.y) - Sim.dist(gun.x, gun.y, second.x, second.y))[0];
         if (enemyGun) { gun.ai.counterBatteryUntil = sim.time + 60; gun.ai.counterBatteryGun = enemyGun.id; gun.ai.aimed = -99; assigned++; }
       }
     }

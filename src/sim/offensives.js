@@ -102,10 +102,10 @@
     const arrivalTime = {}; let lastArrival = 0;
     for (const id of spec.guns) {
       const gun = gunById(sim, id); if (!gun) continue;
-      const range = dist(gun.x, gun.y, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= C.GUN_RANGE;
+      const range = dist(gun.x, gun.y, stretch.x, stretch.y), reach = gunRange(sim, gun, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= reach;
       let wait = 0;
       if (!(inRange && gun.state === 'deployed')) {
-        const moveDist = range > C.GUN_RANGE ? range - C.GUN_RANGE * 0.8 : range < C.GUN_MIN ? C.GUN_MIN + 250 - range : 0;
+        const moveDist = range > reach ? range - reach * 0.8 : range < C.GUN_MIN ? C.GUN_MIN + 250 - range : 0;
         wait = moveDist / (C.GUN_SPEED * 0.9) + (gun.state === 'setup' ? gun.t || 0 : C.GUN_SETUP) + (gun.state === 'deployed' && moveDist > 0 ? C.GUN_TEARDOWN : 0);
         if (gun.state === 'setup' && !moveDist) wait = gun.t || 0;
       }
@@ -115,7 +115,7 @@
     const openAt = Math.max(Math.min(lastArrival, C.PLAN_MOVE_MAX), C.PLAN_MIN - duration);
     for (const id of spec.guns) {
       const gun = gunById(sim, id); if (!gun) continue;
-      const range = dist(gun.x, gun.y, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= C.GUN_RANGE;
+      const range = dist(gun.x, gun.y, stretch.x, stretch.y), reach = gunRange(sim, gun, stretch.x, stretch.y), inRange = range >= C.GUN_MIN && range <= reach;
       if (inRange && gun.state === 'deployed') ready++;
       const fireFor = Math.max(0, duration - Math.max(0, arrivalTime[id] - openAt));
       if (fireFor < duration) late++;
@@ -125,7 +125,7 @@
       const shellCount = Math.min((fireFor - stormFor) / reload + stormFor / (gunReload(gun) * C.STORM_RELOAD), gun.ammo + C.GUN_AMMO_RATE * (gun.supply == null ? 1 : gun.supply) * railBonus(sim, side) * duration);
       shells += shellCount;
       // Share of shells that burst among the men on the stretch: tighter the nearer and better ranged in, much tighter spotted.
-      const clampedRange = Math.max(C.GUN_MIN, Math.min(C.GUN_RANGE, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
+      const clampedRange = Math.max(C.GUN_MIN, Math.min(reach, range)), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * clampedRange) * 0.8 * (inRange && gun.state === 'deployed' ? gunSpread(gun) : 1) / (spec.scout != null ? C.SPOT_GAIN : 1);
       hits += shellCount * clamp(1.1 * C.GUN_BLAST / (scatter + C.GUN_BLAST * 0.6), 0.15, 0.95);
     }
     const wire = Math.max(0, (target.wire || 0) - hits * C.WIRE_SHELL);
@@ -233,11 +233,16 @@
     let dx = gun.x - stretch.x, dy = gun.y - stretch.y, distance = Math.hypot(dx, dy) || 1; dx /= distance; dy /= distance;
     const rearward = plan.side === 0 ? -1 : 1;
     if (dx * rearward < 0.3) { dx = rearward * 0.8; dy = dy < 0 ? -0.6 : 0.6; }
-    for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) {
-      const x = clamp(stretch.x + dx * range, 60, C.W - 60), y = clamp(stretch.y + dy * range, 60, C.H - 60);
-      if (enemyClear(sim, plan.side, x, y) > C.FIRE + 150) return { x, y };
+    // (12-08) The highest ground in reach of the stretch, else the first spot that works.
+    let first = null, high = null, highScore = 0.08;
+    for (const range of [Math.min(Math.max(distance, C.GUN_MIN + 250), C.GUN_RANGE * 0.8), C.GUN_RANGE * 0.88, C.GUN_RANGE * 0.94]) for (const side of [0, -250, 250]) {
+      const x = clamp(stretch.x + dx * range - dy * side, 60, C.W - 60), y = clamp(stretch.y + dy * range + dx * side, 60, C.H - 60);
+      if (enemyClear(sim, plan.side, x, y) <= C.FIRE + 150 || dist(x, y, stretch.x, stretch.y) > gunRange(sim, { x, y }, stretch.x, stretch.y) * 0.95) continue;
+      if (!first) first = { x, y };
+      const height = heightAt(sim, x, y) - heightAt(sim, stretch.x, stretch.y);
+      if (height > highScore) { highScore = height; high = { x, y }; }
     }
-    return null;
+    return high || first;
   }
   // What a battery in a live plan does this moment: { hold } to save its shells, { pt } to fire there, or null for its own choice.
   function planGunAim(sim, gun) {
@@ -254,7 +259,7 @@
       if (stay) return { pt: stretchPoint(sim, plan) };
       if (gunIndex % 3 === 1) {
         let best = null, bestDist = Infinity;
-        for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun) && gunReach(gun, enemyGun.x, enemyGun.y)) { const distance = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (distance < bestDist) { bestDist = distance; best = enemyGun; } }
+        for (const enemyGun of sim.guns) if (enemyGun.alive && enemyGun.side !== gun.side && sees(sim, gun.side, enemyGun) && gunReach(sim, gun, enemyGun.x, enemyGun.y)) { const distance = dist(gun.x, gun.y, enemyGun.x, enemyGun.y); if (distance < bestDist) { bestDist = distance; best = enemyGun; } }
         if (best) return { pt: { x: best.x, y: best.y } };
       }
       return { pt: stretchPoint(sim, plan, C.PLAN_LIFT) };
@@ -300,12 +305,12 @@
           plan.moveAt = sim.time;
           const stretch = stretchNow(sim, plan);
           for (const id of plan.guns) {
-            const gun = gunById(sim, id), inReach = gunReach(gun, stretch.x, stretch.y);
+            const gun = gunById(sim, id), inReach = gunReach(sim, gun, stretch.x, stretch.y);
             if (gun.state === 'limbered' && !gun.order) { if (inReach) gunDeploy(sim, gun); else { const spot = planGunSpot(sim, plan, gun); if (spot) gunMove(sim, gun, spot.x, spot.y, true); } }
             else if ((gun.state === 'deployed' || gun.state === 'setup') && !inReach && !gun.next) { const spot = planGunSpot(sim, plan, gun); if (spot) gunMove(sim, gun, spot.x, spot.y, true); }
           }
         }
-        for (const id of plan.guns) { const gun = gunById(sim, id), stretch = plan.seen || plan.stretch; if (gun.state === 'deployed' && gunReach(gun, stretch.x, stretch.y)) ready++; }
+        for (const id of plan.guns) { const gun = gunById(sim, id), stretch = plan.seen || plan.stretch; if (gun.state === 'deployed' && gunReach(sim, gun, stretch.x, stretch.y)) ready++; }
         const allUp = ready === plan.guns.length, duration = BARRAGES[plan.barrage].len;
         // The barrage opens once every gun is up (or the wait has run too long), timed so zero hour is never sooner than the shortest countdown.
         if (!plan.held && (allUp || sim.time - plan.t0 > C.PLAN_MOVE_MAX) && sim.time >= plan.t0 + C.PLAN_MIN - duration) {

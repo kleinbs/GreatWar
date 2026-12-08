@@ -62,5 +62,5 @@
   };
 
   // Can this battery hit that point from where it stands?
-  const gunReach = (gun, x, y) => { const range = dist(gun.x, gun.y, x, y); return range >= C.GUN_MIN && range <= C.GUN_RANGE; };
+  const gunReach = (sim, gun, x, y) => { const range = dist(gun.x, gun.y, x, y); return range >= C.GUN_MIN && range <= gunRange(sim, gun, x, y); };
 

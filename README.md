@@ -34,7 +34,7 @@ Trenches stay on the map after an army leaves. With an army selected, hover an o
 
 ### Supply: roads, railway and trains
 
-Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it. An enemy army sitting on a road closes it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away.
+Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it and the men can get from the road to the army without running into the enemy. An enemy army sitting on a road closes it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away.
 
 ![The whole map with main roads, a side road joining them, and roads to the rail depots](docs/screenshots/8-road-network.jpg)
 
@@ -70,7 +70,7 @@ A battery fires every 3 seconds and holds 80 shells, which come up by wagon alon
 
 ![A battery firing a storm of steel, its shell meter glowing, over a cratered no man's land](docs/screenshots/21-storm-of-steel.jpg)
 
-Batteries take damage from shells and from rifles in range, and a damaged battery fires slower and scatters wider. Once it has gone 30 seconds without being hit, its crew mends it. A full repair takes about five minutes, and it goes three times faster with engineers standing by.
+A battery on a hill reaches further at targets below it, up to 30% more from a full hill up, and fire coming up from below hurts it less, so the computer puts its guns on high ground when it can. Batteries take damage from shells and from rifles in range, and a damaged battery fires slower and scatters wider. Once it has gone 30 seconds without being hit, its crew mends it. A full repair takes about five minutes, and it goes three times faster with engineers standing by.
 
 ### Aircraft
 
@@ -86,7 +86,7 @@ An engineering company is 500 men. It fights and can hold a short trench, but ne
 - build roads, which wind round hills and can supply an army out on a wide flank;
 - break enemy roads, and repair broken ones;
 - dig empty reserve trenches;
-- wire trenches against charges and build bunkers against shells;
+- wire trenches against charges and build bunkers against shells, working in the trench's cover: under fire they keep at it at a quarter of the pace and lose very few men;
 - wreck a rail depot before the enemy takes it, or repair one.
 
 Hold `Shift` to queue jobs.

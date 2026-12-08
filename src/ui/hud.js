@@ -78,7 +78,7 @@
         (gun.ammo < 1 ? ' · <span class="warn">out of shells</span>' : '') + (foe ? '' : (count => count ? ' · ' + count + ' shell ' + (count === 1 ? 'convoy' : 'convoys') + ' on the way' : '')(sim.convoys.filter(convoy => convoy.gun === gun.id).length)) +
         (gun.state === 'deployed' ? ' · ranging in ' + Math.round(Math.min(1, gun.laid / C.GUN_ZERO_TIME) * 100) + '%' : '')) +
       (gun.underFire ? ' · <span class="warn">under rifle fire</span>' : sim.time - (gun.shelled || -99) < 5 ? ' · <span class="warn">under shellfire</span>' : '') +
-      (foe ? '' : ' · range ' + C.GUN_MIN + ' to ' + C.GUN_RANGE);
+      (foe ? '' : ' · range ' + C.GUN_MIN + ' to ' + C.GUN_RANGE + ((reach => reach > C.GUN_RANGE + 20 ? ' (up to ' + reach + ' at targets below it on this hill)' : '')(Math.round(Sim.gunRange(sim, gun, -9999, -9999)))));
   }
 
   function refreshPanel() {

@@ -218,10 +218,26 @@
     for (const ids of net.mainNodes) candidates.push(ids[clamp(k, 0, ids.length - 1)]);
     for (const i of nodesNear(net, x, y, C.LANE_REACH)) if (net.keys[i][0] === 'l') candidates.push(i);
     let share = 0, best = null, bestScore = -Infinity; const open = [];
+    // (12-08, playtest 11) The men leave the road at that node and cross country to the army: a road only counts if that
+    // last stretch is clear of the enemy too. Before, a main road far off "level with" the army counted as open while
+    // every group sent along it walked into the enemy on the way across.
+    const legClear = new Map();
+    const clearLeg = node => {
+      if (legClear.has(node)) return legClear.get(node);
+      const fromX = net.xs[node], fromY = net.ys[node], length = dist(fromX, fromY, x, y), steps = Math.ceil(length / 40);
+      let clear = true;
+      for (let i = 0; i <= steps && clear; i++) {
+        const t = steps ? i / steps : 0, px = fromX + (x - fromX) * t, py = fromY + (y - fromY) * t;
+        if (dist(px, py, x, y) < C.OWN_LINE) continue;                       // close to the army its own line covers them
+        if (enemyClear(sim, side, px, py, true) < C.INTERCEPT + 15) clear = false;
+      }
+      legClear.set(node, clear); return clear;
+    };
     perRoad.forEach((reach, r) => {
       let top = 0;
       for (const node of candidates) {
         const quality = reach.quality[node]; if (!quality) continue;
+        if (!clearLeg(node)) continue;
         if (quality > top) top = quality;
         const score = quality * 10000 - dist(net.xs[node], net.ys[node], x, y);
         if (score > bestScore) { bestScore = score; best = { road: r, node }; }

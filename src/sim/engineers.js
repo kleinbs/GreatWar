@@ -195,11 +195,14 @@
   }
   function updateEngineers(sim, dt) {
     for (const army of sim.armies) if (army.alive && army.engineer && !army.job && army.jobQueue && army.jobQueue.length && !army.rout) startNextJob(sim, army);
+    for (const army of sim.armies) if (army.engineer) army.underCover = false;
     for (const army of sim.armies) if (army.alive && army.engineer && army.job) {
       const job = army.job, site = jobSite(sim, army, job);
       if (!site) { cancelJob(sim, army, false, true); continue; }
-      // No work while it is fighting, pinned down or running.
-      if (army.rout || army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4 || disordered(sim, army)) { job.state = 'held up'; continue; }
+      // No work while it is fighting, pinned down or running, except wiring or bunkering a trench: that goes on, slowly, in its cover.
+      const fighting = army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4;
+      const covered = job.kind === 'wire' || job.kind === 'bunker';
+      if (army.rout || disordered(sim, army) || (fighting && !covered)) { job.state = 'held up'; continue; }
       if (army.entrenched) { if (army.leaving <= 0) entrench(sim, army); job.state = 'leaving its trench'; continue; }
       if (army.leaving > 0) { job.state = 'leaving its trench'; continue; }
       if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
@@ -219,7 +222,8 @@
         if (lane.built >= lane.pts.length) { army.job = null; army.order = null; sim.netDirty = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has finished its road', x: site.x, y: site.y }); }
         continue;
       }
-      job.progress += dt / JOB_TIME[job.kind];
+      if (covered) { army.underCover = true; if (fighting) job.state = 'working under fire'; }
+      job.progress += dt / JOB_TIME[job.kind] * (covered && fighting ? C.ENG_COVER_RATE : 1);
       if (job.progress >= 1) { finishJob(sim, army, job, site); army.job = null; }
     }
   }
