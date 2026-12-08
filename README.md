@@ -2,7 +2,7 @@
 
 > "We were in the battle-tossed empire of the infantry."
 >
-> Ernst Jünger, *The Storm of Steel* (tr. Basil Creighton, 1929), on the fighting at Les Éparges, April 1915
+> Ernst Jünger, *The Storm of Steel* on the fighting at Les Éparges, April 1915
 
 A real-time strategy game of trench warfare on the Western Front, played in the browser against a computer opponent.
 
