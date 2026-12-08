@@ -319,7 +319,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>V</th><td>general retreat</td></tr>
       <tr><th>Z</th><td>set a fall-back line</td></tr>
       <tr><th>W / K</th><td>wire / bunkers for a trench</td></tr>
-      <tr><th>N · J · U · Y</th><td>engineers: build road · break / repair road · reserve trench · wreck / repair depot (W / K: wire / bunkers)</td></tr>
+      <tr><th>N · J · U · Y</th><td>engineers: build road · break / repair road, blow / repair a bridge, or on a river float a pontoon bridge · reserve trench · wreck / repair depot (W / K: wire / bunkers)</td></tr>
       <tr><th>R · C · L</th><td>trench: draw a new shape · curve to enemy · connect</td></tr>
       <tr><th>X</th><td>guns: pick a target</td></tr>
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
@@ -522,7 +522,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     </div>
     <div id="eActions" hidden>
       <button id="engRoad" type="button" data-tip="Then drag from a road to where the new road should go. The company lays it at walking pace (about 9 a second). Columns march 1.6 times faster on it, and it carries supply: an army near it is supplied if the road leads home along open roads." aria-pressed="false">Build road (N)</button>
-      <button id="engRoadwork" type="button" data-tip="Then click a road to break it (25 s): it becomes open ground for marching, and supply that has to come over it arrives at half. Click a broken stretch to repair it, yours or the enemy's." aria-pressed="false">Break / repair road (J)</button>
+      <button id="engRoadwork" type="button" data-tip="Then click a road to break it (25 s): it becomes open ground for marching, and supply that has to come over it arrives at half. Click a broken stretch to repair it, yours or the enemy's. Click a bridge to blow it (30 s) or repair a blown one (60 s, and it can go on under fire, at a quarter of the pace). Click open river to float a pontoon bridge (150 s)." aria-pressed="false">Roads &amp; bridges (J)</button>
       <button id="engTrench" type="button" data-tip="Then click, or drag along a line: the company digs an empty reserve trench (45 s). Any of your armies told to dig in there moves straight in, mostly dug already." aria-pressed="false">Reserve trench (U)</button>
       <button id="engWire" type="button" data-tip="Then click one of your trenches, manned or empty: the company wires it (35 s, 60 points, cheaper than the instant 100)." aria-pressed="false">Wire (W) 60</button>
       <button id="engBunker" type="button" data-tip="Then click one of your trenches: the company builds bunkers in it (60 s, 120 points, cheaper than the instant 200)." aria-pressed="false">Bunkers (K) 120</button>

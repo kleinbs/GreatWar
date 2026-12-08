@@ -313,6 +313,28 @@
     ENG_SITE: 45,              // engineers work within this distance of the job
     ENG_QUEUE_MAX: 8,          // jobs a company can have waiting after its current one (my guess)
 
+    // (Brian 12-08) Rivers, streams and bridges. All numbers here are guesses unless Brian gave them.
+    WATER_CELL: 20,            // size of the squares the water is kept in
+    WATER_PLAN: 40,            // size of the squares rivers and streams find their way over when the map is made
+    WATER_DRY_SHARE: 0.2,      // share of battles with no water at all
+    WATER_RIVERS_ONLY_SHARE: 0.15,   // ... with rivers but no streams
+    WATER_STREAMS_ONLY_SHARE: 0.25,  // ... with streams but no river (the rest have both)
+    RIVER_MIDDLE_SHARE: 0.5,   // when there is a river: one winding down the middle (else one in each side's half)
+    RIVER_WIDTH: 44,           // a river is this wide; men cannot wade it
+    RIVER_KEEP_OFF: 820,       // rivers keep this far from the map edges where each side's armies start
+    STREAM_WIDTH: 14,          // a stream is this wide
+    STREAMS_MIN: 2, STREAMS_MAX: 4,  // streams in each half of the map, when there are streams
+    STREAM_SLOW: 0.3,          // wading a stream: movement cut by 70% (Brian)
+    STREAM_TRENCH: 0.4,        // a trench across a stream: losses up by this x the share of its line in the water
+    BRIDGE_DECK: 24,           // width of a bridge deck
+    BRIDGE_HOLD: 220,          // a bridge belongs to the side with troops this close when the enemy has none
+    ENG_BLOW_BRIDGE: 30,       // seconds for engineers to blow a bridge
+    ENG_FIX_BRIDGE: 60,        // seconds to repair a blown bridge (under fire it goes on at ENG_FIRE_BRIDGE pace)
+    ENG_FIRE_BRIDGE: 0.25,     // bridge repair under fire runs at this pace (Brian: "cuts it by 75%")
+    ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
+    PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
+    PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close
+
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
     LINE_ADV: 0.4,             // a deployed line advances at this share of march speed

@@ -23,7 +23,12 @@
         if (!di && !dj) continue;
         const nextCol = col + di, nextRow = row + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
         const neighbor = nextRow * cols + nextCol, climb = Math.max(0, heights[neighbor] - C.ROAD_HILL);
-        const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25);
+        // A new road crosses a river only on a bridge that is standing.
+        // While the map is being made the side roads may cross a river (it gets a bridge), but as briefly as they can.
+        let wade = 0;
+        if (sim.nav.water && sim.makingMap) wade = sim.nav.water[neighbor] === 2 ? 30 : 0;
+        else if (sim.nav.water && (navBlocked(sim, neighbor) || (di && dj && (navBlocked(sim, row * cols + nextCol) || navBlocked(sim, nextRow * cols + col))))) continue;
+        const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25 + wade);
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
@@ -120,6 +125,15 @@
       const startJoin = nearestOther(xs[ids[0]], ys[ids[0]], keys[ids[0]], C.LANE_JOIN); if (startJoin >= 0) link(ids[0], startJoin);
       if (lane.joinEnd && ids.length === lane.pts.length) { const last = ids[ids.length - 1], endJoin = nearestOther(xs[last], ys[last], keys[last], C.LANE_JOIN); if (endJoin >= 0) link(last, endJoin); }
     }
+    // Rivers: a link over a river is a bridge, and carries supply only while the bridge stands. A link over a
+    // river with no bridge (a side road ending on the far bank) is no link at all.
+    net.bridgeLinks = new Map();
+    if (sim.water && sim.water.rivers) for (let a = 0; a < xs.length; a++) for (const b of links[a].slice()) {
+      if (b < a || !waterBetweenRaw(sim, xs[a], ys[a], xs[b], ys[b])) continue;
+      const bridge = bridgeNear(sim, (xs[a] + xs[b]) / 2, (ys[a] + ys[b]) / 2, 40);
+      if (bridge) { net.bridgeLinks.set(a * 100000 + b, bridge.id); net.bridgeLinks.set(b * 100000 + a, bridge.id); }
+      else { links[a].splice(links[a].indexOf(b), 1); links[b].splice(links[b].indexOf(a), 1); }
+    }
     // Broken stretches.
     net.broken = new Uint8Array(xs.length);
     for (const roadBreak of sim.breaks) if (roadBreak.done) for (const i of nodesNear(net, roadBreak.x, roadBreak.y, C.BREAK_LEN / 2)) if (keys[i] === roadBreak.key) net.broken[i] = 1;
@@ -156,7 +170,7 @@
       }
     };
     for (let a = 0; a < net.xs.length; a++) for (const b of net.links[a]) {
-      if (b < a || net.broken[a] || net.broken[b] || net.keys[a] !== net.keys[b]) continue;
+      if (b < a || net.broken[a] || net.broken[b] || net.keys[a] !== net.keys[b] || !linkOpen(sim, net, a, b)) continue;
       const span = dist(net.xs[a], net.ys[a], net.xs[b], net.ys[b]);
       for (let along = 0; along <= span; along += 6) stamp(net.xs[a] + (net.xs[b] - net.xs[a]) * along / span, net.ys[a] + (net.ys[b] - net.ys[a]) * along / span);
     }
@@ -166,7 +180,7 @@
     const roadXs = nav.roadX && nav.roadX.length === nav.nx * nav.ny ? nav.roadX.fill(-1) : new Float32Array(nav.nx * nav.ny).fill(-1);
     const roadYs = nav.road.fill(-1);
     for (let i = 0; i < net.xs.length; i++) {
-      if (net.broken[i]) continue;
+      if (net.broken[i] || waterBlocked(sim, net.xs[i], net.ys[i])) continue;
       const col = clamp(Math.floor(net.xs[i] / nav.st), 0, nav.nx - 1), row = clamp(Math.floor(net.ys[i] / nav.st), 0, nav.ny - 1), square = row * nav.nx + col;
       if (net.keys[i][0] === 'm') {
         // Main roads: exactly where the road crosses the middle of the square's column, as before.
@@ -200,7 +214,7 @@
           for (let head = 0; head < queue.length; head++) {
             const node = queue[head];
             for (const next of net.links[node]) {
-              if (quality[next] > 0 || blocked[next] || (!allowBroken && net.broken[next])) continue;
+              if (quality[next] > 0 || blocked[next] || (!allowBroken && net.broken[next]) || !linkOpen(sim, net, node, next)) continue;
               quality[next] = level; prev[next] = node; queue.push(next);
             }
           }
@@ -225,7 +239,7 @@
     const clearLeg = node => {
       if (legClear.has(node)) return legClear.get(node);
       const fromX = net.xs[node], fromY = net.ys[node], length = dist(fromX, fromY, x, y), steps = Math.ceil(length / 40);
-      let clear = true;
+      let clear = !waterBetween(sim, fromX, fromY, x, y);        // and supply does not wade a river
       for (let i = 0; i <= steps && clear; i++) {
         const t = steps ? i / steps : 0, px = fromX + (x - fromX) * t, py = fromY + (y - fromY) * t;
         if (dist(px, py, x, y) < C.OWN_LINE) continue;                       // close to the army its own line covers them
@@ -261,3 +275,16 @@
   }
   const breakNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const roadBreak of sim.breaks) { const d = dist(roadBreak.x, roadBreak.y, x, y); if (d < bestDist) { bestDist = d; best = roadBreak; } } return best; };
   function repairRoad(sim, roadBreak) { const i = sim.breaks.indexOf(roadBreak); if (i >= 0) sim.breaks.splice(i, 1); sim.netDirty = true; }
+
+  // Is the road from node a to node b open? Shut where it crosses a river on a bridge that is down.
+  function linkOpen(sim, net, a, b) {
+    if (!net.bridgeLinks || !net.bridgeLinks.size) return true;
+    const id = net.bridgeLinks.get(a * 100000 + b);
+    return id == null || bridgeOpen(bridgeById(sim, id)) || (bridgeById(sim, id) || {}).kind === 'rail';
+  }
+  // Does the straight way between two points cross river water at all (bridged or not)?
+  function waterBetweenRaw(sim, x0, y0, x1, y1) {
+    const span = dist(x0, y0, x1, y1), steps = Math.ceil(span / 6);
+    for (let k = 0; k <= steps; k++) { const t = steps ? k / steps : 0; if (waterAt(sim, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) === 2) return true; }
+    return false;
+  }

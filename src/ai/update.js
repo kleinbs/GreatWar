@@ -37,7 +37,7 @@
     else ai.stale += elapsed;
     // That only applies while there is an enemy in the open to go after. Against a dug-in line the computer holds its own.
     if (ai.stale > 120 && myTotal >= foeTotal * 0.9 && soft.length) {
-      const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45));   // never the one holding a hill
+      const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45) && !holdsBridge(ai, army));   // never the one holding a hill
       if (d) { Sim.entrench(sim, d); d.ai.target = null; }
       ai.stale = 60;
     }
@@ -81,9 +81,10 @@
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
-        if (notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { Sim.entrench(sim, army); notes.target = null; }
+        const keepBridge = holdsBridge(ai, army) && army.intel.nearDist < 1400;          // a bridge is held while the enemy is about
+        if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { Sim.entrench(sim, army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
-        if (!army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
+        if (!keepBridge && !army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
         continue;
       }
       if (army.digging) { if (army.firing) anyEngaged = true; continue; }
@@ -113,7 +114,18 @@
       }
       if (army.withdraw || (army.order && army.order.entrench)) continue;
 
-      // Towns first, while no fight is at hand: march in and dig in there. They pay points, and the railway towns hold the track.
+      // Bridges first: whoever holds the crossings can supply and attack over the river.
+      if (notes.bridge != null) notes.bridge = null;                               // the last attempt is over, one way or another
+      if (army.mode === 'column' && (!army.intel.near || army.intel.nearDist > 420)) {
+        const bridge = pickBridge(ai, army, mine, foes);
+        if (bridge) {
+          const spot = bridgeSpot(ai, army, bridge);
+          notes.bridge = bridge.id; (notes.bridgeTried = notes.bridgeTried || {})[bridge.id] = sim.time + 150; notes.target = null; notes.plan = null;
+          Sim.orderMove(sim, army, spot.x, spot.y, true);
+          continue;
+        }
+      }
+      // Towns next, while no fight is at hand: march in and dig in there. They pay points, and the railway towns hold the track.
       if (notes.town != null) notes.town = null;
       if (army.mode === 'column' && (!army.intel.near || army.intel.nearDist > 480)) {
         const place = pickTown(ai, army, mine, foes);

@@ -45,6 +45,7 @@
     noteMarks();
     if (marks) ctx.drawImage(marks.cv, 0, 0, C.W, C.H);               // craters sit under the contours so hill heights stay readable
     drawForest();                                                   // woods too: contours run over the trees, as on a staff map
+    drawWater();                                                    // rivers and streams
     ctx.lineCap = 'round';
     terrain.lines.forEach((path, contourNumber) => {
       const heavy = contourNumber % 3 === 2;                                    // every third contour is drawn heavier

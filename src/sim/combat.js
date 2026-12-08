@@ -69,6 +69,7 @@
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));
+    if (enemy.entrenched && enemy.stream) exposure *= 1 + C.STREAM_TRENCH * enemy.stream;   // (Brian 12-08) a trench across a stream is weaker
     if (enemy.underCover) exposure *= C.ENG_COVER;                      // engineers at work in a trench's cover   // shooting uphill: the height shelters them, more so in a trench
     const hurt = C.FIRE_K * men * firepower * exposure * dt;
     enemy.pending += hurt; credit(sim, army, 'army', 'men', hurt); enemy.lastHitBy = { unit: army, kind: 'army' };

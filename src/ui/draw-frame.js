@@ -37,6 +37,7 @@
     ctx.lineCap = 'butt';
     drawLanes();
     drawBreaks();
+    drawBridges();
     drawMarks();
     drawTracks();
     drawWorks();
@@ -260,6 +261,7 @@
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
       if (army.hillHeight > 0.25) text += (text ? ' · ' : '') + '▲';
       if (army.wood > 0.3) text += (text ? ' · ' : '') + '♣';
+      if (army.stream > 0.15 && army.mode === 'line') text += (text ? ' · ' : '') + 'in a stream';
       if (army.rear) text += (text ? ' · ' : '') + 'hit from the rear';
       else if (army.flanked) text += (text ? ' · ' : '') + 'flanked';
       if (army.supplyShortfall > 0.5) text += (text ? ' · ' : '') + 'cut off';
@@ -289,7 +291,7 @@
       }
     }
 
-    gunLabels(); planeLabels(); ghostLabels();
+    bridgeLabels(); gunLabels(); planeLabels(); ghostLabels();
     drawMarkers(now);
     if (drag && drag.box) {
       ctx.strokeStyle = COLOURS.sel; ctx.fillStyle = 'rgba(242,194,48,0.10)'; ctx.lineWidth = 1;

@@ -135,6 +135,10 @@
           const threat = clearNext < clearNow && clearNext < C.GUN_DANGER ? gunThreat(sim, { x: newX, y: newY, side: gun.side }, C.GUN_DANGER) : null;
           if (threat) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: gun.side === 0, x: gun.x, y: gun.y, text: gun.name + ' halted short of enemy infantry (' + threat.army.name + ' ahead)' }); }
           else if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          else if (waterBlocked(sim, newX, newY)) {
+            // A river in the way (a bridge went down): find another way, or stop at the bank.
+            if (sim.time - (gun.rerouteAt || -99) > 3) { gun.rerouteAt = sim.time; order.path = route(sim, gun.x, gun.y, order.x, order.y); } else gun.order = null;
+          }
           else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
       } else if (gun.state === 'deployed') {

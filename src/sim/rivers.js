@@ -1,0 +1,420 @@
+  // FILE sim/rivers.js : rivers, streams and bridges: laying them out, what they do to marching, trenches and supply, and who holds each bridge.
+  /* ---------- rivers, streams and bridges ---------- */
+  // (Brian 12-08) Some battles have water. Streams rise on the hillsides and run down to a river (or off the map);
+  // rivers wind round the hills and through woods and fields. Men can wade a stream, slowly, but not a river.
+  // Every road and the railway crosses a river on a bridge. Engineers can blow a road bridge, repair a blown one
+  // (slowly, even under fire) and float a pontoon bridge anywhere along a river. A trench stops at a river bank;
+  // one across a stream is weaker there. Supply crosses a river only on a whole bridge.
+  //
+  // The water is kept as a grid of WATER_CELL squares: 0 dry, 1 stream, 2 river. Bridge decks are marked on the
+  // grid too, so a square of river under a whole bridge can be crossed.
+
+  const WATER_DRY = 0, WATER_STREAM = 1, WATER_RIVER = 2;
+
+  // Lay out the water for a battle. It has its own random numbers, so a battle with no water is laid out
+  // exactly as it was before rivers existed.
+  function makeWater(sim, seed) {
+    const random = seededRandom(((seed || 1) * 2654435761 + 97) >>> 0);
+    const cellSize = C.WATER_CELL, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
+    sim.water = { st: cellSize, nx: cols, ny: rows, kind: new Uint8Array(cols * rows), bridge: new Int16Array(cols * rows), rivers: 0, streams: 0 };
+    sim.waterways = []; sim.bridges = []; sim.nextBridge = 1;
+    // Some maps are dry, some have only streams, some only rivers, some both.
+    const roll = random();
+    const withRivers = roll >= C.WATER_DRY_SHARE && roll < 1 - C.WATER_STREAMS_ONLY_SHARE;
+    const withStreams = roll >= C.WATER_DRY_SHARE + C.WATER_RIVERS_ONLY_SHARE;
+    if (withRivers) layRivers(sim, random);
+    for (const waterway of sim.waterways) paintWaterway(sim, waterway);       // rivers first, so streams can find them
+    if (withStreams) layStreams(sim, random);
+    sim.water.rivers = sim.waterways.filter(waterway => waterway.kind === 'river').length;
+    sim.water.streams = sim.waterways.length - sim.water.rivers;
+    if (sim.water.rivers) { placeBridges(sim); nameBridges(sim); }
+    markNavWater(sim);
+  }
+  const mirrorPoint = point => ({ x: C.W - point.x, y: C.H - point.y });
+
+  // The cheapest way over a coarse grid from a start point to the first square that `isGoal` accepts. A
+  // watercourse follows it: the cost of a square makes the water go round hills (and, for streams, downhill).
+  // Returns points, smoothed, with gentle bends added so the water meanders.
+  function waterCourse(sim, random, startX, startY, isGoal, stepCost, meander) {
+    const cellSize = C.WATER_PLAN, cols = Math.ceil(C.W / cellSize) + 2, rows = Math.ceil(C.H / cellSize) + 2;    // one square of margin off the map
+    const cellAt = (x, y) => clamp(Math.floor(y / cellSize) + 1, 0, rows - 1) * cols + clamp(Math.floor(x / cellSize) + 1, 0, cols - 1);
+    const centre = square => ({ x: (square % cols - 0.5) * cellSize, y: (((square / cols) | 0) - 0.5) * cellSize });
+    const cost = new Float64Array(cols * rows).fill(Infinity), prev = new Int32Array(cols * rows).fill(-1), done = new Uint8Array(cols * rows);
+    const start = cellAt(startX, startY), heap = [[0, start]]; cost[start] = 0;
+    const push = entry => { let i = heap.length; heap.push(entry); while (i > 0) { const parent = (i - 1) >> 1; if (heap[parent][0] <= heap[i][0]) break; [heap[parent], heap[i]] = [heap[i], heap[parent]]; i = parent; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let smallest = i; const left = 2 * i + 1, right = left + 1; if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left; if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right; if (smallest === i) break; [heap[smallest], heap[i]] = [heap[i], heap[smallest]]; i = smallest; } } return top; };
+    let end = -1;
+    while (heap.length) {
+      const [soFar, square] = pop();
+      if (done[square]) continue; done[square] = 1;
+      const here = centre(square);
+      if (square !== start && isGoal(here.x, here.y)) { end = square; break; }
+      const col = square % cols, row = (square / cols) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const nextCol = col + di, nextRow = row + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
+        const next = nextRow * cols + nextCol; if (done[next]) continue;
+        const there = centre(next), newCost = soFar + (di && dj ? 1.414 : 1) * stepCost(here, there);
+        if (newCost < cost[next]) { cost[next] = newCost; prev[next] = square; push([newCost, next]); }
+      }
+    }
+    if (end < 0) return null;
+    const cells = []; for (let square = end; square >= 0; square = prev[square]) cells.push(square);
+    let points = cells.reverse().map(centre); points[0] = { x: startX, y: startY };
+    points = smoothLine(points, 3);
+    if (meander) {
+      // Bends: push each point sideways along a slow wave.
+      const phase = random() * 6.28, rate = meander.rate * (0.75 + random() * 0.5); let travelled = 0;
+      points = points.map((point, i) => {
+        if (i === 0 || i === points.length - 1) return point;
+        const before = points[i - 1], after = points[i + 1], dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+        travelled += dist(point.x, point.y, before.x, before.y);
+        const push = Math.sin(phase + travelled * rate) * meander.size * Math.min(1, travelled / 200);
+        return { x: point.x - dy / length * push, y: point.y + dx / length * push };
+      });
+      points = smoothLine(points, 1);
+    }
+    return points;
+  }
+  function smoothLine(points, passes) {
+    let line = points;
+    for (let pass = 0; pass < passes; pass++) {
+      const next = [line[0]];
+      for (let i = 0; i + 1 < line.length; i++) {
+        const from = line[i], to = line[i + 1];
+        next.push({ x: from.x * 0.75 + to.x * 0.25, y: from.y * 0.75 + to.y * 0.25 }, { x: from.x * 0.25 + to.x * 0.75, y: from.y * 0.25 + to.y * 0.75 });
+      }
+      next.push(line[line.length - 1]); line = next;
+    }
+    return line;
+  }
+  // A smooth random field, so a river's way across the plain is not a straight line.
+  function wanderField(random) {
+    const waves = []; for (let k = 0; k < 4; k++) waves.push({ fx: (random() - 0.5) * 0.012, fy: (random() - 0.5) * 0.012, phase: random() * 6.28 });
+    return (x, y) => waves.reduce((total, wave) => total + Math.sin(x * wave.fx + y * wave.fy + wave.phase), 0) / 4;
+  }
+  // What a square costs a river: hills are dear, so are rail depots, the railway (crossed, not followed)
+  // and the ground each side's armies start on.
+  function riverCost(sim, random) {
+    const wander = wanderField(random);
+    return (from, to) => {
+      let cost = 1 + 14 * heightAt(sim, to.x, to.y) + 0.6 * (1 + wander(to.x, to.y));
+      for (const depot of sim.depots || []) { const d = dist(to.x, to.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
+      if (to.x < C.RIVER_KEEP_OFF || to.x > C.W - C.RIVER_KEEP_OFF) cost += 6;
+      // A river crosses a road; it does not run along beside it.
+      for (const point of [to, mirrorPoint(to)]) for (const road of sim.roads) { const gap = Math.abs(point.y - roadY(road, point.x)); if (gap < 90) cost += (90 - gap) / 18; }
+      // (the river's other half is this one turned round, so keep that half off the railway too)
+      if (sim.rail) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
+      for (const depot of sim.depots || []) { const mirrored = mirrorPoint(to), d = dist(mirrored.x, mirrored.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
+      return cost;
+    };
+  }
+  // Either one river winding from the north edge through the middle of the map to the south edge (both
+  // sides meet it), or a river in each side's half, in front of its starting ground. Either way the map
+  // stays fair: the second half is the first turned round.
+  function layRivers(sim, random) {
+    const meander = { size: 38, rate: 0.01 };
+    if (random() < C.RIVER_MIDDLE_SHARE) {
+      const startX = C.W * (0.39 + random() * 0.06), middle = { x: C.W / 2, y: C.H / 2 };
+      const half = waterCourse(sim, random, startX, -40, (x, y) => dist(x, y, middle.x, middle.y) < C.WATER_PLAN, riverCost(sim, random), meander);
+      if (!half) return;
+      half[half.length - 1] = middle;
+      const rest = half.slice(0, -1).reverse().map(mirrorPoint);
+      sim.waterways.push({ kind: 'river', width: C.RIVER_WIDTH, pts: half.concat(rest), middle: true });
+    } else {
+      const startX = C.W * (0.28 + random() * 0.06), cost = riverCost(sim, random);
+      const line = waterCourse(sim, random, startX, -40, (x, y) => y > C.H + 10, (from, to) => cost(from, to) + (to.x > C.W * 0.42 ? 8 : 0), meander);
+      if (!line) return;
+      sim.waterways.push({ kind: 'river', width: C.RIVER_WIDTH, pts: line }, { kind: 'river', width: C.RIVER_WIDTH, pts: line.map(mirrorPoint) });
+    }
+  }
+  // Streams rise on a hillside and run downhill to a river, another stream or the map edge, whichever is nearest.
+  function layStreams(sim, random) {
+    const count = C.STREAMS_MIN + Math.floor(random() * (C.STREAMS_MAX - C.STREAMS_MIN + 1));
+    const originals = sim.hills.filter((hill, i) => i % 2 === 0);
+    for (let n = 0; n < count; n++) {
+      let springX, springY;
+      if (originals.length && random() < 0.75) {
+        const hill = originals[Math.floor(random() * originals.length)], angle = random() * 6.28, reach = 0.45 + random() * 0.45;
+        springX = hill.x + Math.cos(angle) * hill.rx * reach; springY = hill.y + Math.sin(angle) * hill.ry * reach;
+      } else { springX = C.W * (0.15 + random() * 0.33); springY = C.H * (0.12 + random() * 0.76); }
+      springX = clamp(springX, 150, C.W / 2 - 60); springY = clamp(springY, 80, C.H - 80);
+      if (waterKindRaw(sim, springX, springY)) continue;
+      const wander = wanderField(random);
+      const downhill = (from, to) => 1 + 40 * Math.max(0, heightAt(sim, to.x, to.y) - heightAt(sim, from.x, from.y)) + 0.5 * (1 + wander(to.x, to.y));
+      const goal = (x, y) => x < 0 || y < 0 || x > C.W || y > C.H || (waterKindRaw(sim, x, y) > 0 && dist(x, y, springX, springY) > 60);
+      const line = waterCourse(sim, random, springX, springY, goal, downhill, { size: 10, rate: 0.03 });
+      if (!line || line.length < 6 || line.length > 400) continue;
+      // Into the river or stream it meets, a little way, so the mouths join up.
+      const stream = { kind: 'stream', width: C.STREAM_WIDTH, pts: line };
+      sim.waterways.push(stream, { kind: 'stream', width: C.STREAM_WIDTH, pts: line.map(mirrorPoint) });
+      // Paint it now, so the next stream can run into this one.
+      paintWaterway(sim, stream); paintWaterway(sim, sim.waterways[sim.waterways.length - 1]);
+    }
+  }
+  const waterCellOf = (sim, x, y) => { const water = sim.water; return clamp(Math.floor(y / water.st), 0, water.ny - 1) * water.nx + clamp(Math.floor(x / water.st), 0, water.nx - 1); };
+  const waterKindRaw = (sim, x, y) => {
+    const water = sim.water; if (!water) return 0;
+    const i = Math.floor(x / water.st), j = Math.floor(y / water.st);
+    return i >= 0 && j >= 0 && i < water.nx && j < water.ny ? water.kind[j * water.nx + i] : 0;
+  };
+  // Mark the squares a watercourse covers. A river wins over a stream.
+  function paintWaterway(sim, waterway) {
+    const water = sim.water, half = waterway.width / 2, value = waterway.kind === 'river' ? WATER_RIVER : WATER_STREAM;
+    for (let k = 1; k < waterway.pts.length; k++) {
+      const from = waterway.pts[k - 1], to = waterway.pts[k];
+      const i0 = Math.floor((Math.min(from.x, to.x) - half) / water.st), i1 = Math.floor((Math.max(from.x, to.x) + half) / water.st);
+      const j0 = Math.floor((Math.min(from.y, to.y) - half) / water.st), j1 = Math.floor((Math.max(from.y, to.y) + half) / water.st);
+      for (let j = Math.max(0, j0); j <= Math.min(water.ny - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(water.nx - 1, i1); i++) {
+        const point = { x: (i + 0.5) * water.st, y: (j + 0.5) * water.st };
+        if (pointSegmentDist(point.x, point.y, from, to) <= half && water.kind[j * water.nx + i] < value) water.kind[j * water.nx + i] = value;
+      }
+    }
+  }
+  function pointSegmentDist(x, y, from, to) {
+    const dx = to.x - from.x, dy = to.y - from.y, lengthSq = dx * dx + dy * dy;
+    const t = lengthSq ? clamp(((x - from.x) * dx + (y - from.y) * dy) / lengthSq, 0, 1) : 0;
+    return Math.hypot(x - from.x - dx * t, y - from.y - dy * t);
+  }
+
+  /* ---------- bridges ---------- */
+  // Walk along a line of points; every stretch of it over a river gets a bridge.
+  function bridgesAlong(sim, points, kind, ref) {
+    let wetFrom = null;
+    for (let k = 1; k < points.length; k++) {
+      const from = points[k - 1], to = points[k], span = dist(from.x, from.y, to.x, to.y);
+      for (let along = 0; along < span; along += 3) {
+        const x = from.x + (to.x - from.x) * along / span, y = from.y + (to.y - from.y) * along / span, wet = waterKindRaw(sim, x, y) === WATER_RIVER;
+        if (wet && !wetFrom) wetFrom = { x, y };
+        else if (!wet && wetFrom) { addBridge(sim, kind, wetFrom, { x, y }, ref); wetFrom = null; }
+      }
+    }
+  }
+  // A bridge's deck runs from bank to bank, a little past each.
+  function addBridge(sim, kind, bankA, bankB, ref, side) {
+    const angle = Math.atan2(bankB.y - bankA.y, bankB.x - bankA.x), overhang = 10;
+    const ends = [{ x: bankA.x - Math.cos(angle) * overhang, y: bankA.y - Math.sin(angle) * overhang }, { x: bankB.x + Math.cos(angle) * overhang, y: bankB.y + Math.sin(angle) * overhang }];
+    if (sim.bridges.some(other => dist(other.x, other.y, (bankA.x + bankB.x) / 2, (bankA.y + bankB.y) / 2) < 30)) return null;
+    const bridge = { id: sim.nextBridge++, kind, x: (bankA.x + bankB.x) / 2, y: (bankA.y + bankB.y) / 2, angle, ends, length: dist(ends[0].x, ends[0].y, ends[1].x, ends[1].y),
+      intact: true, owner: -1, ref: ref || null, side: side == null ? -1 : side, known: [true, true], builtAt: sim.time };
+    sim.bridges.push(bridge);
+    paintBridge(sim, bridge);
+    return bridge;
+  }
+  function paintBridge(sim, bridge) {
+    const water = sim.water, half = C.BRIDGE_DECK / 2;
+    for (let j = 0; j < water.ny; j++) {
+      const y = (j + 0.5) * water.st; if (y < Math.min(bridge.ends[0].y, bridge.ends[1].y) - 30 || y > Math.max(bridge.ends[0].y, bridge.ends[1].y) + 30) continue;
+      for (let i = 0; i < water.nx; i++) {
+        const x = (i + 0.5) * water.st; if (x < Math.min(bridge.ends[0].x, bridge.ends[1].x) - 30 || x > Math.max(bridge.ends[0].x, bridge.ends[1].x) + 30) continue;
+        const cell = j * water.nx + i; if (water.kind[cell] !== WATER_RIVER) continue;
+        if (pointSegmentDist(x, y, bridge.ends[0], bridge.ends[1]) <= half + water.st * 0.5) water.bridge[cell] = bridge.id;
+      }
+    }
+  }
+  function placeBridges(sim) {
+    sim.roads.forEach((road, r) => { const points = []; for (let x = 0; x <= C.W; x += 8) points.push({ x, y: roadY(road, x) }); bridgesAlong(sim, points, 'road', { road: r }); });
+    if (sim.rail) { const points = []; for (let y = 0; y <= C.H; y += 8) points.push({ x: railX(sim, y), y }); bridgesAlong(sim, points, 'rail', { rail: true }); }
+  }
+  // The side roads are laid after the water, so they get their bridges afterwards; then every bridge gets its name.
+  function placeLaneBridges(sim) {
+    for (const lane of sim.lanes) bridgesAlong(sim, lane.pts, 'road', { lane: lane.id });
+    markNavWater(sim);
+    nameBridges(sim);
+  }
+  // "Altmuhl bridge" for the bridge nearest a town on the river; the rest by where they are: "North bridge", "South railway bridge".
+  function nameBridges(sim) {
+    const used = new Set();
+    const byTown = sim.bridges.filter(bridge => bridge.kind === 'road').map(bridge => {
+      const town = (sim.towns || []).map(place => ({ place, d: dist(place.x, place.y, bridge.x, bridge.y) })).filter(entry => entry.d < 300).sort((first, second) => first.d - second.d)[0];
+      return { bridge, town: town ? town.place : null, d: town ? town.d : Infinity };
+    }).sort((first, second) => first.d - second.d);
+    for (const entry of byTown) if (entry.town && !used.has(entry.town.name)) { used.add(entry.town.name); entry.bridge.name = entry.town.name + ' bridge'; }
+    for (const bridge of sim.bridges) if (!bridge.name) {
+      const where = bridge.y < C.H * 0.3 ? 'North' : bridge.y > C.H * 0.7 ? 'South' : bridge.x < C.W * 0.45 ? 'West' : bridge.x > C.W * 0.55 ? 'East' : 'Centre';
+      let name = where + (bridge.kind === 'rail' ? ' railway bridge' : ' bridge'), k = 2;
+      while (used.has(name)) name = where + (bridge.kind === 'rail' ? ' railway bridge ' : ' bridge ') + k++;
+      used.add(name); bridge.name = name;
+    }
+  }
+  const bridgeById = (sim, id) => (sim.bridges || []).find(bridge => bridge.id === id);
+  // A railway bridge carries trains, not marching men.
+  const bridgeOpen = bridge => bridge && bridge.intact && bridge.kind !== 'rail';
+
+  /* ---------- what water does ---------- */
+  // 0 dry, 1 stream, 2 river at a point.
+  const waterAt = (sim, x, y) => waterKindRaw(sim, x, y);
+  // Can men not stand here? True on a river, except on the deck of a whole bridge.
+  function waterBlocked(sim, x, y) {
+    const water = sim.water; if (!water || !water.rivers) return false;
+    const i = Math.floor(x / water.st), j = Math.floor(y / water.st);
+    if (i < 0 || j < 0 || i >= water.nx || j >= water.ny) return false;
+    const cell = j * water.nx + i; if (water.kind[cell] !== WATER_RIVER) return false;
+    return !(water.bridge[cell] && bridgeOpen(bridgeById(sim, water.bridge[cell])));
+  }
+  // Does the straight way between two points cross open river?
+  function waterBetween(sim, x0, y0, x1, y1) {
+    const water = sim.water; if (!water || !water.rivers) return false;
+    const span = dist(x0, y0, x1, y1), steps = Math.ceil(span / 8);
+    for (let k = 0; k <= steps; k++) { const t = steps ? k / steps : 0; if (waterBlocked(sim, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return true; }
+    return false;
+  }
+  const inStream = (sim, x, y) => waterKindRaw(sim, x, y) === WATER_STREAM;
+  // Share of an army's line standing in a stream (a trench across a stream is weaker there).
+  function armyStream(sim, army) {
+    if (!sim.water || !sim.water.streams || !army.body.length || army.mode !== 'line') return 0;
+    let wet = 0; for (const point of army.body) if (inStream(sim, point.x, point.y)) wet++;
+    return wet / army.body.length;
+  }
+  // The route squares: 2 where a river runs through (blocked unless a whole bridge crosses there), 1 for a stream.
+  function markNavWater(sim) {
+    const nav = sim.nav, water = sim.water; if (!nav || !water) return;
+    nav.water = new Uint8Array(nav.nx * nav.ny); nav.bridgeOf = new Int16Array(nav.nx * nav.ny);
+    const perSide = Math.round(nav.st / water.st);
+    for (let j = 0; j < nav.ny; j++) for (let i = 0; i < nav.nx; i++) {
+      let river = 0, stream = 0, bridge = 0;
+      for (let row = 0; row < perSide; row++) for (let col = 0; col < perSide; col++) {
+        const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
+        const cell = waterRow * water.nx + waterCol, kind = water.kind[cell];
+        if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++;
+      }
+      const square = j * nav.nx + i;
+      nav.water[square] = river ? WATER_RIVER : stream >= 2 ? WATER_STREAM : 0;
+      nav.bridgeOf[square] = bridge;
+    }
+  }
+  // Is a route square shut by a river?
+  function navBlocked(sim, square) {
+    const nav = sim.nav; if (!nav.water || nav.water[square] !== WATER_RIVER) return false;
+    return !(nav.bridgeOf[square] && bridgeOpen(bridgeById(sim, nav.bridgeOf[square])));
+  }
+  // Keep a deployed line or a trench out of a river: it stops at the bank (Brian: trenches cannot span rivers).
+  // Along the line, find the dry stretches between the river crossings; the line keeps the one round its middle
+  // (or, if the middle is wet, the longest), less a margin at each bank.
+  function fitToBanks(sim, army) {
+    if (army.mode !== 'line' || !sim.water || !sim.water.rivers) return;
+    const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
+    const wet = lateral => { const forward = bendAt(army, lateral); return waterBlocked(sim, army.x + sideX * lateral + frontX * forward, army.y + sideY * lateral + frontY * forward); };
+    const runs = []; let runStart = null, anyWet = false;
+    const steps = Math.max(2, Math.ceil(army.width / 6));                       // both ends of the line are always tested
+    for (let step = 0; step <= steps; step++) {
+      const lateral = -half + step / steps * army.width, isWet = wet(lateral);
+      if (isWet) { anyWet = true; if (runStart !== null) { runs.push([runStart, lateral - army.width / steps]); runStart = null; } }
+      else if (runStart === null) runStart = lateral;
+    }
+    if (!anyWet) return;
+    if (runStart !== null) runs.push([runStart, half]);
+    const margin = 22;
+    const trimmed = runs.map(([from, to]) => [from > -half + 1 ? from + margin : from, to < half - 1 ? to - margin : to]).filter(([from, to]) => to - from >= 60);
+    if (!trimmed.length) {
+      // Caught in a bend of the river with no dry stretch long enough.
+      // A trench curved out over the water pulls its bends back toward the bank first.
+      if (army.bend && army.bend.some(forward => Math.abs(forward) > 4)) { army.bend = army.bend.map(forward => Math.abs(forward) <= 15 ? 0 : forward - Math.sign(forward) * 15); return; }
+      // Otherwise the line edges off the water, in whichever direction leaves the fewest of its points wet.
+      const wetCount = (x, y) => { let count = 0; for (let step = 0; step <= 8; step++) { const lateral = -half + step / 8 * army.width; const forward = bendAt(army, lateral); if (waterBlocked(sim, x + sideX * lateral + frontX * forward, y + sideY * lateral + frontY * forward)) count++; } return count; };
+      let best = null, bestCount = wetCount(army.x, army.y);
+      for (let k = 0; k < 8; k++) { const angle = k / 8 * Math.PI * 2, x = army.x + Math.cos(angle) * 8, y = army.y + Math.sin(angle) * 8; if (waterBlocked(sim, x, y)) continue; const count = wetCount(x, y) + (k === 0 ? 0 : 0.1); if (count < bestCount) { bestCount = count; best = { x, y }; } }
+      if (best) { army.x = best.x; army.y = best.y; return; }
+      const longest = runs.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
+      if (longest) cutTrench(army, longest[0], longest[1]);
+      return;
+    }
+    const keep = trimmed.find(([from, to]) => from <= 0 && to >= 0) || trimmed.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
+    cutTrench(army, keep[0], keep[1]);
+  }
+  // Undo a move into a river. A marching column looks for another way round.
+  function keepOutOfRivers(sim, army, oldX, oldY) {
+    if (!sim.water || !sim.water.rivers) return;
+    if (!waterBlocked(sim, army.x, army.y)) return;
+    if (waterBlocked(sim, oldX, oldY)) {
+      // Stranded (a bridge went from under it): step to the nearest dry ground.
+      const spot = nearestDry(sim, army.x, army.y); if (spot) { army.x = spot.x; army.y = spot.y; }
+      return;
+    }
+    army.x = oldX; army.y = oldY;
+    if (army.mode === 'column' && army.order && sim.time - (army.rerouteAt || -99) > 2) {
+      army.rerouteAt = sim.time;
+      army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y);
+    }
+  }
+  function nearestDry(sim, x, y) {
+    for (let reach = 10; reach <= 160; reach += 10) for (let k = 0; k < 16; k++) {
+      const angle = k / 16 * Math.PI * 2, px = x + Math.cos(angle) * reach, py = y + Math.sin(angle) * reach;
+      if (!waterBlocked(sim, px, py) && px > 10 && py > 10 && px < C.W - 10 && py < C.H - 10) return { x: px, y: py };
+    }
+    return null;
+  }
+
+  /* ---------- holding bridges ---------- */
+  // A bridge, like a town, belongs to the side with troops at it when the enemy has none there, and stays theirs
+  // until it is taken. Each side also only knows whether a bridge still stands from what it has seen of it.
+  function updateBridges(sim) {
+    if (!sim.bridges || !sim.bridges.length) return;
+    if (sim.bridgesAt != null && sim.time - sim.bridgesAt < 0.5) return;
+    const quiet = sim.bridgesAt == null;                 // who stands at each bridge when the battle opens is not news
+    sim.bridgesAt = sim.time;
+    for (const bridge of sim.bridges) {
+      for (const side of [0, 1]) if (!sim.sight || !sim.sight[side] || seen(sim.sight[side], bridge.x, bridge.y)) bridge.known[side] = bridge.intact;
+      if (bridge.kind === 'rail') continue;
+      const near = [false, false];
+      for (const army of sim.armies) if (army.alive && !army.rout && !army.charge) {
+        for (const point of army.body) if (dist(point.x, point.y, bridge.x, bridge.y) < C.BRIDGE_HOLD) { near[army.side] = true; break; }
+      }
+      const holder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : bridge.owner;
+      if (holder !== bridge.owner && holder >= 0 && !quiet) {
+        const name = bridgeName(sim, bridge);
+        sim.events.push({ t: sim.time, side: holder, text: name + ' taken', x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
+        if (bridge.owner === 1 - holder) sim.events.push({ t: sim.time, side: 1 - holder, text: name + ' lost to the enemy', x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
+      }
+      bridge.owner = holder;
+    }
+  }
+  // "the bridge at Kesselhof" or "the north road bridge".
+  function bridgeName(sim, bridge) {
+    if (bridge.kind === 'pontoon') return 'The pontoon bridge';
+    return 'The ' + (bridge.name || 'bridge');
+  }
+  // Road bridges and pontoons that men can use or fight over.
+  const crossings = sim => (sim.bridges || []).filter(bridge => bridge.kind !== 'rail');
+  // The bridge nearest a point, within reach (rail bridges left out unless asked for).
+  function bridgeNear(sim, x, y, reach, withRail) {
+    let best = null, bestDist = reach;
+    for (const bridge of sim.bridges || []) if (withRail || bridge.kind !== 'rail') { const d = pointSegmentDist(x, y, bridge.ends[0], bridge.ends[1]); if (d < bestDist) { bestDist = d; best = bridge; } }
+    return best;
+  }
+  // Where a pontoon bridge would go if floated across the river at (x, y): the shortest way over, bank to bank.
+  function pontoonSpan(sim, x, y) {
+    if (waterAt(sim, x, y) !== WATER_RIVER) {
+      // Clicked on the bank: look for the river right beside it.
+      let found = null; for (let reach = 10; reach <= 50 && !found; reach += 10) for (let k = 0; k < 12 && !found; k++) { const angle = k / 12 * Math.PI * 2, px = x + Math.cos(angle) * reach, py = y + Math.sin(angle) * reach; if (waterAt(sim, px, py) === WATER_RIVER) found = { x: px, y: py }; }
+      if (!found) return null; x = found.x; y = found.y;
+    }
+    let best = null;
+    for (let k = 0; k < 24; k++) {
+      const angle = k / 24 * Math.PI, ux = Math.cos(angle), uy = Math.sin(angle);
+      let back = 0, ahead = 0;
+      while (back < 200 && waterAt(sim, x - ux * back, y - uy * back) === WATER_RIVER) back += 3;
+      while (ahead < 200 && waterAt(sim, x + ux * ahead, y + uy * ahead) === WATER_RIVER) ahead += 3;
+      if (back >= 200 || ahead >= 200) continue;
+      const span = back + ahead;
+      if (!best || span < best.span) best = { span, a: { x: x - ux * (back + 4), y: y - uy * (back + 4) }, b: { x: x + ux * (ahead + 4), y: y + uy * (ahead + 4) } };
+    }
+    return best;
+  }
+  // Float a pontoon bridge, with short tracks from each bank to the nearest road there, so supply can use it.
+  function buildPontoon(sim, side, span) {
+    const bridge = addBridge(sim, 'pontoon', span.a, span.b, null, side);
+    if (!bridge) return null;
+    markNavWater(sim);
+    for (const end of bridge.ends) {
+      const road = roadPointNear(sim, end.x, end.y, C.PONTOON_TRACK);
+      if (road && dist(road.x, road.y, end.x, end.y) > 30 && !waterBetween(sim, road.x, road.y, end.x, end.y)) addLane(sim, 'engineer', side, layLane(sim, road.x, road.y, end.x, end.y), false);
+    }
+    addLane(sim, 'engineer', side, [bridge.ends[0], { x: bridge.x, y: bridge.y }, bridge.ends[1]], true);
+    sim.netDirty = true;
+    return bridge;
+  }
+  function setBridge(sim, bridge, intact) {
+    bridge.intact = intact; sim.netDirty = true;
+    for (const side of [0, 1]) if (!sim.sight || !sim.sight[side] || seen(sim.sight[side], bridge.x, bridge.y)) bridge.known[side] = intact;
+  }

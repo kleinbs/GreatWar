@@ -117,3 +117,38 @@
     return best;
   }
 
+
+  // (Brian 12-08) Bridges decide river battles: the side that holds the crossings can supply its armies over the
+  // river and attack across it; the other cannot. So the computer goes for every crossing it does not hold, as long
+  // as the enemy is not already sitting on it in strength, and digs in at the end of the bridge it reaches first.
+  // It knows a bridge only as it last saw it: one it believes blown is not worth a march (its engineers see to that).
+  function pickBridge(ai, army, mine, foes) {
+    const sim = ai.sim; let best = null, bestScore = Infinity;
+    const crossings = Sim.crossings(sim); if (!crossings.length) return null;
+    // Keep at least half the armies for the rest of the fight.
+    const onBridges = mine.filter(friend => friend !== army && (friend.ai.bridge != null || holdsBridge(ai, friend))).length;
+    if (onBridges >= Math.ceil(mine.length / 2)) return null;
+    for (const bridge of crossings) {
+      if (!bridge.known[ai.side] || bridge.owner === ai.side) continue;
+      if (army.ai.bridgeTried && army.ai.bridgeTried[bridge.id] > sim.time) continue;
+      if (mine.some(friend => friend !== army && friend.ai.bridge === bridge.id)) continue;
+      const myDist = Sim.dist(army.x, army.y, bridge.x, bridge.y); if (myDist > 1600) continue;
+      // Held by the enemy in strength (as far as we know): that is a job for an attack, not a march.
+      const defenders = foes.reduce((men, foe) => men + (foeDist([foe], bridge.x, bridge.y) < C.BRIDGE_HOLD + 120 ? foe.dots.length : 0), 0);
+      if (defenders > army.dots.length * 0.8) continue;
+      const score = myDist - (bridge.ref && bridge.ref.road != null ? 500 : 250) - (bridge.owner === 1 - ai.side ? 150 : 0);
+      if (score < bestScore) { bestScore = score; best = bridge; }
+    }
+    return best;
+  }
+  // Where to dig in to hold a bridge: off the end of it on the bank the army is on.
+  function bridgeSpot(ai, army, bridge) {
+    const sim = ai.sim, ends = bridge.ends.map((end, k) => { const sign = k === 0 ? -1 : 1; return { x: end.x + Math.cos(bridge.angle) * sign * 70, y: end.y + Math.sin(bridge.angle) * sign * 70 }; });
+    ends.sort((first, second) => (Sim.waterBetween(sim, army.x, army.y, first.x, first.y) - Sim.waterBetween(sim, army.x, army.y, second.x, second.y)) || (Sim.dist(army.x, army.y, first.x, first.y) - Sim.dist(army.x, army.y, second.x, second.y)));
+    return ends[0];
+  }
+  // Is this army holding one of our bridges (dug in beside it)?
+  function holdsBridge(ai, army) {
+    const sim = ai.sim;
+    return (army.entrenched || army.digging) && Sim.crossings(sim).some(bridge => bridge.owner === ai.side && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 60);
+  }

@@ -13,7 +13,7 @@
     if (column && onRoad(sim, x, y)) return C.ROAD_SPEED;
     const trackSpeed = trackPace(sim, x, y);
     const rise = (heightAt(sim, x + ux * 24, y + uy * 24) - heightAt(sim, x, y)) / 24;
-    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12));
+    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12)) * (inStream(sim, x + ux * 8, y + uy * 8) ? C.STREAM_SLOW : 1);
   }
   // How much a dirt track worn in by convoys speeds things up here: 1 where there is none.
   function trackWear(sim, x, y) {
@@ -37,8 +37,11 @@
   function route(sim, x0, y0, x1, y1) {
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
-    const start = cell(x0, y0), goal = cell(x1, y1);
+    const start = cell(x0, y0); let goal = cell(x1, y1);
     if (start === goal) return [{ x: x1, y: y1 }];
+    const water = sim.nav.water, wet = square => water && navBlocked(sim, square);
+    // A destination out in a river: go to the bank instead.
+    if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
     // Forest thickness of a route square: the mean of the forest squares inside it.
     const forest = sim.forest, woodCell = (i, j) => {
       if (!forest) return 0;
@@ -59,24 +62,42 @@
         if (!di && !dj) continue;
         const nextCol = squareCol + di, nextRow = squareRow + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
         const neighbor = nextRow * cols + nextCol, stepLength = cellSize * (di && dj ? 1.414 : 1);
-        const pace = roadYs[square] >= 0 && roadYs[neighbor] >= 0 ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow));
+        // Rivers: no way across but a bridge, and no slipping between two river squares on the diagonal.
+        if (water && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
+        const onRoadBoth = roadYs[square] >= 0 && roadYs[neighbor] >= 0;
+        const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
         const newCost = soFar + stepLength / pace;
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
+    if (prev[goal] < 0 && water && sim.water.rivers) {
+      // No way over (every bridge on that river is down): go as near as the river lets us.
+      let nearest = -1, nearestDist = Infinity;
+      for (let square = 0; square < cellCount; square++) if (cost[square] < Infinity) { const d = Math.hypot((square % cols + 0.5) * cellSize - x1, (((square / cols) | 0) + 0.5) * cellSize - y1); if (d < nearestDist) { nearestDist = d; nearest = square; } }
+      if (nearest < 0 || nearest === start) return [{ x: x0, y: y0 }];
+      goal = nearest; x1 = (goal % cols + 0.5) * cellSize; y1 = (((goal / cols) | 0) + 0.5) * cellSize;
+    }
     if (prev[goal] < 0) return [{ x: x1, y: y1 }];
     const cells = []; for (let square = goal; square >= 0; square = prev[square]) cells.push(square); cells.reverse();
     // Squares on a road become points exactly on it, so the column really marches along the road.
-    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
+    const onDeck = square => {
+      // A square on a bridge: the point is on the deck, so the column really crosses on the bridge.
+      const bridge = water && sim.nav.bridgeOf[square] ? bridgeById(sim, sim.nav.bridgeOf[square]) : null; if (!bridge) return null;
+      const centerX = (square % cols + 0.5) * cellSize, centerY = (((square / cols) | 0) + 0.5) * cellSize, [from, to] = bridge.ends, dx = to.x - from.x, dy = to.y - from.y;
+      const t = clamp(((centerX - from.x) * dx + (centerY - from.y) * dy) / (dx * dx + dy * dy), 0, 1);
+      return { x: from.x + dx * t, y: from.y + dy * t, c: cost[square], road: true };
+    };
+    const points = cells.map(square => { const deck = onDeck(square); if (deck) return deck; const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
     points[0] = { x: x0, y: y0, c: 0, road: false }; points[points.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
     // Straighten: skip ahead to the furthest point that can be reached directly at no real loss of time.
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
       if (roadYs[square] >= 0 && onRoad(sim, x, y)) return C.ROAD_PLAN;
-      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y));
+      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y)) * (inStream(sim, x, y) ? C.STREAM_SLOW : 1);
     };
     const direct = (from, to) => {
       const span = dist(from.x, from.y, to.x, to.y), ux = (to.x - from.x) / span, uy = (to.y - from.y) / span; let time = 0;
+      if (water && waterBetween(sim, from.x, from.y, to.x, to.y)) return Infinity;
       for (let along = 0; along < span; along += 30) time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy);
       return time;
     };

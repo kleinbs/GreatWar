@@ -20,6 +20,7 @@
       if (troops <= guns) enemy = army.near; else gun = army.gunNear;
     }
     const reach = enemy ? bodyDist(army, enemy).d : dist(army.x, army.y, gun.x, gun.y);
+    if (riverInTheWay(sim, army, enemy ? bodyDist(army, enemy).pt : gun)) return false;     // nobody charges across a river
     if (reach > C.OPEN_CHARGE_RANGE + 50) return false;
     if (army.mode === 'column') deploy(sim, army, enemy || { mode: 'line', x: gun.x, y: gun.y });
     army.order = null; army.withdraw = false; army.chargedAt = sim.time;
@@ -36,6 +37,7 @@
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
     if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
     if (!enemy || enemyDist > C.CHARGE_RANGE || army.dots.length < 24) return false;
+    if (riverInTheWay(sim, army, enemyPoint)) return false;                    // nobody charges across a river
     if (chargeWait(sim, army) > 0) return false;
     army.chargedAt = sim.time;
     const going = [], staying = [];
@@ -251,4 +253,11 @@
     if (work) { const point = closestOnLine(work, x, y); x = point.x; y = point.y; }
     army.fallback = { x, y, work: work ? work.id : null };
     return true;
+  }
+
+  // (12-08) A river between an army and the spot it would charge: men cannot charge across it.
+  function riverInTheWay(sim, army, point) {
+    if (!point || !sim.water || !sim.water.rivers) return false;
+    const fromX = army.x + Math.cos(army.facing) * bendAt(army, 0), fromY = army.y + Math.sin(army.facing) * bendAt(army, 0);
+    return waterBetween(sim, fromX, fromY, point.x, point.y);
   }
