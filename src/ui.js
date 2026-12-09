@@ -12,7 +12,8 @@
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
-  let sim, ai, seed = Math.floor(Math.random() * 1e6) + 1;
+  // A battle's map comes from its seed: ?seed=123 in the address replays that map (handy for testing and sharing a map).
+  let sim, ai, seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6) + 1;
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -188,6 +189,7 @@
     noteMarks();
     if (marks) ctx.drawImage(marks.cv, 0, 0, C.W, C.H);               // craters sit under the contours so hill heights stay readable
     drawForest();                                                   // woods too: contours run over the trees, as on a staff map
+    drawWater();                                                    // rivers and streams
     ctx.lineCap = 'round';
     terrain.lines.forEach((path, contourNumber) => {
       const heavy = contourNumber % 3 === 2;                                    // every third contour is drawn heavier
@@ -207,6 +209,89 @@
     ctx.lineCap = 'butt';
   }
 
+// FILE ui/rivers.js : drawing rivers, streams and bridges (stone road bridges, railway bridges, blown bridges, pontoons).
+  // Water is drawn with the ground, under the contours; bridges go over the roads. A side draws each bridge as it
+  // last saw it (Sim keeps bridge.known per side), so a bridge blown out of sight still looks whole.
+  const WATER = { bank: 'rgba(92,86,52,0.55)', river: '#5d8aa6', riverLight: 'rgba(176,206,222,0.55)', stream: '#6b9ab5', streamEdge: 'rgba(70,96,70,0.55)' };
+  function waterPath(waterway) {
+    const path = new Path2D(), points = waterway.pts;
+    path.moveTo(points[0].x, points[0].y);
+    for (let k = 1; k < points.length; k++) path.lineTo(points[k].x, points[k].y);
+    return path;
+  }
+  function drawWater() {
+    if (!sim.waterways || !sim.waterways.length) return;
+    if (!terrain.water) terrain.water = sim.waterways.map(waterway => ({ kind: waterway.kind, width: waterway.width, path: waterPath(waterway) }));
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, C.W, C.H); ctx.clip();          // the water runs on off the map
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // Streams first, so where one runs into a river the river's banks lie over its mouth.
+    for (const water of terrain.water) if (water.kind === 'stream') {
+      ctx.strokeStyle = WATER.streamEdge; ctx.lineWidth = water.width + 3; ctx.stroke(water.path);
+      ctx.strokeStyle = WATER.stream; ctx.lineWidth = water.width; ctx.stroke(water.path);
+      ctx.strokeStyle = WATER.riverLight; ctx.lineWidth = Math.max(1, water.width * 0.18); ctx.stroke(water.path);
+    }
+    for (const water of terrain.water) if (water.kind === 'river') {
+      ctx.strokeStyle = WATER.bank; ctx.lineWidth = water.width + 10; ctx.stroke(water.path);
+      ctx.strokeStyle = WATER.river; ctx.lineWidth = water.width; ctx.stroke(water.path);
+      ctx.strokeStyle = WATER.riverLight; ctx.lineWidth = water.width * 0.22; ctx.setLineDash([26, 18]); ctx.stroke(water.path); ctx.setLineDash([]);
+    }
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter'; ctx.restore();
+  }
+  // Bridges, over the roads.
+  function drawBridges() {
+    if (!sim.bridges || !sim.bridges.length) return;
+    const onePixel = 1 / cam.scale;
+    for (const bridge of sim.bridges) {
+      const to = bridge.ends[1], acrossX = -Math.sin(bridge.angle), acrossY = Math.cos(bridge.angle);
+      const standing = bridge.known[0];
+      ctx.save(); ctx.translate(bridge.x, bridge.y); ctx.rotate(bridge.angle);
+      const half = bridge.length / 2;
+      if (bridge.kind === 'pontoon') {
+        // Boats moored side by side across the river, planks laid over them.
+        if (standing) {
+          for (let along = -half + 8; along <= half - 8; along += 11) { ctx.fillStyle = '#4a3b2a'; ctx.beginPath(); ctx.ellipse(along, 0, 4.2, 13, 0, 0, 7); ctx.fill(); }
+          ctx.fillStyle = '#b79a6a'; ctx.fillRect(-half, -5, bridge.length, 10);
+          ctx.strokeStyle = 'rgba(70,52,30,0.8)'; ctx.lineWidth = 1; for (let along = -half; along <= half; along += 5) { ctx.beginPath(); ctx.moveTo(along, -5); ctx.lineTo(along, 5); ctx.stroke(); }
+        } else {
+          for (let along = -half + 8; along <= half - 8; along += 22) { ctx.fillStyle = 'rgba(60,48,34,0.7)'; ctx.beginPath(); ctx.ellipse(along + 3, 6, 4, 10, 0.6, 0, 7); ctx.fill(); }
+        }
+      } else if (bridge.kind === 'rail' && standing) {
+        ctx.fillStyle = '#3b3a38'; ctx.fillRect(-half, -6, bridge.length, 12);
+        ctx.strokeStyle = '#7a7672'; ctx.lineWidth = 1.2; ctx.beginPath();
+        for (let along = -half; along < half; along += 8) { ctx.moveTo(along, -6); ctx.lineTo(along + 8, 6); ctx.moveTo(along + 8, -6); ctx.lineTo(along, 6); }
+        ctx.stroke();
+      } else if (standing) {
+        // A stone road bridge: a pale deck with a parapet on each side.
+        ctx.fillStyle = '#d8cfb2'; ctx.fillRect(-half, -7, bridge.length, 14);
+        ctx.fillStyle = '#7d7463'; ctx.fillRect(-half, -9, bridge.length, 3); ctx.fillRect(-half, 6, bridge.length, 3);
+      } else {
+        // Blown: the water shows through, stumps of the deck on each bank and rubble in the stream.
+        ctx.fillStyle = WATER.river; ctx.fillRect(-half + 12, -10, bridge.length - 24, 20);
+        ctx.fillStyle = bridge.kind === 'rail' ? '#3b3a38' : '#7d7463'; ctx.fillRect(-half, -8, 14, 16); ctx.fillRect(half - 14, -8, 14, 16);
+        ctx.fillStyle = '#5e574b'; for (const [x, y, r] of [[-half * 0.35, 3, 3.5], [-half * 0.1, -4, 2.6], [half * 0.2, 2, 3.2], [half * 0.45, -3, 2.2]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+      }
+      ctx.restore();
+      // Who holds it: a small pennant at the bridge, in the holder's colour, where you can see it (always for yours).
+      if (bridge.owner >= 0 && (bridge.owner === 0 || canSee(bridge.x, bridge.y))) {
+        const poleX = to.x + acrossX * 16, poleY = to.y + acrossY * 16, size = Math.max(1, onePixel * 1.4);
+        ctx.strokeStyle = '#3a2f22'; ctx.lineWidth = 1.5 * size; ctx.beginPath(); ctx.moveTo(poleX, poleY); ctx.lineTo(poleX, poleY - 20 * size); ctx.stroke();
+        ctx.fillStyle = COLOURS.side[bridge.owner]; ctx.beginPath(); ctx.moveTo(poleX, poleY - 20 * size); ctx.lineTo(poleX + 12 * size, poleY - 16 * size); ctx.lineTo(poleX, poleY - 12 * size); ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+  // Names of bridges, when zoomed in: "Bridge at Kesselhof · held by you" or "· blown".
+  function bridgeLabels() {
+    if (!sim.bridges || cam.scale < 0.75) return;
+    ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    for (const bridge of sim.bridges) {
+      const state = !bridge.known[0] ? 'blown' : bridge.owner === 0 ? 'yours' : bridge.owner === 1 && canSee(bridge.x, bridge.y) ? 'enemy' : '';
+      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + state : '');
+      const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;
+      ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
+      ctx.fillStyle = state === 'blown' ? '#ffd27a' : state === 'yours' ? '#bcd3f2' : state === 'enemy' ? '#f3c0b8' : '#e6ecd8'; ctx.fillText(text, point.x, labelY + 0.5);
+    }
+    ctx.textAlign = 'start';
+  }
   // FILE ui/camera.js : camera pan, zoom and screen/world conversion.
   /* ---------- camera ---------- */
   function resize() {
@@ -320,6 +405,50 @@
     return { x: army.x + acrossX * along + Math.cos(army.facing) * bend, y: army.y + acrossY * along + Math.sin(army.facing) * bend };
   }
 
+// FILE ui/badges.js : unit type badges (infantry, engineers, artillery) drawn beside each map label.
+  // Badges follow the old staff-map style: a framed box in the side's colour with the arm of
+  // service drawn inside. Infantry: a cross from corner to corner. Engineers: a bridge with three
+  // legs. Artillery: a solid ball. They are drawn in screen space, like the labels, so they keep
+  // the same size at every zoom and stay readable on a phone.
+  const BADGE_WIDTH = 24, BADGE_HEIGHT = 17, BADGE_GAP = 4;
+  const BADGE_FILL = ['#2b5c9e', '#a8352b'], BADGE_FRAME = '#f4ecd2', BADGE_MARK = '#fbf6e6';
+  function badgeKind(unit) {
+    if (unit.kind === 'gun' || unit.gun) return 'artillery';
+    if (unit.engineer) return 'engineer';
+    return 'infantry';
+  }
+  // Draws one badge whose right edge sits at rightX, centred on y. Returns its left edge.
+  function drawBadge(kind, side, rightX, y, alpha = 1) {
+    const left = rightX - BADGE_WIDTH, top = y - BADGE_HEIGHT / 2, inset = 4;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = 'rgba(14,18,15,0.55)';                       // a soft shadow so it lifts off the map
+    ctx.beginPath(); ctx.roundRect(left + 1, top + 1.5, BADGE_WIDTH, BADGE_HEIGHT, 2.5); ctx.fill();
+    ctx.fillStyle = BADGE_FILL[side];
+    ctx.beginPath(); ctx.roundRect(left, top, BADGE_WIDTH, BADGE_HEIGHT, 2.5); ctx.fill();
+    ctx.strokeStyle = BADGE_FRAME; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = BADGE_MARK; ctx.fillStyle = BADGE_MARK; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const innerLeft = left + inset, innerRight = rightX - inset, innerTop = top + inset - 0.5, innerBottom = top + BADGE_HEIGHT - inset + 0.5, middleX = left + BADGE_WIDTH / 2;
+    ctx.beginPath();
+    if (kind === 'infantry') {
+      ctx.moveTo(innerLeft, innerTop); ctx.lineTo(innerRight, innerBottom);
+      ctx.moveTo(innerRight, innerTop); ctx.lineTo(innerLeft, innerBottom);
+      ctx.stroke();
+    } else if (kind === 'engineer') {
+      const barY = innerTop + 1.5;
+      ctx.moveTo(innerLeft + 1, innerBottom); ctx.lineTo(innerLeft + 1, barY); ctx.lineTo(innerRight - 1, barY); ctx.lineTo(innerRight - 1, innerBottom);
+      ctx.moveTo(middleX, barY); ctx.lineTo(middleX, innerBottom);
+      ctx.stroke();
+    } else {
+      ctx.arc(middleX, y, 3.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return left;
+  }
+  // Where a badge goes: just left of a label box that is centred on labelX and labelWidth wide.
+  function badgeBesideLabel(unit, labelX, labelWidth, labelY, alpha = 1) {
+    return drawBadge(badgeKind(unit), unit.side, labelX - labelWidth / 2 - BADGE_GAP, labelY, alpha);
+  }
   // FILE ui/artillery.js : drawing batteries, their camps and shell bursts.
   /* ---------- artillery ---------- */
   function drawGuns(now) {
@@ -425,6 +554,7 @@
       const width = ctx.measureText(text).width + 10;
       ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = gun.side === 0 ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center'; ctx.fillText(text, point.x, labelY + 0.5);
+      badgeBesideLabel(gun, point.x, width, labelY);
     }
   }
 
@@ -463,7 +593,7 @@
   function snapshot(unit) {
     const points = unit.dots ? unit.dots.filter((_, i) => i % 2 === 0).map(dot => ({ x: dot.x, y: dot.y })) : [{ x: unit.x, y: unit.y }];
     let x = 0, y = 0; points.forEach(point => { x += point.x; y += point.y; });
-    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army' };
+    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army', engineer: !!unit.engineer };
   }
   function updateGhosts() {
     const units = [...sim.armies, ...sim.guns, ...sim.planes];
@@ -497,6 +627,7 @@
       ctx.globalAlpha = Math.max(0.25, fade);
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = '#e8b4ab'; ctx.font = 'italic 600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText(text, point.x, labelY + 0.5);
+      if (ghost.kind !== 'plane') badgeBesideLabel(ghost, point.x, width, labelY, 0.7);
       ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
     }
     ctx.globalAlpha = 1;
@@ -626,7 +757,8 @@
     const mainAngle = Math.atan2(Sim.roadY(road, town.x + 20) - Sim.roadY(road, town.x - 20), 40);
     const ROOFS = ['#8a5a44', '#7b6252', '#94705a', '#6f5546', '#857565'];
     const streets = [], houses = [];
-    const clear = (x, y) => sim.roads.every(road => Math.abs(y - Sim.roadY(road, x)) > 9) && Math.abs(x - Sim.railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < 13);
+    const dryAround = (x, y) => { for (let k = 0; k < 8; k++) if (Sim.waterAt(sim, x + Math.cos(k * 0.785) * 11, y + Math.sin(k * 0.785) * 11)) return false; return !Sim.waterAt(sim, x, y); };
+    const clear = (x, y) => dryAround(x, y) && sim.roads.every(road => Math.abs(y - Sim.roadY(road, x)) > 9) && Math.abs(x - Sim.railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < 13);
     // Houses down both sides of a street from (x, y) along angle a for len; `keep` thins them out.
     const row = (x, y, angle, length, keep, drawn) => {
       const dirX = Math.cos(angle), dirY = Math.sin(angle);
@@ -666,6 +798,12 @@
     const churchX = churchPoint.x - Math.sin(mainAngle) * churchSide * 34, churchY = churchPoint.y + Math.cos(mainAngle) * churchSide * 34;
     for (let i = houses.length - 1; i >= 0; i--) if (Math.hypot(houses[i].x - churchX, houses[i].y - churchY) < 20) houses.splice(i, 1);
     houses.push({ x: churchX, y: churchY, w: 24, d: 11, a: mainAngle, c: '#6a6a66' }, { x: churchX + Math.cos(mainAngle) * 14, y: churchY + Math.sin(mainAngle) * 14, w: 9, d: 9, a: mainAngle, c: '#4f4f4c' });
+    // (12-08) Rivers and streams through the town: no building stands in the water, and a street stops at the bank.
+    for (let i = houses.length - 1; i >= 0; i--) if (!dryAround(houses[i].x, houses[i].y)) houses.splice(i, 1);
+    for (const street of streets) {
+      const length = Math.hypot(street[2] - street[0], street[3] - street[1]);
+      for (let along = 0; along <= length; along += 4) { const x = street[0] + (street[2] - street[0]) * along / length, y = street[1] + (street[3] - street[1]) * along / length; if (Sim.waterAt(sim, x, y)) { street[2] = x; street[3] = y; break; } }
+    }
     const plan = { streets, houses };
     townPlans.set(town.id, plan); return plan;
   }
@@ -823,7 +961,7 @@
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
-  const JOB_ICON = { road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
+  const JOB_ICON = { blowBridge: '✖', fixBridge: '⚒', pontoon: '≈', road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
   // While picking a job: what would happen at the spot under the mouse.
   function drawJobPreview() {
     if (!ENG_MODES[armed] || !hover) return;
@@ -842,8 +980,11 @@
       return;
     }
     const plan = Sim.planJob(sim, engineer, ENG_MODES[armed], to.x, to.y);
+    // A pontoon bridge: show where it would float, bank to bank.
+    if (plan.job && plan.job.kind === 'pontoon') { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 10 * Math.max(0.5, size); ctx.setLineDash([5 * size, 4 * size]); ctx.beginPath(); ctx.moveTo(plan.job.a.x, plan.job.a.y); ctx.lineTo(plan.job.b.x, plan.job.b.y); ctx.stroke(); ctx.setLineDash([]); }
     ctx.strokeStyle = plan.job ? COLOURS.sel : '#e0453a'; ctx.lineWidth = 2 * size;
     ctx.beginPath(); ctx.arc(plan.job ? plan.job.x : to.x, plan.job ? plan.job.y : to.y, 16 * size, 0, 7); ctx.stroke();
+    if (plan.job) { const verb = { blowBridge: 'Blow the bridge', fixBridge: 'Repair the bridge', pontoon: 'Pontoon bridge', break: 'Break the road', repair: 'Repair the road' }[plan.job.kind]; if (verb) { ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(22,27,23,0.85)'; ctx.strokeText(verb, plan.job.x, plan.job.y - 24 * size); ctx.fillStyle = '#fff2b0'; ctx.fillText(verb, plan.job.x, plan.job.y - 24 * size); ctx.textAlign = 'start'; } }
   }
 
   // The engineer orders. Each mode is a job kind: the next click (or drag) on the map gives it.
@@ -883,13 +1024,13 @@
   function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
   const ENG_HINT = {
     road: 'Drag from a road to where the new road should go · it bends round hills · Shift adds to the queue · Esc cancels',
-    roadwork: 'Click a road to break it there, or a broken stretch to repair it · Shift adds to the queue · Esc cancels',
+    roadwork: 'Click a road to break it, a broken stretch to repair it, a bridge to blow or repair it, or open river to float a pontoon bridge · Shift adds to the queue · Esc cancels',
     trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Shift adds to the queue · Esc cancels',
     engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Shift adds to the queue · Esc cancels',
     engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Shift adds to the queue · Esc cancels',
     depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Shift adds to the queue · Esc cancels'
   };
-  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'BREAK OR REPAIR A ROAD', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
+  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'ROADS AND BRIDGES', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
   // What a company is doing, for its card and the panel.
   function jobText(army) {
     const job = army.job, waiting = army.jobQueue ? army.jobQueue.length : 0, more = waiting ? ' · ' + waiting + ' queued' : '';
@@ -1018,6 +1159,7 @@
     ctx.lineCap = 'butt';
     drawLanes();
     drawBreaks();
+    drawBridges();
     drawMarks();
     drawTracks();
     drawWorks();
@@ -1241,6 +1383,7 @@
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
       if (army.hillHeight > 0.25) text += (text ? ' · ' : '') + '▲';
       if (army.wood > 0.3) text += (text ? ' · ' : '') + '♣';
+      if (army.stream > 0.15 && army.mode === 'line') text += (text ? ' · ' : '') + 'in a stream';
       if (army.rear) text += (text ? ' · ' : '') + 'hit from the rear';
       else if (army.flanked) text += (text ? ' · ' : '') + 'flanked';
       if (army.supplyShortfall > 0.5) text += (text ? ' · ' : '') + 'cut off';
@@ -1254,8 +1397,9 @@
       const danger = own && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
-      if (danger) {                                   // a warning badge beside the label
-        const r = 8, badgeX = labelX - w / 2 - r - 3;
+      const typeBadgeLeft = badgeBesideLabel(army, labelX, w, labelY);   // infantry or engineers
+      if (danger) {                                   // a warning badge beside the type badge
+        const r = 8, badgeX = typeBadgeLeft - r - 3;
         ctx.fillStyle = '#d8594d'; ctx.beginPath(); ctx.arc(badgeX, labelY, r * (1 + 0.12 * Math.sin(now / 160)), 0, 7); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 12px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText('!', badgeX, labelY + 0.5);
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
@@ -1269,7 +1413,7 @@
       }
     }
 
-    gunLabels(); planeLabels(); ghostLabels();
+    bridgeLabels(); gunLabels(); planeLabels(); ghostLabels();
     drawMarkers(now);
     if (drag && drag.box) {
       ctx.strokeStyle = COLOURS.sel; ctx.fillStyle = 'rgba(242,194,48,0.10)'; ctx.lineWidth = 1;

@@ -37,6 +37,7 @@
     ctx.lineCap = 'butt';
     drawLanes();
     drawBreaks();
+    drawBridges();
     drawMarks();
     drawTracks();
     drawWorks();
@@ -260,6 +261,7 @@
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
       if (army.hillHeight > 0.25) text += (text ? ' · ' : '') + '▲';
       if (army.wood > 0.3) text += (text ? ' · ' : '') + '♣';
+      if (army.stream > 0.15 && army.mode === 'line') text += (text ? ' · ' : '') + 'in a stream';
       if (army.rear) text += (text ? ' · ' : '') + 'hit from the rear';
       else if (army.flanked) text += (text ? ' · ' : '') + 'flanked';
       if (army.supplyShortfall > 0.5) text += (text ? ' · ' : '') + 'cut off';
@@ -273,8 +275,9 @@
       const danger = own && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
-      if (danger) {                                   // a warning badge beside the label
-        const r = 8, badgeX = labelX - w / 2 - r - 3;
+      const typeBadgeLeft = badgeBesideLabel(army, labelX, w, labelY);   // infantry or engineers
+      if (danger) {                                   // a warning badge beside the type badge
+        const r = 8, badgeX = typeBadgeLeft - r - 3;
         ctx.fillStyle = '#d8594d'; ctx.beginPath(); ctx.arc(badgeX, labelY, r * (1 + 0.12 * Math.sin(now / 160)), 0, 7); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 12px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText('!', badgeX, labelY + 0.5);
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
@@ -288,7 +291,7 @@
       }
     }
 
-    gunLabels(); planeLabels(); ghostLabels();
+    bridgeLabels(); gunLabels(); planeLabels(); ghostLabels();
     drawMarkers(now);
     if (drag && drag.box) {
       ctx.strokeStyle = COLOURS.sel; ctx.fillStyle = 'rgba(242,194,48,0.10)'; ctx.lineWidth = 1;

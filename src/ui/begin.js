@@ -11,7 +11,8 @@
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
-  let sim, ai, seed = Math.floor(Math.random() * 1e6) + 1;
+  // A battle's map comes from its seed: ?seed=123 in the address replays that map (handy for testing and sharing a map).
+  let sim, ai, seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6) + 1;
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at

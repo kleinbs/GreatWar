@@ -131,6 +131,42 @@ const AI = (() => {
     return best;
   }
 
+
+  // (Brian 12-08) Bridges decide river battles: the side that holds the crossings can supply its armies over the
+  // river and attack across it; the other cannot. So the computer goes for every crossing it does not hold, as long
+  // as the enemy is not already sitting on it in strength, and digs in at the end of the bridge it reaches first.
+  // It knows a bridge only as it last saw it: one it believes blown is not worth a march (its engineers see to that).
+  function pickBridge(ai, army, mine, foes) {
+    const sim = ai.sim; let best = null, bestScore = Infinity;
+    const crossings = Sim.crossings(sim); if (!crossings.length) return null;
+    // Keep at least half the armies for the rest of the fight.
+    const onBridges = mine.filter(friend => friend !== army && (friend.ai.bridge != null || holdsBridge(ai, friend))).length;
+    if (onBridges >= Math.ceil(mine.length / 2)) return null;
+    for (const bridge of crossings) {
+      if (!bridge.known[ai.side] || bridge.owner === ai.side) continue;
+      if (army.ai.bridgeTried && army.ai.bridgeTried[bridge.id] > sim.time) continue;
+      if (mine.some(friend => friend !== army && friend.ai.bridge === bridge.id)) continue;
+      const myDist = Sim.dist(army.x, army.y, bridge.x, bridge.y); if (myDist > 1600) continue;
+      // Held by the enemy in strength (as far as we know): still go and dig in at our end of it, facing them, so a
+      // planned assault can go over the bridge from there (playtest 14), but after the bridges nobody holds.
+      const defenders = foes.reduce((men, foe) => men + (foeDist([foe], bridge.x, bridge.y) < C.BRIDGE_HOLD + 120 ? foe.dots.length : 0), 0);
+      const strong = defenders > army.dots.length * 0.8;
+      const score = myDist - (bridge.ref && bridge.ref.road != null ? 500 : 250) - (bridge.owner === 1 - ai.side ? 150 : 0) + (strong ? 600 : 0);
+      if (score < bestScore) { bestScore = score; best = bridge; }
+    }
+    return best;
+  }
+  // Where to dig in to hold a bridge: off the end of it on the bank the army is on.
+  function bridgeSpot(ai, army, bridge) {
+    const sim = ai.sim, ends = bridge.ends.map((end, k) => { const sign = k === 0 ? -1 : 1; return { x: end.x + Math.cos(bridge.angle) * sign * 70, y: end.y + Math.sin(bridge.angle) * sign * 70 }; });
+    ends.sort((first, second) => (Sim.waterBetween(sim, army.x, army.y, first.x, first.y) - Sim.waterBetween(sim, army.x, army.y, second.x, second.y)) || (Sim.dist(army.x, army.y, first.x, first.y) - Sim.dist(army.x, army.y, second.x, second.y)));
+    return ends[0];
+  }
+  // Is this army holding one of our bridges (dug in beside it)?
+  function holdsBridge(ai, army) {
+    const sim = ai.sim;
+    return (army.entrenched || army.digging) && Sim.crossings(sim).some(bridge => bridge.owner === ai.side && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 60);
+  }
   // FILE ai/support.js : battery positions and targets, shopping, aircraft and batteries.
   // A spot for a battery: behind our army that is closest to the enemy, far enough back to be out of
   // rifle range with room to spare, close enough that the enemy is well inside the guns' reach.
@@ -382,6 +418,8 @@ const AI = (() => {
       if (!assault.length) continue;
       let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
       const stretch = Sim.makeStretch(foe, x, y);
+      // No attack across open river: the men cannot cross it. Over a standing bridge, yes (playtest 14): a bridgehead is worth taking.
+      if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, { x, y }, stretch)) continue;
       const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
       const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
       // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
@@ -390,7 +428,9 @@ const AI = (() => {
       const forecast = Sim.planForecast(sim, side, spec);
       if (!forecast || forecast.word === 'poor') continue;
       // The weakest stretch: thinly held, worn, no bunkers.
-      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe));
+      // A trench holding a bridge is worth more than any other: taking it opens the crossing.
+      const onBridge = Sim.crossings(sim).some(bridge => bridge.owner === foe.side && Sim.dist(bridge.x, bridge.y, foe.x, foe.y) < C.BRIDGE_HOLD + 120);
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
       if (!best || score > best.score) best = { score: score, spec, foe };
     }
     if (!best) return;
@@ -399,7 +439,7 @@ const AI = (() => {
     const reserve = holding.filter(army => !assault.includes(army.id) && !army.ai.raid && (!army.intel.near || army.intel.nearDist > 700) && !Sim.planWhy(sim, side, foe, army, 'follow'))[0];
     if (reserve) {
       best.spec.follow = reserve.id;
-      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: target.owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: depot.owner })));
+      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: target.owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: depot.owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })));
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }
@@ -461,7 +501,7 @@ const AI = (() => {
     const strengthNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
     for (const company of engineers) {
       // Caught in a fight at its work: give the job up and pull back out of rifle range, unless it is wrecking a depot.
-      if (!company.rout && !(company.job && company.job.kind === 'wreck') && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
+      if (!company.rout && !(company.job && (company.job.kind === 'wreck' || company.job.kind === 'fixBridge')) && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
         company.ai.pulledAt = sim.time;
         if (company.entrenched) continue;                  // dug in: it holds its trench like any army
         Sim.cancelJob(sim, company);
@@ -481,6 +521,26 @@ const AI = (() => {
       }
       // 2. A wrecked depot that is ours (or that nobody holds, behind our line): repair it.
       for (const depot of sim.depots) if (!done && depot.wrecked && known(depot.x, depot.y) && (depot.owner === side || (depot.owner < 0 && safe(depot.x, depot.y, 500))) && safe(depot.x, depot.y, 330) && clearWay(company, depot.x, depot.y)) done = give(company, 'depot', depot.x, depot.y);
+      // 2b. (12-08) Bridges. One we hold or nobody holds, with the enemy closing in, nobody of ours there and the
+      // enemy stronger round it: blow it before they cross. One we know is down on our side of things: repair it
+      // (it can be repaired under fire, slowly, so only a bridge we hold is worth that).
+      // A railway bridge only when we have no paying depot: otherwise it carries our own trains.
+      // (Playtest 14) It remembers what it did to each bridge, so it does not blow and repair the same one in a loop.
+      const bridgeLog = ai.bridgeLog || (ai.bridgeLog = {}), lately = (bridge, what) => sim.time - ((bridgeLog[bridge.id] || {})[what] || -1e9) < C.AI_BRIDGE_MEMORY;
+      for (const bridge of Sim.crossings(sim)) if (!done && bridge.known[side] && bridge.owner !== 1 - side && (bridge.kind !== 'rail' || !sim.rail.held[side]) && !lately(bridge, 'fixed')) {
+        const threat = foeDist(foes, bridge.x, bridge.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 80);
+        const outnumbered = strengthNear(foes, bridge.x, bridge.y, 700) > 1.3 * strengthNear(mine, bridge.x, bridge.y, 700);
+        if (threat < 550 && threat > 160 && !held && outnumbered && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 900 && (done = give(company, 'roadwork', bridge.x, bridge.y))) bridgeLog[bridge.id] = { blown: sim.time };
+      }
+      // Repair: not one we blew lately, nor while the enemy that made us blow it is still within reach of it.
+      for (const bridge of Sim.crossings(sim)) if (!done && !bridge.known[side] && !(bridgeLog[bridge.id] && bridgeLog[bridge.id].blown != null && (lately(bridge, 'blown') || !safe(bridge.x, bridge.y, 900)))
+        && (bridge.owner === side ? foeDist(foes, bridge.x, bridge.y) > C.FIRE * 0.6 : safe(bridge.x, bridge.y, 450)) && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 1600 && (done = give(company, 'roadwork', bridge.x, bridge.y))) bridgeLog[bridge.id] = { fixed: sim.time };
+      // 2c. An army of ours cut off behind a river: float a pontoon bridge on the way back to our side.
+      for (const army of mine) if (!done && !army.parent && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.pontoonAsked || -999) > 200) {
+        let spot = null;
+        for (let back = 40; back < 900 && !spot; back += 20) { const x = army.x + (side === 0 ? -back : back), y = army.y; if (Sim.waterAt(sim, x, y) === 2) spot = { x, y }; }
+        if (spot && !Sim.bridgeNear(sim, spot.x, spot.y, C.PONTOON_GAP, true) && safe(spot.x, spot.y, 350)) { done = give(company, 'roadwork', spot.x, spot.y); if (done) army.ai.pontoonAsked = sim.time; }
+      }
       // 3. (Dropped 12-07: a captured depot no longer needs a road back to its holder.)
       // 4. An army of ours that is cut off (a wide flank, a raid): a road out to it.
       for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {
@@ -570,7 +630,7 @@ const AI = (() => {
     else ai.stale += elapsed;
     // That only applies while there is an enemy in the open to go after. Against a dug-in line the computer holds its own.
     if (ai.stale > 120 && myTotal >= foeTotal * 0.9 && soft.length) {
-      const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45));   // never the one holding a hill
+      const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45) && !holdsBridge(ai, army));   // never the one holding a hill
       if (d) { Sim.entrench(sim, d); d.ai.target = null; }
       ai.stale = 60;
     }
@@ -614,9 +674,10 @@ const AI = (() => {
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
-        if (notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { Sim.entrench(sim, army); notes.target = null; }
+        const keepBridge = holdsBridge(ai, army) && army.intel.nearDist < 1400;          // a bridge is held while the enemy is about
+        if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { Sim.entrench(sim, army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
-        if (!army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
+        if (!keepBridge && !army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
         continue;
       }
       if (army.digging) { if (army.firing) anyEngaged = true; continue; }
@@ -646,7 +707,18 @@ const AI = (() => {
       }
       if (army.withdraw || (army.order && army.order.entrench)) continue;
 
-      // Towns first, while no fight is at hand: march in and dig in there. They pay points, and the railway towns hold the track.
+      // Bridges first: whoever holds the crossings can supply and attack over the river.
+      if (notes.bridge != null) notes.bridge = null;                               // the last attempt is over, one way or another
+      if (army.mode === 'column' && (!army.intel.near || army.intel.nearDist > 420)) {
+        const bridge = pickBridge(ai, army, mine, foes);
+        if (bridge) {
+          const spot = bridgeSpot(ai, army, bridge);
+          notes.bridge = bridge.id; (notes.bridgeTried = notes.bridgeTried || {})[bridge.id] = sim.time + 150; notes.target = null; notes.plan = null;
+          Sim.orderMove(sim, army, spot.x, spot.y, true);
+          continue;
+        }
+      }
+      // Towns next, while no fight is at hand: march in and dig in there. They pay points, and the railway towns hold the track.
       if (notes.town != null) notes.town = null;
       if (army.mode === 'column' && (!army.intel.near || army.intel.nearDist > 480)) {
         const place = pickTown(ai, army, mine, foes);

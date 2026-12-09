@@ -118,7 +118,7 @@
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
-  const JOB_ICON = { road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
+  const JOB_ICON = { blowBridge: '✖', fixBridge: '⚒', pontoon: '≈', road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
   // While picking a job: what would happen at the spot under the mouse.
   function drawJobPreview() {
     if (!ENG_MODES[armed] || !hover) return;
@@ -137,8 +137,11 @@
       return;
     }
     const plan = Sim.planJob(sim, engineer, ENG_MODES[armed], to.x, to.y);
+    // A pontoon bridge: show where it would float, bank to bank.
+    if (plan.job && plan.job.kind === 'pontoon') { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 10 * Math.max(0.5, size); ctx.setLineDash([5 * size, 4 * size]); ctx.beginPath(); ctx.moveTo(plan.job.a.x, plan.job.a.y); ctx.lineTo(plan.job.b.x, plan.job.b.y); ctx.stroke(); ctx.setLineDash([]); }
     ctx.strokeStyle = plan.job ? COLOURS.sel : '#e0453a'; ctx.lineWidth = 2 * size;
     ctx.beginPath(); ctx.arc(plan.job ? plan.job.x : to.x, plan.job ? plan.job.y : to.y, 16 * size, 0, 7); ctx.stroke();
+    if (plan.job) { const verb = { blowBridge: 'Blow the bridge', fixBridge: 'Repair the bridge', pontoon: 'Pontoon bridge', break: 'Break the road', repair: 'Repair the road' }[plan.job.kind]; if (verb) { ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(22,27,23,0.85)'; ctx.strokeText(verb, plan.job.x, plan.job.y - 24 * size); ctx.fillStyle = '#fff2b0'; ctx.fillText(verb, plan.job.x, plan.job.y - 24 * size); ctx.textAlign = 'start'; } }
   }
 
   // The engineer orders. Each mode is a job kind: the next click (or drag) on the map gives it.
@@ -178,13 +181,13 @@
   function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
   const ENG_HINT = {
     road: 'Drag from a road to where the new road should go · it bends round hills · Shift adds to the queue · Esc cancels',
-    roadwork: 'Click a road to break it there, or a broken stretch to repair it · Shift adds to the queue · Esc cancels',
+    roadwork: 'Click a road to break it, a broken stretch to repair it, a bridge to blow or repair it, or open river to float a pontoon bridge · Shift adds to the queue · Esc cancels',
     trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Shift adds to the queue · Esc cancels',
     engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Shift adds to the queue · Esc cancels',
     engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Shift adds to the queue · Esc cancels',
     depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Shift adds to the queue · Esc cancels'
   };
-  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'BREAK OR REPAIR A ROAD', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
+  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'ROADS AND BRIDGES', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
   // What a company is doing, for its card and the panel.
   function jobText(army) {
     const job = army.job, waiting = army.jobQueue ? army.jobQueue.length : 0, more = waiting ? ' · ' + waiting + ' queued' : '';

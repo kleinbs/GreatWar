@@ -40,6 +40,9 @@
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
     SUPPORT_RANGE: 520,        // an idle line steps forward to help when an enemy this close is shooting
     CHARGE_EXPOSED: 2.6,       // losses multiplier while crossing open ground in a charge
+    BRIDGE_ASSAULT_EXPOSED: 1.5,  // and this much more again while crowded onto a bridge deck in a charge (playtest 14)
+    BRIDGE_ASSAULT_REACH: 320,    // a charge goes over a bridge only if each end of it is this close to its own side of the fight
+    BRIDGE_ASSAULT_WIDTH: 12,     // the width of the line of men crossing a bridge deck
     CHARGE_MELEE: 1.2,         // losses multiplier once the chargers are at the enemy trench
     CHARGE_SHARE: 0.5,         // share of an army that goes over the top; the rest holds the line
     TRENCH_BITE: 0.25,         // every charge that reaches a trench knocks this much off it, win or lose
@@ -291,6 +294,8 @@
     LANE_STEP: 20,             // side roads are laid as points this far apart
     LANE_JOIN: 60,             // a side road whose end is this close to another road joins it
     LANE_REACH: 300,           // an army this close to a side road can be supplied along it
+    TRENCH_BEND_SHARE: 0.6, TRENCH_BEND_MIN: 60,   // a line or trench curves forward or back at most this share of its width (or this far, if more): no spikes (playtest 15)
+    RIVER_SUPPLY_REACH: 400,   // on a river map, any road point on the army's own bank this close can supply it (playtest 14)
     LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
     // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
     ENG_DOTS: 50,              // an engineering company: 500 men, and reinforced up to that
@@ -312,6 +317,29 @@
     ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
     ENG_SITE: 45,              // engineers work within this distance of the job
     ENG_QUEUE_MAX: 8,          // jobs a company can have waiting after its current one (my guess)
+
+    // (Brian 12-08) Rivers, streams and bridges. All numbers here are guesses unless Brian gave them.
+    WATER_CELL: 20,            // size of the squares the water is kept in
+    WATER_PLAN: 40,            // size of the squares rivers and streams find their way over when the map is made
+    WATER_DRY_SHARE: 0.2,      // share of battles with no water at all
+    WATER_RIVERS_ONLY_SHARE: 0.15,   // ... with rivers but no streams
+    WATER_STREAMS_ONLY_SHARE: 0.25,  // ... with streams but no river (the rest have both)
+    RIVER_MIDDLE_SHARE: 0.5,   // when there is a river: one winding down the middle (else one in each side's half)
+    RIVER_WIDTH: 44,           // a river is this wide; men cannot wade it
+    RIVER_KEEP_OFF: 820,       // rivers keep this far from the map edges where each side's armies start
+    STREAM_WIDTH: 14,          // a stream is this wide
+    STREAMS_MIN: 2, STREAMS_MAX: 4,  // streams in each half of the map, when there are streams
+    STREAM_SLOW: 0.3,          // wading a stream: movement cut by 70% (Brian)
+    STREAM_TRENCH: 0.4,        // a trench across a stream: losses up by this x the share of its line in the water
+    BRIDGE_DECK: 24,           // width of a bridge deck
+    BRIDGE_HOLD: 220,          // a bridge belongs to the side with troops this close when the enemy has none
+    ENG_BLOW_BRIDGE: 30,       // seconds for engineers to blow a bridge
+    ENG_FIX_BRIDGE: 60,        // seconds to repair a blown bridge (under fire it goes on at ENG_FIRE_BRIDGE pace)
+    ENG_FIRE_BRIDGE: 0.25,     // bridge repair under fire runs at this pace (Brian: "cuts it by 75%")
+    AI_BRIDGE_MEMORY: 240,     // the computer leaves a bridge it blew down this long (and while the enemy is near), and one it repaired standing this long
+    ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
+    PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
+    PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close
 
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel

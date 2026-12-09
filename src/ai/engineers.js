@@ -37,7 +37,7 @@
     const strengthNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
     for (const company of engineers) {
       // Caught in a fight at its work: give the job up and pull back out of rifle range, unless it is wrecking a depot.
-      if (!company.rout && !(company.job && company.job.kind === 'wreck') && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
+      if (!company.rout && !(company.job && (company.job.kind === 'wreck' || company.job.kind === 'fixBridge')) && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
         company.ai.pulledAt = sim.time;
         if (company.entrenched) continue;                  // dug in: it holds its trench like any army
         Sim.cancelJob(sim, company);
@@ -57,6 +57,26 @@
       }
       // 2. A wrecked depot that is ours (or that nobody holds, behind our line): repair it.
       for (const depot of sim.depots) if (!done && depot.wrecked && known(depot.x, depot.y) && (depot.owner === side || (depot.owner < 0 && safe(depot.x, depot.y, 500))) && safe(depot.x, depot.y, 330) && clearWay(company, depot.x, depot.y)) done = give(company, 'depot', depot.x, depot.y);
+      // 2b. (12-08) Bridges. One we hold or nobody holds, with the enemy closing in, nobody of ours there and the
+      // enemy stronger round it: blow it before they cross. One we know is down on our side of things: repair it
+      // (it can be repaired under fire, slowly, so only a bridge we hold is worth that).
+      // A railway bridge only when we have no paying depot: otherwise it carries our own trains.
+      // (Playtest 14) It remembers what it did to each bridge, so it does not blow and repair the same one in a loop.
+      const bridgeLog = ai.bridgeLog || (ai.bridgeLog = {}), lately = (bridge, what) => sim.time - ((bridgeLog[bridge.id] || {})[what] || -1e9) < C.AI_BRIDGE_MEMORY;
+      for (const bridge of Sim.crossings(sim)) if (!done && bridge.known[side] && bridge.owner !== 1 - side && (bridge.kind !== 'rail' || !sim.rail.held[side]) && !lately(bridge, 'fixed')) {
+        const threat = foeDist(foes, bridge.x, bridge.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 80);
+        const outnumbered = strengthNear(foes, bridge.x, bridge.y, 700) > 1.3 * strengthNear(mine, bridge.x, bridge.y, 700);
+        if (threat < 550 && threat > 160 && !held && outnumbered && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 900 && (done = give(company, 'roadwork', bridge.x, bridge.y))) bridgeLog[bridge.id] = { blown: sim.time };
+      }
+      // Repair: not one we blew lately, nor while the enemy that made us blow it is still within reach of it.
+      for (const bridge of Sim.crossings(sim)) if (!done && !bridge.known[side] && !(bridgeLog[bridge.id] && bridgeLog[bridge.id].blown != null && (lately(bridge, 'blown') || !safe(bridge.x, bridge.y, 900)))
+        && (bridge.owner === side ? foeDist(foes, bridge.x, bridge.y) > C.FIRE * 0.6 : safe(bridge.x, bridge.y, 450)) && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 1600 && (done = give(company, 'roadwork', bridge.x, bridge.y))) bridgeLog[bridge.id] = { fixed: sim.time };
+      // 2c. An army of ours cut off behind a river: float a pontoon bridge on the way back to our side.
+      for (const army of mine) if (!done && !army.parent && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.pontoonAsked || -999) > 200) {
+        let spot = null;
+        for (let back = 40; back < 900 && !spot; back += 20) { const x = army.x + (side === 0 ? -back : back), y = army.y; if (Sim.waterAt(sim, x, y) === 2) spot = { x, y }; }
+        if (spot && !Sim.bridgeNear(sim, spot.x, spot.y, C.PONTOON_GAP, true) && safe(spot.x, spot.y, 350)) { done = give(company, 'roadwork', spot.x, spot.y); if (done) army.ai.pontoonAsked = sim.time; }
+      }
       // 3. (Dropped 12-07: a captured depot no longer needs a road back to its holder.)
       // 4. An army of ours that is cut off (a wide flank, a raid): a road out to it.
       for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {

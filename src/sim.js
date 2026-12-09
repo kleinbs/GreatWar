@@ -48,6 +48,9 @@ const Sim = (() => {
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
     SUPPORT_RANGE: 520,        // an idle line steps forward to help when an enemy this close is shooting
     CHARGE_EXPOSED: 2.6,       // losses multiplier while crossing open ground in a charge
+    BRIDGE_ASSAULT_EXPOSED: 1.5,  // and this much more again while crowded onto a bridge deck in a charge (playtest 14)
+    BRIDGE_ASSAULT_REACH: 320,    // a charge goes over a bridge only if each end of it is this close to its own side of the fight
+    BRIDGE_ASSAULT_WIDTH: 12,     // the width of the line of men crossing a bridge deck
     CHARGE_MELEE: 1.2,         // losses multiplier once the chargers are at the enemy trench
     CHARGE_SHARE: 0.5,         // share of an army that goes over the top; the rest holds the line
     TRENCH_BITE: 0.25,         // every charge that reaches a trench knocks this much off it, win or lose
@@ -299,6 +302,8 @@ const Sim = (() => {
     LANE_STEP: 20,             // side roads are laid as points this far apart
     LANE_JOIN: 60,             // a side road whose end is this close to another road joins it
     LANE_REACH: 300,           // an army this close to a side road can be supplied along it
+    TRENCH_BEND_SHARE: 0.6, TRENCH_BEND_MIN: 60,   // a line or trench curves forward or back at most this share of its width (or this far, if more): no spikes (playtest 15)
+    RIVER_SUPPLY_REACH: 400,   // on a river map, any road point on the army's own bank this close can supply it (playtest 14)
     LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
     // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
     ENG_DOTS: 50,              // an engineering company: 500 men, and reinforced up to that
@@ -320,6 +325,29 @@ const Sim = (() => {
     ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
     ENG_SITE: 45,              // engineers work within this distance of the job
     ENG_QUEUE_MAX: 8,          // jobs a company can have waiting after its current one (my guess)
+
+    // (Brian 12-08) Rivers, streams and bridges. All numbers here are guesses unless Brian gave them.
+    WATER_CELL: 20,            // size of the squares the water is kept in
+    WATER_PLAN: 40,            // size of the squares rivers and streams find their way over when the map is made
+    WATER_DRY_SHARE: 0.2,      // share of battles with no water at all
+    WATER_RIVERS_ONLY_SHARE: 0.15,   // ... with rivers but no streams
+    WATER_STREAMS_ONLY_SHARE: 0.25,  // ... with streams but no river (the rest have both)
+    RIVER_MIDDLE_SHARE: 0.5,   // when there is a river: one winding down the middle (else one in each side's half)
+    RIVER_WIDTH: 44,           // a river is this wide; men cannot wade it
+    RIVER_KEEP_OFF: 820,       // rivers keep this far from the map edges where each side's armies start
+    STREAM_WIDTH: 14,          // a stream is this wide
+    STREAMS_MIN: 2, STREAMS_MAX: 4,  // streams in each half of the map, when there are streams
+    STREAM_SLOW: 0.3,          // wading a stream: movement cut by 70% (Brian)
+    STREAM_TRENCH: 0.4,        // a trench across a stream: losses up by this x the share of its line in the water
+    BRIDGE_DECK: 24,           // width of a bridge deck
+    BRIDGE_HOLD: 220,          // a bridge belongs to the side with troops this close when the enemy has none
+    ENG_BLOW_BRIDGE: 30,       // seconds for engineers to blow a bridge
+    ENG_FIX_BRIDGE: 60,        // seconds to repair a blown bridge (under fire it goes on at ENG_FIRE_BRIDGE pace)
+    ENG_FIRE_BRIDGE: 0.25,     // bridge repair under fire runs at this pace (Brian: "cuts it by 75%")
+    AI_BRIDGE_MEMORY: 240,     // the computer leaves a bridge it blew down this long (and while the enemy is near), and one it repaired standing this long
+    ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
+    PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
+    PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close
 
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
@@ -418,7 +446,9 @@ const Sim = (() => {
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
     makeRail(sim);
-    makeLanes(sim);
+    makeWater(sim, seed);                 // rivers and streams (some battles have none), and bridges where the roads cross
+    sim.makingMap = true; makeLanes(sim); sim.makingMap = false;
+    if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
     makeForests(sim);
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
@@ -538,6 +568,8 @@ const Sim = (() => {
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
+    // (Brian 12-08) A blown railway bridge on both ways in from the map edges stops the trains reaching it.
+    if (railCutBetween(sim, 0, depot.y) && railCutBetween(sim, C.H, depot.y)) return 'the railway bridges to it are blown';
     return '';
   }
   function updateRail(sim) {
@@ -631,6 +663,7 @@ const Sim = (() => {
       }
     }
     const isCleared = (x, y) => {
+      if (waterAt(sim, x, y)) return true;                     // no trees in a river or a stream
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
@@ -681,6 +714,472 @@ const Sim = (() => {
     if (hit) forest.ver++;
   }
 
+  // FILE sim/rivers.js : rivers, streams and bridges: laying them out, what they do to marching, trenches and supply, and who holds each bridge.
+  /* ---------- rivers, streams and bridges ---------- */
+  // (Brian 12-08) Some battles have water. Streams rise on the hillsides and run down to a river (or off the map);
+  // rivers wind round the hills and through woods and fields. Men can wade a stream, slowly, but not a river.
+  // Every road and the railway crosses a river on a bridge. Engineers can blow a road bridge, repair a blown one
+  // (slowly, even under fire) and float a pontoon bridge anywhere along a river. A trench stops at a river bank;
+  // one across a stream is weaker there. Supply crosses a river only on a whole bridge.
+  //
+  // The water is kept as a grid of WATER_CELL squares: 0 dry, 1 stream, 2 river. Bridge decks are marked on the
+  // grid too, so a square of river under a whole bridge can be crossed.
+
+  const WATER_DRY = 0, WATER_STREAM = 1, WATER_RIVER = 2;
+
+  // Lay out the water for a battle. It has its own random numbers, so a battle with no water is laid out
+  // exactly as it was before rivers existed.
+  function makeWater(sim, seed) {
+    const random = seededRandom(((seed || 1) * 2654435761 + 97) >>> 0);
+    const cellSize = C.WATER_CELL, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
+    sim.water = { st: cellSize, nx: cols, ny: rows, kind: new Uint8Array(cols * rows), bridge: new Int16Array(cols * rows), rivers: 0, streams: 0 };
+    sim.waterways = []; sim.bridges = []; sim.nextBridge = 1;
+    // Some maps are dry, some have only streams, some only rivers, some both.
+    const roll = random();
+    const withRivers = roll >= C.WATER_DRY_SHARE && roll < 1 - C.WATER_STREAMS_ONLY_SHARE;
+    const withStreams = roll >= C.WATER_DRY_SHARE + C.WATER_RIVERS_ONLY_SHARE;
+    if (withRivers) layRivers(sim, random);
+    for (const waterway of sim.waterways) paintWaterway(sim, waterway);       // rivers first, so streams can find them
+    if (withStreams) layStreams(sim, random);
+    sim.water.rivers = sim.waterways.filter(waterway => waterway.kind === 'river').length;
+    sim.water.streams = sim.waterways.length - sim.water.rivers;
+    if (sim.water.rivers) { placeBridges(sim); nameBridges(sim); }
+    markNavWater(sim);
+  }
+  const mirrorPoint = point => ({ x: C.W - point.x, y: C.H - point.y });
+
+  // The cheapest way over a coarse grid from a start point to the first square that `isGoal` accepts. A
+  // watercourse follows it: the cost of a square makes the water go round hills (and, for streams, downhill).
+  // Returns points, smoothed, with gentle bends added so the water meanders.
+  function waterCourse(sim, random, startX, startY, isGoal, stepCost, meander) {
+    const cellSize = C.WATER_PLAN, cols = Math.ceil(C.W / cellSize) + 2, rows = Math.ceil(C.H / cellSize) + 2;    // one square of margin off the map
+    const cellAt = (x, y) => clamp(Math.floor(y / cellSize) + 1, 0, rows - 1) * cols + clamp(Math.floor(x / cellSize) + 1, 0, cols - 1);
+    const centre = square => ({ x: (square % cols - 0.5) * cellSize, y: (((square / cols) | 0) - 0.5) * cellSize });
+    const cost = new Float64Array(cols * rows).fill(Infinity), prev = new Int32Array(cols * rows).fill(-1), done = new Uint8Array(cols * rows);
+    const start = cellAt(startX, startY), heap = [[0, start]]; cost[start] = 0;
+    const push = entry => { let i = heap.length; heap.push(entry); while (i > 0) { const parent = (i - 1) >> 1; if (heap[parent][0] <= heap[i][0]) break; [heap[parent], heap[i]] = [heap[i], heap[parent]]; i = parent; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let smallest = i; const left = 2 * i + 1, right = left + 1; if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left; if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right; if (smallest === i) break; [heap[smallest], heap[i]] = [heap[i], heap[smallest]]; i = smallest; } } return top; };
+    let end = -1;
+    while (heap.length) {
+      const [soFar, square] = pop();
+      if (done[square]) continue; done[square] = 1;
+      const here = centre(square);
+      if (square !== start && isGoal(here.x, here.y)) { end = square; break; }
+      const col = square % cols, row = (square / cols) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const nextCol = col + di, nextRow = row + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
+        const next = nextRow * cols + nextCol; if (done[next]) continue;
+        const there = centre(next), newCost = soFar + (di && dj ? 1.414 : 1) * stepCost(here, there);
+        if (newCost < cost[next]) { cost[next] = newCost; prev[next] = square; push([newCost, next]); }
+      }
+    }
+    if (end < 0) return null;
+    const cells = []; for (let square = end; square >= 0; square = prev[square]) cells.push(square);
+    let points = cells.reverse().map(centre); points[0] = { x: startX, y: startY };
+    points = smoothLine(points, 3);
+    if (meander) {
+      // Bends: push each point sideways along a slow wave.
+      const phase = random() * 6.28, rate = meander.rate * (0.75 + random() * 0.5); let travelled = 0, total = 0;
+      for (let i = 1; i < points.length; i++) total += dist(points[i].x, points[i].y, points[i - 1].x, points[i - 1].y);
+      points = points.map((point, i) => {
+        if (i === 0 || i === points.length - 1) return point;
+        const before = points[i - 1], after = points[i + 1], dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+        travelled += dist(point.x, point.y, before.x, before.y);
+        const push = Math.sin(phase + travelled * rate) * meander.size * Math.min(1, travelled / 200, (total - travelled) / 200);   // straight at both ends, so mouths meet cleanly
+        return { x: point.x - dy / length * push, y: point.y + dx / length * push };
+      });
+      points = smoothLine(points, 1);
+    }
+    return points;
+  }
+  function smoothLine(points, passes) {
+    let line = points;
+    for (let pass = 0; pass < passes; pass++) {
+      const next = [line[0]];
+      for (let i = 0; i + 1 < line.length; i++) {
+        const from = line[i], to = line[i + 1];
+        next.push({ x: from.x * 0.75 + to.x * 0.25, y: from.y * 0.75 + to.y * 0.25 }, { x: from.x * 0.25 + to.x * 0.75, y: from.y * 0.25 + to.y * 0.75 });
+      }
+      next.push(line[line.length - 1]); line = next;
+    }
+    return line;
+  }
+  // A smooth random field, so a river's way across the plain is not a straight line.
+  function wanderField(random) {
+    const waves = []; for (let k = 0; k < 4; k++) waves.push({ fx: (random() - 0.5) * 0.012, fy: (random() - 0.5) * 0.012, phase: random() * 6.28 });
+    return (x, y) => waves.reduce((total, wave) => total + Math.sin(x * wave.fx + y * wave.fy + wave.phase), 0) / 4;
+  }
+  // What a square costs a river: hills are dear, so are rail depots, the railway (crossed, not followed)
+  // and the ground each side's armies start on.
+  function riverCost(sim, random) {
+    const wander = wanderField(random);
+    return (from, to) => {
+      let cost = 1 + 14 * heightAt(sim, to.x, to.y) + 0.6 * (1 + wander(to.x, to.y));
+      for (const depot of sim.depots || []) { const d = dist(to.x, to.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
+      if (to.x < C.RIVER_KEEP_OFF || to.x > C.W - C.RIVER_KEEP_OFF) cost += 6;
+      // A river crosses a road; it does not run along beside it.
+      for (const point of [to, mirrorPoint(to)]) for (const road of sim.roads) { const gap = Math.abs(point.y - roadY(road, point.x)); if (gap < 90) cost += (90 - gap) / 18; }
+      // (the river's other half is this one turned round, so keep that half off the railway too)
+      if (sim.rail) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
+      for (const depot of sim.depots || []) { const mirrored = mirrorPoint(to), d = dist(mirrored.x, mirrored.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
+      return cost;
+    };
+  }
+  // Either one river winding from the north edge through the middle of the map to the south edge (both
+  // sides meet it), or a river in each side's half, in front of its starting ground. Either way the map
+  // stays fair: the second half is the first turned round.
+  function layRivers(sim, random) {
+    const meander = { size: 38, rate: 0.01 };
+    if (random() < C.RIVER_MIDDLE_SHARE) {
+      const startX = C.W * (0.39 + random() * 0.06), middle = { x: C.W / 2, y: C.H / 2 };
+      const half = waterCourse(sim, random, startX, -40, (x, y) => dist(x, y, middle.x, middle.y) < C.WATER_PLAN, riverCost(sim, random), meander);
+      if (!half) return;
+      half[half.length - 1] = middle;
+      const rest = half.slice(0, -1).reverse().map(mirrorPoint);
+      sim.waterways.push({ kind: 'river', width: C.RIVER_WIDTH, pts: half.concat(rest), middle: true });
+    } else {
+      const startX = C.W * (0.28 + random() * 0.06), cost = riverCost(sim, random);
+      const line = waterCourse(sim, random, startX, -40, (x, y) => y > C.H + 10, (from, to) => cost(from, to) + (to.x > C.W * 0.42 ? 8 : 0), meander);
+      if (!line) return;
+      sim.waterways.push({ kind: 'river', width: C.RIVER_WIDTH, pts: line }, { kind: 'river', width: C.RIVER_WIDTH, pts: line.map(mirrorPoint) });
+    }
+  }
+  // Streams rise on a hillside and run downhill to a river, another stream or the map edge, whichever is nearest.
+  // A stream rises off the map at the north or south edge and runs, downhill where it can, until it meets a river
+  // (or a stream already running to one, or off the map) or leaves the map again by the far edge. It never starts or stops in the middle of a field.
+  function layStreams(sim, random) {
+    const count = C.STREAMS_MIN + Math.floor(random() * (C.STREAMS_MAX - C.STREAMS_MIN + 1));
+    for (let n = 0, tries = 0; n < count && tries < count * 4; tries++) {
+      const fromNorth = random() < 0.5;
+      const springX = C.W * (0.08 + random() * 0.34), springY = fromNorth ? -30 : C.H + 30;
+      const offMap = (x, y) => x < 0 || y < 0 || x > C.W || y > C.H;
+      const ownEdge = (x, y) => fromNorth ? y < 0 : y > C.H;
+      // It leaves the map only by the far edge (north to south or south to north), or ends in a river, or joins a stream
+      // that already runs to one, well away from its source.
+      const wetNear = (x, y) => waterKindRaw(sim, x, y) > 0 || [[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dy]) => waterKindRaw(sim, x + dx, y + dy) > 0);
+      const goal = (x, y) => (!offMap(x, y) && dist(x, y, springX, springY) > 450 && wetNear(x, y))
+        || (offMap(x, y) && x > 0 && x < C.W / 2 && !ownEdge(x, y));
+      const wander = wanderField(random);
+      const stepCost = (from, to) => {
+        let cost = 1 + 40 * Math.max(0, heightAt(sim, to.x, to.y) - heightAt(sim, from.x, from.y)) + 0.5 * (1 + wander(to.x, to.y));
+        if (to.x > C.W / 2 - 120) cost += 30;                                       // keep to its own half (the other half has its mirror)
+        if (!goal(to.x, to.y) && wetNear(to.x + 30, to.y + 30) + wetNear(to.x - 30, to.y - 30) + wetNear(to.x + 30, to.y - 30) + wetNear(to.x - 30, to.y + 30)) cost += 10;   // meets water head on, never runs alongside it
+        if (offMap(to.x, to.y) && !goal(to.x, to.y)) cost += 40;                   // no running along outside the map
+        else if (dist(to.x, to.y, springX, springY) > 120 && (to.y < 80 || to.y > C.H - 80 || to.x < 80)) cost += 12;   // nor hugging its edge
+        return cost;
+      };
+      const line = waterCourse(sim, random, springX, springY, goal, stepCost, { size: 10, rate: 0.03 });
+      if (!line || line.length < 6) continue;
+      const end = line[line.length - 1];
+      if (!offMap(end.x, end.y)) {
+        // Run the last stretch on into the water it met, so the mouth joins up.
+        const into = [[30, 0], [-30, 0], [0, 30], [0, -30]].map(([dx, dy]) => ({ x: end.x + dx, y: end.y + dy })).find(point => waterKindRaw(sim, point.x, point.y) > 0);
+        if (!waterKindRaw(sim, end.x, end.y)) { if (!into) continue; line.push(into); }
+      }
+      n++;
+      const stream = { kind: 'stream', width: C.STREAM_WIDTH, pts: line }, mirror = { kind: 'stream', width: C.STREAM_WIDTH, pts: line.map(mirrorPoint) };
+      sim.waterways.push(stream, mirror);
+      // Paint it now, so the next stream can join this one.
+      paintWaterway(sim, stream); paintWaterway(sim, mirror);
+    }
+  }
+  const waterCellOf = (sim, x, y) => { const water = sim.water; return clamp(Math.floor(y / water.st), 0, water.ny - 1) * water.nx + clamp(Math.floor(x / water.st), 0, water.nx - 1); };
+  const waterKindRaw = (sim, x, y) => {
+    const water = sim.water; if (!water) return 0;
+    const i = Math.floor(x / water.st), j = Math.floor(y / water.st);
+    return i >= 0 && j >= 0 && i < water.nx && j < water.ny ? water.kind[j * water.nx + i] : 0;
+  };
+  // Mark the squares a watercourse covers. A river wins over a stream.
+  function paintWaterway(sim, waterway) {
+    const water = sim.water, half = waterway.width / 2, value = waterway.kind === 'river' ? WATER_RIVER : WATER_STREAM;
+    for (let k = 1; k < waterway.pts.length; k++) {
+      const from = waterway.pts[k - 1], to = waterway.pts[k];
+      const i0 = Math.floor((Math.min(from.x, to.x) - half) / water.st), i1 = Math.floor((Math.max(from.x, to.x) + half) / water.st);
+      const j0 = Math.floor((Math.min(from.y, to.y) - half) / water.st), j1 = Math.floor((Math.max(from.y, to.y) + half) / water.st);
+      for (let j = Math.max(0, j0); j <= Math.min(water.ny - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(water.nx - 1, i1); i++) {
+        const point = { x: (i + 0.5) * water.st, y: (j + 0.5) * water.st };
+        if (pointSegmentDist(point.x, point.y, from, to) <= half && water.kind[j * water.nx + i] < value) water.kind[j * water.nx + i] = value;
+      }
+    }
+  }
+  function pointSegmentDist(x, y, from, to) {
+    const dx = to.x - from.x, dy = to.y - from.y, lengthSq = dx * dx + dy * dy;
+    const t = lengthSq ? clamp(((x - from.x) * dx + (y - from.y) * dy) / lengthSq, 0, 1) : 0;
+    return Math.hypot(x - from.x - dx * t, y - from.y - dy * t);
+  }
+
+  /* ---------- bridges ---------- */
+  // Walk along a line of points; every stretch of it over a river gets a bridge.
+  function bridgesAlong(sim, points, kind, ref) {
+    let wetFrom = null;
+    for (let k = 1; k < points.length; k++) {
+      const from = points[k - 1], to = points[k], span = dist(from.x, from.y, to.x, to.y);
+      for (let along = 0; along < span; along += 3) {
+        const x = from.x + (to.x - from.x) * along / span, y = from.y + (to.y - from.y) * along / span, wet = waterKindRaw(sim, x, y) === WATER_RIVER;
+        if (wet && !wetFrom) wetFrom = { x, y };
+        else if (!wet && wetFrom) { addBridge(sim, kind, wetFrom, { x, y }, ref); wetFrom = null; }
+      }
+    }
+  }
+  // A bridge's deck runs from bank to bank, a little past each.
+  function addBridge(sim, kind, bankA, bankB, ref, side) {
+    const angle = Math.atan2(bankB.y - bankA.y, bankB.x - bankA.x), overhang = 10;
+    const ends = [{ x: bankA.x - Math.cos(angle) * overhang, y: bankA.y - Math.sin(angle) * overhang }, { x: bankB.x + Math.cos(angle) * overhang, y: bankB.y + Math.sin(angle) * overhang }];
+    if (sim.bridges.some(other => dist(other.x, other.y, (bankA.x + bankB.x) / 2, (bankA.y + bankB.y) / 2) < 30)) return null;
+    const bridge = { id: sim.nextBridge++, kind, x: (bankA.x + bankB.x) / 2, y: (bankA.y + bankB.y) / 2, angle, ends, length: dist(ends[0].x, ends[0].y, ends[1].x, ends[1].y),
+      intact: true, owner: -1, ref: ref || null, side: side == null ? -1 : side, known: [true, true], builtAt: sim.time };
+    sim.bridges.push(bridge);
+    paintBridge(sim, bridge);
+    return bridge;
+  }
+  function paintBridge(sim, bridge) {
+    const water = sim.water, half = C.BRIDGE_DECK / 2;
+    for (let j = 0; j < water.ny; j++) {
+      const y = (j + 0.5) * water.st; if (y < Math.min(bridge.ends[0].y, bridge.ends[1].y) - 30 || y > Math.max(bridge.ends[0].y, bridge.ends[1].y) + 30) continue;
+      for (let i = 0; i < water.nx; i++) {
+        const x = (i + 0.5) * water.st; if (x < Math.min(bridge.ends[0].x, bridge.ends[1].x) - 30 || x > Math.max(bridge.ends[0].x, bridge.ends[1].x) + 30) continue;
+        const cell = j * water.nx + i; if (water.kind[cell] !== WATER_RIVER) continue;
+        if (pointSegmentDist(x, y, bridge.ends[0], bridge.ends[1]) <= half + water.st * 0.5) water.bridge[cell] = bridge.id;
+      }
+    }
+  }
+  function placeBridges(sim) {
+    sim.roads.forEach((road, r) => { const points = []; for (let x = 0; x <= C.W; x += 8) points.push({ x, y: roadY(road, x) }); bridgesAlong(sim, points, 'road', { road: r }); });
+    if (sim.rail) { const points = []; for (let y = 0; y <= C.H; y += 8) points.push({ x: railX(sim, y), y }); bridgesAlong(sim, points, 'rail', { rail: true }); }
+  }
+  // The side roads are laid after the water, so they get their bridges afterwards; then every bridge gets its name.
+  function placeLaneBridges(sim) {
+    for (const lane of sim.lanes) bridgesAlong(sim, lane.pts, 'road', { lane: lane.id });
+    markNavWater(sim);
+    nameBridges(sim);
+  }
+  // "Altmuhl bridge" for the bridge nearest a town on the river; the rest by where they are: "North bridge", "South railway bridge".
+  function nameBridges(sim) {
+    const used = new Set();
+    const byTown = sim.bridges.filter(bridge => bridge.kind === 'road').map(bridge => {
+      const town = (sim.towns || []).map(place => ({ place, d: dist(place.x, place.y, bridge.x, bridge.y) })).filter(entry => entry.d < 300).sort((first, second) => first.d - second.d)[0];
+      return { bridge, town: town ? town.place : null, d: town ? town.d : Infinity };
+    }).sort((first, second) => first.d - second.d);
+    for (const entry of byTown) if (entry.town && !used.has(entry.town.name)) { used.add(entry.town.name); entry.bridge.name = entry.town.name + ' bridge'; }
+    for (const bridge of sim.bridges) if (!bridge.name) {
+      const where = bridge.y < C.H * 0.3 ? 'North' : bridge.y > C.H * 0.7 ? 'South' : bridge.x < C.W * 0.45 ? 'West' : bridge.x > C.W * 0.55 ? 'East' : 'Centre';
+      let name = where + (bridge.kind === 'rail' ? ' railway bridge' : ' bridge'), k = 2;
+      while (used.has(name)) name = where + (bridge.kind === 'rail' ? ' railway bridge ' : ' bridge ') + k++;
+      used.add(name); bridge.name = name;
+    }
+  }
+  const bridgeById = (sim, id) => (sim.bridges || []).find(bridge => bridge.id === id);
+  // Any standing bridge carries men; a railway bridge carries trains too (Brian 12-08: troops can cross a railway bridge).
+  const bridgeOpen = bridge => bridge && bridge.intact;
+  // Is the railway cut by a blown railway bridge anywhere between two points along it (by y)?
+  const railCutBetween = (sim, fromY, toY) => (sim.bridges || []).some(bridge => bridge.kind === 'rail' && !bridge.intact && bridge.y > Math.min(fromY, toY) && bridge.y < Math.max(fromY, toY));
+
+  /* ---------- what water does ---------- */
+  // 0 dry, 1 stream, 2 river at a point.
+  const waterAt = (sim, x, y) => waterKindRaw(sim, x, y);
+  // Can men not stand here? True on a river, except on the deck of a whole bridge.
+  function waterBlocked(sim, x, y) {
+    const water = sim.water; if (!water || !water.rivers) return false;
+    const i = Math.floor(x / water.st), j = Math.floor(y / water.st);
+    if (i < 0 || j < 0 || i >= water.nx || j >= water.ny) return false;
+    const cell = j * water.nx + i; if (water.kind[cell] !== WATER_RIVER) return false;
+    return !(water.bridge[cell] && bridgeOpen(bridgeById(sim, water.bridge[cell])));
+  }
+  // Does the straight way between two points cross open river?
+  function waterBetween(sim, x0, y0, x1, y1) {
+    const water = sim.water; if (!water || !water.rivers) return false;
+    const span = dist(x0, y0, x1, y1), steps = Math.ceil(span / 8);
+    for (let k = 0; k <= steps; k++) { const t = steps ? k / steps : 0; if (waterBlocked(sim, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return true; }
+    return false;
+  }
+  const inStream = (sim, x, y) => waterKindRaw(sim, x, y) === WATER_STREAM;
+  // Share of an army's line standing in a stream (a trench across a stream is weaker there).
+  function armyStream(sim, army) {
+    if (!sim.water || !sim.water.streams || !army.body.length || army.mode !== 'line') return 0;
+    let wet = 0; for (const point of army.body) if (inStream(sim, point.x, point.y)) wet++;
+    return wet / army.body.length;
+  }
+  // The route squares: 2 where a river runs through (blocked unless a whole bridge crosses there), 1 for a stream.
+  function markNavWater(sim) {
+    const nav = sim.nav, water = sim.water; if (!nav || !water) return;
+    nav.water = new Uint8Array(nav.nx * nav.ny); nav.bridgeOf = new Int16Array(nav.nx * nav.ny);
+    const perSide = Math.round(nav.st / water.st);
+    for (let j = 0; j < nav.ny; j++) for (let i = 0; i < nav.nx; i++) {
+      let river = 0, stream = 0, bridge = 0;
+      for (let row = 0; row < perSide; row++) for (let col = 0; col < perSide; col++) {
+        const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
+        const cell = waterRow * water.nx + waterCol, kind = water.kind[cell];
+        if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++;
+      }
+      // A square at the end of a bridge with a scrap of bank water in it: the bridge serves it too, so the deck can be reached.
+      if (river && !bridge) for (const candidate of sim.bridges || []) {
+        let all = true;
+        for (let row = 0; row < perSide && all; row++) for (let col = 0; col < perSide && all; col++) {
+          const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
+          if (water.kind[waterRow * water.nx + waterCol] === WATER_RIVER && pointSegmentDist((waterCol + 0.5) * water.st, (waterRow + 0.5) * water.st, candidate.ends[0], candidate.ends[1]) > C.BRIDGE_DECK + 16) all = false;
+        }
+        if (all) { bridge = candidate.id; break; }
+      }
+      const square = j * nav.nx + i;
+      nav.water[square] = river ? WATER_RIVER : stream >= 2 ? WATER_STREAM : 0;
+      nav.bridgeOf[square] = bridge;
+    }
+  }
+  // Is a route square shut by a river?
+  function navBlocked(sim, square) {
+    const nav = sim.nav; if (!nav.water || nav.water[square] !== WATER_RIVER) return false;
+    return !(nav.bridgeOf[square] && bridgeOpen(bridgeById(sim, nav.bridgeOf[square])));
+  }
+  // Keep a deployed line or a trench out of a river: it stops at the bank (Brian: trenches cannot span rivers).
+  // Along the line, find the dry stretches between the river crossings; the line keeps the one round its middle
+  // (or, if the middle is wet, the longest), less a margin at each bank.
+  function fitToBanks(sim, army) {
+    if (army.mode !== 'line' || !sim.water || !sim.water.rivers) return;
+    const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
+    const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
+    // Wet if the point is in the river, or the line reaches it from the last point over water (a steep bend can jump a river).
+    let last = null;
+    const wet = lateral => { const point = pointAt(lateral), before = last; last = point; return waterBlocked(sim, point.x, point.y) || (before && dist(before.x, before.y, point.x, point.y) > 12 && waterBetween(sim, before.x, before.y, point.x, point.y)); };
+    const runs = []; let runStart = null, anyWet = false;
+    const steps = Math.max(2, Math.ceil(army.width / 6));                       // both ends of the line are always tested
+    for (let step = 0; step <= steps; step++) {
+      const lateral = -half + step / steps * army.width, isWet = wet(lateral);
+      if (isWet) { anyWet = true; if (runStart !== null) { runs.push([runStart, lateral - army.width / steps]); runStart = null; } }
+      else if (runStart === null) runStart = lateral;
+    }
+    if (!anyWet) return;
+    if (runStart !== null) runs.push([runStart, half]);
+    const margin = 22;
+    const trimmed = runs.map(([from, to]) => [from > -half + 1 ? from + margin : from, to < half - 1 ? to - margin : to]).filter(([from, to]) => to - from >= 60);
+    if (!trimmed.length) {
+      // Caught in a bend of the river with no dry stretch long enough.
+      // A trench curved out over the water pulls its bends back toward the bank first.
+      if (army.bend && army.bend.some(forward => Math.abs(forward) > 4)) { army.bend = army.bend.map(forward => Math.abs(forward) <= 15 ? 0 : forward - Math.sign(forward) * 15); return; }
+      // Otherwise the line edges off the water, in whichever direction leaves the fewest of its points wet.
+      const wetCount = (x, y) => { let count = 0; for (let step = 0; step <= 8; step++) { const lateral = -half + step / 8 * army.width; const forward = bendAt(army, lateral); if (waterBlocked(sim, x + sideX * lateral + frontX * forward, y + sideY * lateral + frontY * forward)) count++; } return count; };
+      let best = null, bestCount = wetCount(army.x, army.y);
+      for (let k = 0; k < 8; k++) { const angle = k / 8 * Math.PI * 2, x = army.x + Math.cos(angle) * 8, y = army.y + Math.sin(angle) * 8; if (waterBlocked(sim, x, y)) continue; const count = wetCount(x, y) + (k === 0 ? 0 : 0.1); if (count < bestCount) { bestCount = count; best = { x, y }; } }
+      if (best) { army.x = best.x; army.y = best.y; return; }
+      const longest = runs.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
+      if (longest) cutTrench(army, longest[0], longest[1]);
+      return;
+    }
+    const keep = trimmed.find(([from, to]) => from <= 0 && to >= 0) || trimmed.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
+    cutTrench(army, keep[0], keep[1]);
+  }
+  // Undo a move into a river. A marching column looks for another way round.
+  function keepOutOfRivers(sim, army, oldX, oldY) {
+    if (!sim.water || !sim.water.rivers) return;
+    if (!waterBlocked(sim, army.x, army.y)) return;
+    if (waterBlocked(sim, oldX, oldY)) {
+      // Stranded (a bridge went from under it): step to the nearest dry ground.
+      const spot = nearestDry(sim, army.x, army.y); if (spot) { army.x = spot.x; army.y = spot.y; }
+      return;
+    }
+    army.x = oldX; army.y = oldY;
+    if (army.mode === 'column' && army.order && sim.time - (army.rerouteAt || -99) > 2) {
+      army.rerouteAt = sim.time;
+      army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y);
+    }
+  }
+  function nearestDry(sim, x, y) {
+    for (let reach = 10; reach <= 160; reach += 10) for (let k = 0; k < 16; k++) {
+      const angle = k / 16 * Math.PI * 2, px = x + Math.cos(angle) * reach, py = y + Math.sin(angle) * reach;
+      if (!waterBlocked(sim, px, py) && px > 10 && py > 10 && px < C.W - 10 && py < C.H - 10) return { x: px, y: py };
+    }
+    return null;
+  }
+
+  /* ---------- holding bridges ---------- */
+  // A bridge, like a town, belongs to the side with troops at it when the enemy has none there, and stays theirs
+  // until it is taken. Each side also only knows whether a bridge still stands from what it has seen of it.
+  function updateBridges(sim) {
+    if (!sim.bridges || !sim.bridges.length) return;
+    if (sim.bridgesAt != null && sim.time - sim.bridgesAt < 0.5) return;
+    const quiet = sim.bridgesAt == null;                 // who stands at each bridge when the battle opens is not news
+    sim.bridgesAt = sim.time;
+    for (const bridge of sim.bridges) {
+      for (const side of [0, 1]) if (!sim.sight || !sim.sight[side] || seen(sim.sight[side], bridge.x, bridge.y)) bridge.known[side] = bridge.intact;
+      const near = [false, false];
+      for (const army of sim.armies) if (army.alive && !army.rout && !army.charge) {
+        for (const point of army.body) if (dist(point.x, point.y, bridge.x, bridge.y) < C.BRIDGE_HOLD) { near[army.side] = true; break; }
+      }
+      const holder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : bridge.owner;
+      if (holder !== bridge.owner && holder >= 0 && !quiet) {
+        // The log puts "Your" or "Enemy" in front: "Your side has taken the Altmuhl bridge".
+        const name = bridgeName(sim, bridge).replace(/^The /, 'the ');
+        sim.events.push({ t: sim.time, side: holder, text: 'side has taken ' + name, x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
+        if (bridge.owner === 1 - holder) sim.events.push({ t: sim.time, side: 1 - holder, text: 'side has lost ' + name + ' to the enemy', x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
+      }
+      bridge.owner = holder;
+    }
+  }
+  // "the bridge at Kesselhof" or "the north road bridge".
+  function bridgeName(sim, bridge) {
+    if (bridge.kind === 'pontoon') return 'The pontoon bridge';
+    return 'The ' + (bridge.name || 'bridge');
+  }
+  // (Playtest 14) A standing bridge that carries a fight from one point to another across the river: its near end on
+  // this side of the water, its far end on that side, both close. Returns { bridge, near, far } (the ends in order) or null.
+  function bridgeAssault(sim, from, to) {
+    if (!sim.water || !sim.water.rivers || !waterBetween(sim, from.x, from.y, to.x, to.y)) return null;
+    let best = null, bestLength = Infinity;
+    for (const bridge of sim.bridges || []) if (bridge.intact) for (const [near, far] of [[bridge.ends[0], bridge.ends[1]], [bridge.ends[1], bridge.ends[0]]]) {
+      // Step a little off each end onto its bank, so the check is about the banks, not the deck.
+      const outX = (near.x - far.x) / (bridge.length || 1), outY = (near.y - far.y) / (bridge.length || 1);
+      const nearBank = { x: near.x + outX * 20, y: near.y + outY * 20 }, farBank = { x: far.x - outX * 20, y: far.y - outY * 20 };
+      const length = dist(from.x, from.y, nearBank.x, nearBank.y) + dist(farBank.x, farBank.y, to.x, to.y);
+      if (dist(from.x, from.y, nearBank.x, nearBank.y) > C.BRIDGE_ASSAULT_REACH || dist(farBank.x, farBank.y, to.x, to.y) > C.BRIDGE_ASSAULT_REACH) continue;
+      if (waterBetween(sim, from.x, from.y, nearBank.x, nearBank.y) || waterBetween(sim, farBank.x, farBank.y, to.x, to.y)) continue;
+      if (length < bestLength) { bestLength = length; best = { bridge, near: nearBank, far: farBank }; }
+    }
+    return best;
+  }
+  // Every bridge men can use or fight over: road, railway and pontoon.
+  const crossings = sim => sim.bridges || [];
+  // The bridge nearest a point, within reach (rail bridges left out unless asked for).
+  function bridgeNear(sim, x, y, reach, withRail) {
+    let best = null, bestDist = reach;
+    for (const bridge of sim.bridges || []) if (withRail || bridge.kind !== 'rail') { const d = pointSegmentDist(x, y, bridge.ends[0], bridge.ends[1]); if (d < bestDist) { bestDist = d; best = bridge; } }
+    return best;
+  }
+  // Where a pontoon bridge would go if floated across the river at (x, y): the shortest way over, bank to bank.
+  function pontoonSpan(sim, x, y) {
+    if (waterAt(sim, x, y) !== WATER_RIVER) {
+      // Clicked on the bank: look for the river right beside it.
+      let found = null; for (let reach = 10; reach <= 50 && !found; reach += 10) for (let k = 0; k < 12 && !found; k++) { const angle = k / 12 * Math.PI * 2, px = x + Math.cos(angle) * reach, py = y + Math.sin(angle) * reach; if (waterAt(sim, px, py) === WATER_RIVER) found = { x: px, y: py }; }
+      if (!found) return null; x = found.x; y = found.y;
+    }
+    let best = null;
+    for (let k = 0; k < 24; k++) {
+      const angle = k / 24 * Math.PI, ux = Math.cos(angle), uy = Math.sin(angle);
+      let back = 0, ahead = 0;
+      while (back < 200 && waterAt(sim, x - ux * back, y - uy * back) === WATER_RIVER) back += 3;
+      while (ahead < 200 && waterAt(sim, x + ux * ahead, y + uy * ahead) === WATER_RIVER) ahead += 3;
+      if (back >= 200 || ahead >= 200) continue;
+      const span = back + ahead;
+      if (!best || span < best.span) best = { span, a: { x: x - ux * (back + 4), y: y - uy * (back + 4) }, b: { x: x + ux * (ahead + 4), y: y + uy * (ahead + 4) } };
+    }
+    return best;
+  }
+  // Float a pontoon bridge, with short tracks from each bank to the nearest road there, so supply can use it.
+  function buildPontoon(sim, side, span) {
+    const bridge = addBridge(sim, 'pontoon', span.a, span.b, null, side);
+    if (!bridge) return null;
+    markNavWater(sim);
+    for (const end of bridge.ends) {
+      const road = roadPointNear(sim, end.x, end.y, C.PONTOON_TRACK);
+      if (road && dist(road.x, road.y, end.x, end.y) > 30 && !waterBetween(sim, road.x, road.y, end.x, end.y)) addLane(sim, 'engineer', side, layLane(sim, road.x, road.y, end.x, end.y), false);
+    }
+    addLane(sim, 'engineer', side, [bridge.ends[0], { x: bridge.x, y: bridge.y }, bridge.ends[1]], true);
+    sim.netDirty = true;
+    return bridge;
+  }
+  function setBridge(sim, bridge, intact) {
+    bridge.intact = intact; sim.netDirty = true;
+    for (const side of [0, 1]) if (!sim.sight || !sim.sight[side] || seen(sim.sight[side], bridge.x, bridge.y)) bridge.known[side] = intact;
+  }
   // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood) and the quickest-route search.
   /* ---------- pace and routes ---------- */
 
@@ -696,7 +1195,7 @@ const Sim = (() => {
     if (column && onRoad(sim, x, y)) return C.ROAD_SPEED;
     const trackSpeed = trackPace(sim, x, y);
     const rise = (heightAt(sim, x + ux * 24, y + uy * 24) - heightAt(sim, x, y)) / 24;
-    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12));
+    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12)) * (inStream(sim, x + ux * 8, y + uy * 8) ? C.STREAM_SLOW : 1);
   }
   // How much a dirt track worn in by convoys speeds things up here: 1 where there is none.
   function trackWear(sim, x, y) {
@@ -720,8 +1219,11 @@ const Sim = (() => {
   function route(sim, x0, y0, x1, y1) {
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
-    const start = cell(x0, y0), goal = cell(x1, y1);
+    const start = cell(x0, y0); let goal = cell(x1, y1);
     if (start === goal) return [{ x: x1, y: y1 }];
+    const water = sim.nav.water, wet = square => water && navBlocked(sim, square);
+    // A destination out in a river: go to the bank instead.
+    if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
     // Forest thickness of a route square: the mean of the forest squares inside it.
     const forest = sim.forest, woodCell = (i, j) => {
       if (!forest) return 0;
@@ -742,24 +1244,42 @@ const Sim = (() => {
         if (!di && !dj) continue;
         const nextCol = squareCol + di, nextRow = squareRow + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
         const neighbor = nextRow * cols + nextCol, stepLength = cellSize * (di && dj ? 1.414 : 1);
-        const pace = roadYs[square] >= 0 && roadYs[neighbor] >= 0 ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow));
+        // Rivers: no way across but a bridge, and no slipping between two river squares on the diagonal.
+        if (water && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
+        const onRoadBoth = roadYs[square] >= 0 && roadYs[neighbor] >= 0;
+        const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
         const newCost = soFar + stepLength / pace;
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
+    if (prev[goal] < 0 && water && sim.water.rivers) {
+      // No way over (every bridge on that river is down): go as near as the river lets us.
+      let nearest = -1, nearestDist = Infinity;
+      for (let square = 0; square < cellCount; square++) if (cost[square] < Infinity) { const d = Math.hypot((square % cols + 0.5) * cellSize - x1, (((square / cols) | 0) + 0.5) * cellSize - y1); if (d < nearestDist) { nearestDist = d; nearest = square; } }
+      if (nearest < 0 || nearest === start) return [{ x: x0, y: y0 }];
+      goal = nearest; x1 = (goal % cols + 0.5) * cellSize; y1 = (((goal / cols) | 0) + 0.5) * cellSize;
+    }
     if (prev[goal] < 0) return [{ x: x1, y: y1 }];
     const cells = []; for (let square = goal; square >= 0; square = prev[square]) cells.push(square); cells.reverse();
     // Squares on a road become points exactly on it, so the column really marches along the road.
-    const points = cells.map(square => { const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
+    const onDeck = square => {
+      // A square on a bridge: the point is on the deck, so the column really crosses on the bridge.
+      const bridge = water && sim.nav.bridgeOf[square] ? bridgeById(sim, sim.nav.bridgeOf[square]) : null; if (!bridge) return null;
+      const centerX = (square % cols + 0.5) * cellSize, centerY = (((square / cols) | 0) + 0.5) * cellSize, [from, to] = bridge.ends, dx = to.x - from.x, dy = to.y - from.y;
+      const t = clamp(((centerX - from.x) * dx + (centerY - from.y) * dy) / (dx * dx + dy * dy), 0, 1);
+      return { x: from.x + dx * t, y: from.y + dy * t, c: cost[square], road: true };
+    };
+    const points = cells.map(square => { const deck = onDeck(square); if (deck) return deck; const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
     points[0] = { x: x0, y: y0, c: 0, road: false }; points[points.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
     // Straighten: skip ahead to the furthest point that can be reached directly at no real loss of time.
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
       if (roadYs[square] >= 0 && onRoad(sim, x, y)) return C.ROAD_PLAN;
-      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y));
+      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y)) * (inStream(sim, x, y) ? C.STREAM_SLOW : 1);
     };
     const direct = (from, to) => {
       const span = dist(from.x, from.y, to.x, to.y), ux = (to.x - from.x) / span, uy = (to.y - from.y) / span; let time = 0;
+      if (water && waterBetween(sim, from.x, from.y, to.x, to.y)) return Infinity;
       for (let along = 0; along < span; along += 30) time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy);
       return time;
     };
@@ -901,7 +1421,12 @@ const Sim = (() => {
         if (!di && !dj) continue;
         const nextCol = col + di, nextRow = row + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
         const neighbor = nextRow * cols + nextCol, climb = Math.max(0, heights[neighbor] - C.ROAD_HILL);
-        const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25);
+        // A new road crosses a river only on a bridge that is standing.
+        // While the map is being made the side roads may cross a river (it gets a bridge), but as briefly as they can.
+        let wade = 0;
+        if (sim.nav.water && sim.makingMap) wade = sim.nav.water[neighbor] === 2 ? 30 : 0;
+        else if (sim.nav.water && (navBlocked(sim, neighbor) || (di && dj && (navBlocked(sim, row * cols + nextCol) || navBlocked(sim, nextRow * cols + col))))) continue;
+        const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25 + wade);
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
@@ -998,6 +1523,15 @@ const Sim = (() => {
       const startJoin = nearestOther(xs[ids[0]], ys[ids[0]], keys[ids[0]], C.LANE_JOIN); if (startJoin >= 0) link(ids[0], startJoin);
       if (lane.joinEnd && ids.length === lane.pts.length) { const last = ids[ids.length - 1], endJoin = nearestOther(xs[last], ys[last], keys[last], C.LANE_JOIN); if (endJoin >= 0) link(last, endJoin); }
     }
+    // Rivers: a link over a river is a bridge, and carries supply only while the bridge stands. A link over a
+    // river with no bridge (a side road ending on the far bank) is no link at all.
+    net.bridgeLinks = new Map();
+    if (sim.water && sim.water.rivers) for (let a = 0; a < xs.length; a++) for (const b of links[a].slice()) {
+      if (b < a || !waterBetweenRaw(sim, xs[a], ys[a], xs[b], ys[b])) continue;
+      const bridge = bridgeNear(sim, (xs[a] + xs[b]) / 2, (ys[a] + ys[b]) / 2, 40);
+      if (bridge) { net.bridgeLinks.set(a * 100000 + b, bridge.id); net.bridgeLinks.set(b * 100000 + a, bridge.id); }
+      else { links[a].splice(links[a].indexOf(b), 1); links[b].splice(links[b].indexOf(a), 1); }
+    }
     // Broken stretches.
     net.broken = new Uint8Array(xs.length);
     for (const roadBreak of sim.breaks) if (roadBreak.done) for (const i of nodesNear(net, roadBreak.x, roadBreak.y, C.BREAK_LEN / 2)) if (keys[i] === roadBreak.key) net.broken[i] = 1;
@@ -1034,7 +1568,7 @@ const Sim = (() => {
       }
     };
     for (let a = 0; a < net.xs.length; a++) for (const b of net.links[a]) {
-      if (b < a || net.broken[a] || net.broken[b] || net.keys[a] !== net.keys[b]) continue;
+      if (b < a || net.broken[a] || net.broken[b] || net.keys[a] !== net.keys[b] || !linkOpen(sim, net, a, b)) continue;
       const span = dist(net.xs[a], net.ys[a], net.xs[b], net.ys[b]);
       for (let along = 0; along <= span; along += 6) stamp(net.xs[a] + (net.xs[b] - net.xs[a]) * along / span, net.ys[a] + (net.ys[b] - net.ys[a]) * along / span);
     }
@@ -1044,7 +1578,7 @@ const Sim = (() => {
     const roadXs = nav.roadX && nav.roadX.length === nav.nx * nav.ny ? nav.roadX.fill(-1) : new Float32Array(nav.nx * nav.ny).fill(-1);
     const roadYs = nav.road.fill(-1);
     for (let i = 0; i < net.xs.length; i++) {
-      if (net.broken[i]) continue;
+      if (net.broken[i] || waterBlocked(sim, net.xs[i], net.ys[i])) continue;
       const col = clamp(Math.floor(net.xs[i] / nav.st), 0, nav.nx - 1), row = clamp(Math.floor(net.ys[i] / nav.st), 0, nav.ny - 1), square = row * nav.nx + col;
       if (net.keys[i][0] === 'm') {
         // Main roads: exactly where the road crosses the middle of the square's column, as before.
@@ -1078,7 +1612,7 @@ const Sim = (() => {
           for (let head = 0; head < queue.length; head++) {
             const node = queue[head];
             for (const next of net.links[node]) {
-              if (quality[next] > 0 || blocked[next] || (!allowBroken && net.broken[next])) continue;
+              if (quality[next] > 0 || blocked[next] || (!allowBroken && net.broken[next]) || !linkOpen(sim, net, node, next)) continue;
               quality[next] = level; prev[next] = node; queue.push(next);
             }
           }
@@ -1094,7 +1628,10 @@ const Sim = (() => {
     const candidates = [];
     const backX = clamp(x + (side === 0 ? -C.LANE_BACK : C.LANE_BACK), 0, C.W), k = Math.round(backX / C.NET_STEP);
     for (const ids of net.mainNodes) candidates.push(ids[clamp(k, 0, ids.length - 1)]);
-    for (const i of nodesNear(net, x, y, C.LANE_REACH)) if (net.keys[i][0] === 'l') candidates.push(i);
+    // (12-08, playtest 14) On a river map the point level with the army can be across a bend of the river: any main road
+    // point near the army on its own bank serves as well (the leg check below keeps the ones across the water out).
+    const anyKind = sim.water && sim.water.rivers;
+    for (const i of nodesNear(net, x, y, anyKind ? Math.max(C.LANE_REACH, C.RIVER_SUPPLY_REACH) : C.LANE_REACH)) if (anyKind || net.keys[i][0] === 'l') candidates.push(i);
     let share = 0, best = null, bestScore = -Infinity; const open = [];
     // (12-08, playtest 11) The men leave the road at that node and cross country to the army: a road only counts if that
     // last stretch is clear of the enemy too. Before, a main road far off "level with" the army counted as open while
@@ -1103,7 +1640,7 @@ const Sim = (() => {
     const clearLeg = node => {
       if (legClear.has(node)) return legClear.get(node);
       const fromX = net.xs[node], fromY = net.ys[node], length = dist(fromX, fromY, x, y), steps = Math.ceil(length / 40);
-      let clear = true;
+      let clear = !waterBetween(sim, fromX, fromY, x, y);        // and supply does not wade a river
       for (let i = 0; i <= steps && clear; i++) {
         const t = steps ? i / steps : 0, px = fromX + (x - fromX) * t, py = fromY + (y - fromY) * t;
         if (dist(px, py, x, y) < C.OWN_LINE) continue;                       // close to the army its own line covers them
@@ -1139,6 +1676,19 @@ const Sim = (() => {
   }
   const breakNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const roadBreak of sim.breaks) { const d = dist(roadBreak.x, roadBreak.y, x, y); if (d < bestDist) { bestDist = d; best = roadBreak; } } return best; };
   function repairRoad(sim, roadBreak) { const i = sim.breaks.indexOf(roadBreak); if (i >= 0) sim.breaks.splice(i, 1); sim.netDirty = true; }
+
+  // Is the road from node a to node b open? Shut where it crosses a river on a bridge that is down.
+  function linkOpen(sim, net, a, b) {
+    if (!net.bridgeLinks || !net.bridgeLinks.size) return true;
+    const id = net.bridgeLinks.get(a * 100000 + b);
+    return id == null || bridgeOpen(bridgeById(sim, id));
+  }
+  // Does the straight way between two points cross river water at all (bridged or not)?
+  function waterBetweenRaw(sim, x0, y0, x1, y1) {
+    const span = dist(x0, y0, x1, y1), steps = Math.ceil(span / 6);
+    for (let k = 0; k <= steps; k++) { const t = steps ? k / steps : 0; if (waterAt(sim, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) === 2) return true; }
+    return false;
+  }
   // FILE sim/formations.js : where each dot stands in a column or line, trench length and strength, deploying and forming column.
   /* ---------- formations ---------- */
 
@@ -1510,6 +2060,13 @@ const Sim = (() => {
     return along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1 ? along : null;
   }
   // Keep the stretch of trench between two points along it, and give up the rest.
+  // (Playtest 15) A line or trench bends forward or back at most a share of its own width, so a short army's trench
+  // cannot stretch into a long thin spike (which once reached across a river).
+  function capBend(army) {
+    if (!army.bend || army.mode !== 'line') return;
+    const limit = Math.max(C.TRENCH_BEND_MIN, C.TRENCH_BEND_SHARE * army.width);
+    if (army.bend.some(forward => Math.abs(forward) > limit)) army.bend = army.bend.map(forward => clamp(forward, -limit, limit));
+  }
   function cutTrench(army, from, to) {
     if (to - from < 60) { const middle = (from + to) / 2; from = middle - 30; to = middle + 30; }
     const pointCount = Math.max(3, Math.round((to - from) / 80) + 1), newBend = [];
@@ -1750,11 +2307,13 @@ const Sim = (() => {
       if (troops <= guns) enemy = army.near; else gun = army.gunNear;
     }
     const reach = enemy ? bodyDist(army, enemy).d : dist(army.x, army.y, gun.x, gun.y);
+    const openOver = riverInTheWay(sim, army, enemy ? bodyDist(army, enemy).pt : gun);
+    if (openOver === true) return false;                                         // nobody charges across a river (but over a bridge, yes)
     if (reach > C.OPEN_CHARGE_RANGE + 50) return false;
     if (army.mode === 'column') deploy(sim, army, enemy || { mode: 'line', x: gun.x, y: gun.y });
     army.order = null; army.withdraw = false; army.chargedAt = sim.time;
     army.charge = { open: true, target: enemy ? enemy.id : null, gun: gun ? gun.id : null, phase: 'advance', startDots: army.dots.length, lost0: army.lost, morale: 1, reached: false, breakShare: C.OPEN_CHARGE_BREAK,
-      home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } };
+      home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false }, over: openOver || null };
     tallyLoss(sim, army.side, 'charges');
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging ' + (gun ? 'the enemy guns' : enemy.entrenched ? 'the enemy trench' : 'the enemy line'), x: army.x, y: army.y });
     return true;
@@ -1766,6 +2325,8 @@ const Sim = (() => {
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
     if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
     if (!enemy || enemyDist > C.CHARGE_RANGE || army.dots.length < 24) return false;
+    const over = riverInTheWay(sim, army, enemyPoint);
+    if (over === true) return false;                                             // nobody charges across a river (but over a bridge, yes)
     if (chargeWait(sim, army) > 0) return false;
     army.chargedAt = sim.time;
     const going = [], staying = [];
@@ -1775,7 +2336,7 @@ const Sim = (() => {
     Object.assign(party, {
       mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id,
       near: enemy, nearDist: enemyDist, nearPt: enemyPoint,
-      charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } }
+      charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false }, over: over || null }
     });
     computeBody(party);
     sim.armies.push(party); army.assaultPartyId = party.id;
@@ -1805,6 +2366,8 @@ const Sim = (() => {
     }
     if (attack.phase === 'retreat') {
       army.bend = null;
+      if (attack.over && attack.over.stage === 1 && attack.over.homeStage == null) attack.over.homeStage = 1;   // broke on the deck: straight back off it
+      if (attack.over && (attack.over.stage || 0) > 0 && crossOver(sim, army, attack, dt, speed, true)) return;
       const homeX = parentArmy ? parentArmy.x : home.x, homeY = parentArmy ? parentArmy.y : home.y;
       const dx = homeX - army.x, dy = homeY - army.y, distance = Math.hypot(dx, dy), step = speed * dt;
       if (distance <= step + 25) {
@@ -1837,6 +2400,7 @@ const Sim = (() => {
         return;
       }
     }
+    if (attack.over && attack.phase === 'advance' && crossOver(sim, army, attack, dt, speed, false)) return;
     // Whoever stands in the way gets charged: chargers never pass through an enemy formation.
     let target = sim.armies.find(other => other.id === attack.target);
     // In the open the fight is over once the enemy breaks and runs, or is gone: the chargers halt where they are.
@@ -1980,6 +2544,36 @@ const Sim = (() => {
     const work = workAt(sim, x, y, 110);
     if (work) { const point = closestOnLine(work, x, y); x = point.x; y = point.y; }
     army.fallback = { x, y, work: work ? work.id : null };
+    return true;
+  }
+
+  // (12-08) A river between an army and the spot it would charge: men cannot charge across it (true). If a standing
+  // bridge carries the charge over (playtest 14), the crossing to use instead: { bridge id, near end, far end }.
+  function riverInTheWay(sim, army, point) {
+    if (!point || !sim.water || !sim.water.rivers) return false;
+    const from = { x: army.x + Math.cos(army.facing) * bendAt(army, 0), y: army.y + Math.sin(army.facing) * bendAt(army, 0) };
+    if (!waterBetween(sim, from.x, from.y, point.x, point.y)) return false;
+    const crossing = bridgeAssault(sim, from, point);
+    return crossing ? { bridge: crossing.bridge.id, near: crossing.near, far: crossing.far, width: army.width } : true;
+  }
+  // A charge going over a bridge: first to the near end, then along the deck in a narrow file, then on at the enemy.
+  // Coming back, the same way the other way round. Returns true while it is busy with the crossing.
+  function crossOver(sim, army, attack, dt, speed, homeward) {
+    const over = attack.over; if (!over) return false;
+    const bridge = bridgeById(sim, over.bridge);
+    if (!bridge || !bridge.intact) { if (!homeward) attack.phase = 'retreat'; attack.over = null; army.onDeck = false; return !homeward; }
+    const [first, second] = homeward ? [over.far, over.near] : [over.near, over.far];
+    const stage = homeward ? over.homeStage || 0 : over.stage || 0;
+    if (stage >= 2) return false;
+    const goal = stage === 0 ? first : second, dx = goal.x - army.x, dy = goal.y - army.y, distance = Math.hypot(dx, dy);
+    const step = Math.min(speed * C.CHARGE_SPEED * (stage === 1 ? 0.8 : 1) * dt, distance);
+    if (distance > 1) { army.facing = turnToward(army.facing, Math.atan2(dy, dx), 3 * dt); army.x += dx / distance * step; army.y += dy / distance * step; }
+    army.bend = null;
+    if (stage === 1) { army.onDeck = true; army.width = Math.min(army.width, C.BRIDGE_ASSAULT_WIDTH); }
+    if (distance <= step + 4) {
+      if (homeward) over.homeStage = stage + 1; else over.stage = stage + 1;
+      if (stage === 1) { army.onDeck = false; army.width = over.width; }       // off the deck: the men spread out again
+    }
     return true;
   }
   // FILE sim/trench-works.js : wire and bunkers, old trenches left behind, re-occupying them, turning to face rear fire, joining a trench line.
@@ -2416,6 +3010,7 @@ const Sim = (() => {
     if (enemyCharge && enemyCharge.target === army.id && army.entrenched) firepower *= trenchHold(army);   // chargers meet only the men on the stretch they hit
     if (enemyCharge) {
       exposure = enemyCharge.phase === 'advance' ? C.CHARGE_EXPOSED : enemyCharge.phase === 'retreat' ? C.CHARGE_RETREAT : C.CHARGE_MELEE;
+      if (enemy.onDeck) exposure *= C.BRIDGE_ASSAULT_EXPOSED;                 // crowded onto a bridge deck: every shot finds someone
       // A wrecked trench has lost its wire and firing steps: the men storming it cross more cheaply.
       if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched) exposure -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
     }
@@ -2444,6 +3039,7 @@ const Sim = (() => {
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));
+    if (enemy.entrenched && enemy.stream) exposure *= 1 + C.STREAM_TRENCH * enemy.stream;   // (Brian 12-08) a trench across a stream is weaker
     if (enemy.underCover) exposure *= C.ENG_COVER;                      // engineers at work in a trench's cover   // shooting uphill: the height shelters them, more so in a trench
     const hurt = C.FIRE_K * men * firepower * exposure * dt;
     enemy.pending += hurt; credit(sim, army, 'army', 'men', hurt); enemy.lastHitBy = { unit: army, kind: 'army' };
@@ -2819,6 +3415,10 @@ const Sim = (() => {
           const threat = clearNext < clearNow && clearNext < C.GUN_DANGER ? gunThreat(sim, { x: newX, y: newY, side: gun.side }, C.GUN_DANGER) : null;
           if (threat) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: gun.side === 0, x: gun.x, y: gun.y, text: gun.name + ' halted short of enemy infantry (' + threat.army.name + ' ahead)' }); }
           else if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          else if (waterBlocked(sim, newX, newY)) {
+            // A river in the way (a bridge went down): find another way, or stop at the bank.
+            if (sim.time - (gun.rerouteAt || -99) > 3) { gun.rerouteAt = sim.time; order.path = route(sim, gun.x, gun.y, order.x, order.y); } else gun.order = null;
+          }
           else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
       } else if (gun.state === 'deployed') {
@@ -2890,7 +3490,9 @@ const Sim = (() => {
       for (const depot of sim.depots) if (depot.owner === side && depot.pays) {
         // From whichever end of the line has fewer enemy troops beside the track on the way in (the nearer, on a tie).
         const danger = end => { let men = 0; for (const army of sim.armies) if (army.alive && army.side !== side && army.body.some(point => Math.min(point.y, depot.y) < Math.max(end, depot.y) + C.FIRE && point.y > Math.min(end, depot.y) - C.FIRE && Math.abs(point.x - railX(sim, point.y)) < C.FIRE && (end === 0 ? point.y < depot.y : point.y > depot.y))) men += army.dots.length; return men; };
-        const near = depot.y < C.H / 2 ? 0 : C.H, far = C.H - near, end = danger(far) < danger(near) ? far : near;
+        const near = depot.y < C.H / 2 ? 0 : C.H, far = C.H - near;
+        // Never from an end cut off by a blown railway bridge.
+        const end = railCutBetween(sim, near, depot.y) ? far : railCutBetween(sim, far, depot.y) ? near : danger(far) < danger(near) ? far : near;
         sim.trains.push({ id: sim.nextTrain++, kind: 'supply', side, end, destY: depot.y, depot: depot.id, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf,
           hp: C.TRAIN_HP, alive: true, y: end, x: railX(sim, end), dir: end === 0 ? 1 : -1 });
       }
@@ -2900,12 +3502,16 @@ const Sim = (() => {
     const inbound = sim.time <= train.t1, waiting = !inbound && sim.time < train.t1 + 5;
     let progress = inbound ? (sim.time - train.t0) / Math.max(1, train.t1 - train.t0) : waiting ? 1 : 1 - (sim.time - train.t1 - 5) / C.TRAIN_TIME;
     progress = clamp(progress, 0, 1);
-    const headY = train.end + (train.destY - train.end) * progress, outward = train.end === 0 ? 1 : -1;
+    let headY = train.end + (train.destY - train.end) * progress; const outward = train.end === 0 ? 1 : -1;
+    // A railway bridge blown in front of it: it pulls up on the near bank and goes back when its time is up.
+    const cut = (sim.bridges || []).filter(bridge => bridge.kind === 'rail' && !bridge.intact && (bridge.y - train.end) * outward > 0 && (bridge.y - train.destY) * outward < 0)
+      .sort((first, second) => Math.abs(first.y - train.end) - Math.abs(second.y - train.end))[0];
+    if (cut && (headY - (cut.y - outward * 40)) * outward > 0) { headY = cut.y - outward * 40; train.halted = true; }
     // Coming in, the engine leads towards the depot; going back, the last wagon leads back to the edge.
     train.dir = inbound || waiting ? outward : -outward;
     train.y = inbound || waiting ? headY : headY - outward * CAR_GAP * (TRAIN_CARS - 1);
     train.x = railX(sim, train.y);
-    if (!inbound && !train.arrived) train.arrived = true;
+    if (!inbound && !train.arrived && !train.halted) train.arrived = true;
     if (sim.time > train.t1 + 5 + C.TRAIN_TIME + 2) train.gone = true;
   }
   // Every so often each side gets an armoured train, from the end of the line nearer its own depots (or its armies).
@@ -2931,9 +3537,10 @@ const Sim = (() => {
     for (const gun of sim.guns) if (gun.alive && gun.side !== train.side && sees(sim, train.side, gun)) { const d = dist(train.x, train.y, gun.x, gun.y); if (d < bestDist && d > C.ARMOURED_MIN) { bestDist = d; best = { x: gun.x, y: gun.y }; } }
     return best;
   }
-  // Enemy troops standing on the track just ahead stop it.
+  // Enemy troops standing on the track just ahead stop it, and so does a blown railway bridge.
   function trackBlocked(sim, train) {
     const aheadY = train.y + train.dir * 45, aheadX = railX(sim, aheadY);
+    if (railCutBetween(sim, train.y, aheadY + train.dir * 20)) return true;
     for (const army of sim.armies) if (army.alive && army.side !== train.side) for (const point of army.body) if (dist(point.x, point.y, aheadX, aheadY) < 45) return true;
     return false;
   }
@@ -2944,6 +3551,8 @@ const Sim = (() => {
       train.state = 'leaving'; train.dir = -train.dir; train.y += train.dir * CAR_GAP * (ARMOURED_CARS - 1);     // the rear car now leads
       sim.events.push({ t: sim.time, side: train.side, text: 'armoured train is pulling back down the line', x: train.x, y: train.y, train: train.id });
     }
+    // Leaving, and a railway bridge behind it has been blown: it can only run on and out by the other end.
+    if (train.state === 'leaving' && !train.turnedBack && railCutBetween(sim, train.y, train.y + train.dir * 65)) { train.turnedBack = true; train.dir = -train.dir; train.y += train.dir * CAR_GAP * (ARMOURED_CARS - 1); }
     const blocked = trackBlocked(sim, train), stop = train.state !== 'leaving' && !!target;
     if (stop) train.stopped += dt;
     if (!stop && !blocked) train.y += train.dir * C.ARMOURED_SPEED * dt;
@@ -3449,9 +4058,9 @@ const Sim = (() => {
     sim.events.push({ t: sim.time, side, text: army.name + ' (500 men) is coming up the road from the supply base' });
     return army;
   }
-  const JOB_TIME = { break: C.ENG_BREAK, repair: C.ENG_REPAIR, trench: C.ENG_TRENCH, wire: C.ENG_WIRE, bunker: C.ENG_BUNKER, wreck: C.ENG_WRECK, fixDepot: C.ENG_FIX_DEPOT };
+  const JOB_TIME = { blowBridge: C.ENG_BLOW_BRIDGE, fixBridge: C.ENG_FIX_BRIDGE, pontoon: C.ENG_PONTOON, break: C.ENG_BREAK, repair: C.ENG_REPAIR, trench: C.ENG_TRENCH, wire: C.ENG_WIRE, bunker: C.ENG_BUNKER, wreck: C.ENG_WRECK, fixDepot: C.ENG_FIX_DEPOT };
   const JOB_COST = { wire: C.ENG_WIRE_COST, bunker: C.ENG_BUNKER_COST };
-  const JOB_NAME = { road: 'building a road', break: 'breaking a road', repair: 'repairing a road', trench: 'digging a reserve trench', wire: 'wiring a trench', bunker: 'building bunkers', wreck: 'wrecking a rail depot', fixDepot: 'repairing a rail depot' };
+  const JOB_NAME = { blowBridge: 'blowing a bridge', fixBridge: 'repairing a bridge', pontoon: 'floating a pontoon bridge', road: 'building a road', break: 'breaking a road', repair: 'repairing a road', trench: 'digging a reserve trench', wire: 'wiring a trench', bunker: 'building bunkers', wreck: 'wrecking a rail depot', fixDepot: 'repairing a rail depot' };
 
   // The friendly trench (a dug-in army, or an empty old or reserve trench) nearest a spot, within reach.
   function trenchNear(sim, side, x, y, reach) {
@@ -3469,10 +4078,20 @@ const Sim = (() => {
     if (!army || !army.alive || !army.engineer) return { why: 'Only engineers can do that' };
     if (army.rout) return { why: 'The company is running: it takes orders again when it has rallied' };
     if (kind === 'roadwork') {
+      // (Brian 12-08) Bridges: blow one that stands, repair one that is down. On open river: float a pontoon bridge.
+      const bridge = bridgeNear(sim, x, y, 45, true);
+      if (bridge) return { job: { kind: bridge.known[army.side] ? 'blowBridge' : 'fixBridge', bridgeId: bridge.id, x: bridge.x, y: bridge.y } };
+      if (waterAt(sim, x, y) === 2) {
+        const span = pontoonSpan(sim, x, y);
+        if (!span) return { why: 'The river is too wide to bridge there' };
+        const middleX = (span.a.x + span.b.x) / 2, middleY = (span.a.y + span.b.y) / 2;
+        if (bridgeNear(sim, middleX, middleY, C.PONTOON_GAP, true)) return { why: 'There is a bridge close by already' };
+        return { job: { kind: 'pontoon', x: middleX, y: middleY, a: span.a, b: span.b } };
+      }
       const roadBreak = breakNear(sim, x, y, 90);
       if (roadBreak) return { job: { kind: 'repair', breakId: roadBreak.id, x: roadBreak.x, y: roadBreak.y } };
       const point = roadPointNear(sim, x, y, 70);
-      if (!point) return { why: 'Click on a road to break it, or on a broken stretch to repair it' };
+      if (!point) return { why: 'Click on a road to break it, a broken stretch to repair it, a bridge to blow or repair it, or a river to float a pontoon bridge' };
       return { job: { kind: 'break', node: point.node, key: point.key, x: point.x, y: point.y } };
     }
     if (kind === 'road') {
@@ -3609,6 +4228,14 @@ const Sim = (() => {
       const point = closestOnLine(trench, army.x, army.y);
       return { x: point.x - Math.cos(trench.facing) * 30, y: point.y - Math.sin(trench.facing) * 30, trench };
     }
+    if (job.kind === 'blowBridge' || job.kind === 'fixBridge') {
+      const bridge = bridgeById(sim, job.bridgeId); if (!bridge || bridge.intact !== (job.kind === 'blowBridge')) return null;
+      return bankSite(sim, army, bridge.ends[0], bridge.ends[1], bridge.angle);
+    }
+    if (job.kind === 'pontoon') {
+      if (bridgeNear(sim, job.x, job.y, C.PONTOON_GAP, true)) return null;
+      return bankSite(sim, army, job.a, job.b, Math.atan2(job.b.y - job.a.y, job.b.x - job.a.x));
+    }
     if (job.kind === 'wreck' || job.kind === 'fixDepot') { const depot = sim.depots.find(other => other.id === job.depotId); if (!depot || (job.kind === 'wreck') === !!depot.wrecked) return null; return depot; }
     return job;
   }
@@ -3616,6 +4243,9 @@ const Sim = (() => {
     const say = (text, extra) => sim.events.push(Object.assign({ t: sim.time, side: army.side, text: army.name + ' ' + text, x: job.x, y: job.y }, extra || {}));
     if (job.kind === 'break') { const point = roadPointNear(sim, job.x, job.y, 30); if (point) breakRoad(sim, army.side, point.node); say('has broken the road'); }
     else if (job.kind === 'repair') { const roadBreak = sim.breaks.find(other => other.id === job.breakId); if (roadBreak) repairRoad(sim, roadBreak); say('has repaired the road'); }
+    else if (job.kind === 'blowBridge') { const bridge = bridgeById(sim, job.bridgeId); setBridge(sim, bridge, false); say('has blown ' + bridgeName(sim, bridge).replace(/^The/, 'the') + ': nothing crosses there until engineers repair it', { big: true }); }
+    else if (job.kind === 'fixBridge') { const bridge = bridgeById(sim, job.bridgeId); setBridge(sim, bridge, true); say('has repaired ' + bridgeName(sim, bridge).replace(/^The/, 'the'), { big: true }); }
+    else if (job.kind === 'pontoon') { if (buildPontoon(sim, army.side, { a: job.a, b: job.b })) say('has floated a pontoon bridge across the river', { big: true }); }
     else if (job.kind === 'trench') {
       sim.works.push({ id: sim.nextWork++, x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH, trench: 1, wire: 0, bunker: false, side: army.side, t: sim.time, from: null, reserve: true });
       if (sim.works.length > C.WORKS_MAX) sim.works.shift();
@@ -3639,7 +4269,8 @@ const Sim = (() => {
       // No work while it is fighting, pinned down or running, except wiring or bunkering a trench: that goes on, slowly, in its cover.
       const fighting = army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4;
       const covered = job.kind === 'wire' || job.kind === 'bunker';
-      if (army.rout || disordered(sim, army) || (fighting && !covered)) { job.state = 'held up'; continue; }
+      const underFireOk = covered || job.kind === 'fixBridge';             // (Brian 12-08) a bridge can be repaired under fire, slowly
+      if (army.rout || disordered(sim, army) || (fighting && !underFireOk)) { job.state = 'held up'; continue; }
       if (army.entrenched) { if (army.leaving <= 0) entrench(sim, army); job.state = 'leaving its trench'; continue; }
       if (army.leaving > 0) { job.state = 'leaving its trench'; continue; }
       if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
@@ -3660,11 +4291,20 @@ const Sim = (() => {
         continue;
       }
       if (covered) { army.underCover = true; if (fighting) job.state = 'working under fire'; }
-      job.progress += dt / JOB_TIME[job.kind] * (covered && fighting ? C.ENG_COVER_RATE : 1);
+      if (job.kind === 'fixBridge' && fighting) job.state = 'repairing under fire';
+      job.progress += dt / JOB_TIME[job.kind] * (covered && fighting ? C.ENG_COVER_RATE : job.kind === 'fixBridge' && fighting ? C.ENG_FIRE_BRIDGE : 1);
       if (job.progress >= 1) { finishJob(sim, army, job, site); army.job = null; }
     }
   }
   const jobName = job => JOB_NAME[job.kind] || job.kind;
+  // Where engineers stand to work on a bridge: just off the end on their own bank (the end they can reach without
+  // crossing, else the nearer one).
+  function bankSite(sim, army, endA, endB, angle) {
+    const outward = (end, sign) => ({ x: end.x + Math.cos(angle) * sign * 18, y: end.y + Math.sin(angle) * sign * 18 });
+    const sites = [outward(endA, -1), outward(endB, 1)];
+    sites.sort((first, second) => (waterBetween(sim, army.x, army.y, first.x, first.y) - waterBetween(sim, army.x, army.y, second.x, second.y)) || (dist(army.x, army.y, first.x, first.y) - dist(army.x, army.y, second.x, second.y)));
+    return sites[0];
+  }
   // FILE sim/aircraft.js : scouts and fighters: launching, orders, circling, dogfights, repair.
   /* ---------- aircraft ---------- */
 
@@ -3870,7 +4510,8 @@ const Sim = (() => {
   function step(sim, dt) {
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
-    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); }
+    for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
+    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.stream = armyStream(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
       // The nearest enemy battery, too: infantry fights guns it runs into like any other enemy.
@@ -3881,13 +4522,18 @@ const Sim = (() => {
         if (closest.d < army.nearDist) { army.nearDist = closest.d; army.near = other; army.nearPt = closest.pt; }
       }
     }
-    for (const army of living) if (army.alive) updateState(sim, army, dt);
+    for (const army of living) if (army.alive) {
+      const oldX = army.x, oldY = army.y;
+      updateState(sim, army, dt);
+      keepOutOfRivers(sim, army, oldX, oldY);          // no army walks into a river, and no line stands in one
+    }
     for (const army of living) if (army.alive) updateDots(army, dt);
     interceptReinforcements(sim);
     for (const army of living) { army.flanked = !!army.flankedNow; army.flankedNow = false; army.rear = !!army.rearNow; army.rearNow = false; }
     for (const army of living) if (army.alive) fire(sim, army, dt);
     for (const army of living) { army.flanked = army.flanked || !!army.flankedNow; army.rear = army.rear || !!army.rearNow; if (army.alive) applyLosses(sim, army); }
     for (const army of living) if (army.alive) reface(sim, army, dt);
+    for (const army of living) if (army.alive) { fitToBanks(sim, army); capBend(army); }   // after any wheel: lines and trenches stop at a river bank, no spikes
     updateStamina(sim, living, dt);
     updateSight(sim);
     updatePlans(sim, dt);
@@ -3914,6 +4560,7 @@ const Sim = (() => {
     }
     sim.time += dt;
     updateRoads(sim);
+    updateBridges(sim);
     if (!sim.railAt || sim.time - sim.railAt >= 0.5) { sim.railAt = sim.time; updateRail(sim); }
     updateTrains(sim, dt);
     if (sim.time >= sim.nextReinf) { sim.nextReinf += C.REINF_EVERY; reinforce(sim, 0); reinforce(sim, 1); sim.trainsLost = [0, 0]; }
@@ -3929,5 +4576,6 @@ const Sim = (() => {
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
-    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange };
+    planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
+    waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };
 })();

@@ -20,11 +20,13 @@
       if (troops <= guns) enemy = army.near; else gun = army.gunNear;
     }
     const reach = enemy ? bodyDist(army, enemy).d : dist(army.x, army.y, gun.x, gun.y);
+    const openOver = riverInTheWay(sim, army, enemy ? bodyDist(army, enemy).pt : gun);
+    if (openOver === true) return false;                                         // nobody charges across a river (but over a bridge, yes)
     if (reach > C.OPEN_CHARGE_RANGE + 50) return false;
     if (army.mode === 'column') deploy(sim, army, enemy || { mode: 'line', x: gun.x, y: gun.y });
     army.order = null; army.withdraw = false; army.chargedAt = sim.time;
     army.charge = { open: true, target: enemy ? enemy.id : null, gun: gun ? gun.id : null, phase: 'advance', startDots: army.dots.length, lost0: army.lost, morale: 1, reached: false, breakShare: C.OPEN_CHARGE_BREAK,
-      home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } };
+      home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false }, over: openOver || null };
     tallyLoss(sim, army.side, 'charges');
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging ' + (gun ? 'the enemy guns' : enemy.entrenched ? 'the enemy trench' : 'the enemy line'), x: army.x, y: army.y });
     return true;
@@ -36,6 +38,8 @@
     let enemy = army.near, enemyDist = army.nearDist, enemyPoint = army.nearPt;
     if (target && target.alive && target !== enemy) { const nearest = bodyDist(army, target); enemy = target; enemyDist = nearest.d; enemyPoint = nearest.pt; }
     if (!enemy || enemyDist > C.CHARGE_RANGE || army.dots.length < 24) return false;
+    const over = riverInTheWay(sim, army, enemyPoint);
+    if (over === true) return false;                                             // nobody charges across a river (but over a bridge, yes)
     if (chargeWait(sim, army) > 0) return false;
     army.chargedAt = sim.time;
     const going = [], staying = [];
@@ -45,7 +49,7 @@
     Object.assign(party, {
       mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id,
       near: enemy, nearDist: enemyDist, nearPt: enemyPoint,
-      charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false } }
+      charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false }, over: over || null }
     });
     computeBody(party);
     sim.armies.push(party); army.assaultPartyId = party.id;
@@ -75,6 +79,8 @@
     }
     if (attack.phase === 'retreat') {
       army.bend = null;
+      if (attack.over && attack.over.stage === 1 && attack.over.homeStage == null) attack.over.homeStage = 1;   // broke on the deck: straight back off it
+      if (attack.over && (attack.over.stage || 0) > 0 && crossOver(sim, army, attack, dt, speed, true)) return;
       const homeX = parentArmy ? parentArmy.x : home.x, homeY = parentArmy ? parentArmy.y : home.y;
       const dx = homeX - army.x, dy = homeY - army.y, distance = Math.hypot(dx, dy), step = speed * dt;
       if (distance <= step + 25) {
@@ -107,6 +113,7 @@
         return;
       }
     }
+    if (attack.over && attack.phase === 'advance' && crossOver(sim, army, attack, dt, speed, false)) return;
     // Whoever stands in the way gets charged: chargers never pass through an enemy formation.
     let target = sim.armies.find(other => other.id === attack.target);
     // In the open the fight is over once the enemy breaks and runs, or is gone: the chargers halt where they are.
@@ -250,5 +257,35 @@
     const work = workAt(sim, x, y, 110);
     if (work) { const point = closestOnLine(work, x, y); x = point.x; y = point.y; }
     army.fallback = { x, y, work: work ? work.id : null };
+    return true;
+  }
+
+  // (12-08) A river between an army and the spot it would charge: men cannot charge across it (true). If a standing
+  // bridge carries the charge over (playtest 14), the crossing to use instead: { bridge id, near end, far end }.
+  function riverInTheWay(sim, army, point) {
+    if (!point || !sim.water || !sim.water.rivers) return false;
+    const from = { x: army.x + Math.cos(army.facing) * bendAt(army, 0), y: army.y + Math.sin(army.facing) * bendAt(army, 0) };
+    if (!waterBetween(sim, from.x, from.y, point.x, point.y)) return false;
+    const crossing = bridgeAssault(sim, from, point);
+    return crossing ? { bridge: crossing.bridge.id, near: crossing.near, far: crossing.far, width: army.width } : true;
+  }
+  // A charge going over a bridge: first to the near end, then along the deck in a narrow file, then on at the enemy.
+  // Coming back, the same way the other way round. Returns true while it is busy with the crossing.
+  function crossOver(sim, army, attack, dt, speed, homeward) {
+    const over = attack.over; if (!over) return false;
+    const bridge = bridgeById(sim, over.bridge);
+    if (!bridge || !bridge.intact) { if (!homeward) attack.phase = 'retreat'; attack.over = null; army.onDeck = false; return !homeward; }
+    const [first, second] = homeward ? [over.far, over.near] : [over.near, over.far];
+    const stage = homeward ? over.homeStage || 0 : over.stage || 0;
+    if (stage >= 2) return false;
+    const goal = stage === 0 ? first : second, dx = goal.x - army.x, dy = goal.y - army.y, distance = Math.hypot(dx, dy);
+    const step = Math.min(speed * C.CHARGE_SPEED * (stage === 1 ? 0.8 : 1) * dt, distance);
+    if (distance > 1) { army.facing = turnToward(army.facing, Math.atan2(dy, dx), 3 * dt); army.x += dx / distance * step; army.y += dy / distance * step; }
+    army.bend = null;
+    if (stage === 1) { army.onDeck = true; army.width = Math.min(army.width, C.BRIDGE_ASSAULT_WIDTH); }
+    if (distance <= step + 4) {
+      if (homeward) over.homeStage = stage + 1; else over.stage = stage + 1;
+      if (stage === 1) { army.onDeck = false; army.width = over.width; }       // off the deck: the men spread out again
+    }
     return true;
   }

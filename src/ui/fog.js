@@ -33,7 +33,7 @@
   function snapshot(unit) {
     const points = unit.dots ? unit.dots.filter((_, i) => i % 2 === 0).map(dot => ({ x: dot.x, y: dot.y })) : [{ x: unit.x, y: unit.y }];
     let x = 0, y = 0; points.forEach(point => { x += point.x; y += point.y; });
-    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army' };
+    return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army', engineer: !!unit.engineer };
   }
   function updateGhosts() {
     const units = [...sim.armies, ...sim.guns, ...sim.planes];
@@ -67,6 +67,7 @@
       ctx.globalAlpha = Math.max(0.25, fade);
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = '#e8b4ab'; ctx.font = 'italic 600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText(text, point.x, labelY + 0.5);
+      if (ghost.kind !== 'plane') badgeBesideLabel(ghost, point.x, width, labelY, 0.7);
       ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
     }
     ctx.globalAlpha = 1;

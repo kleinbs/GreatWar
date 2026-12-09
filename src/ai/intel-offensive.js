@@ -67,6 +67,8 @@
       if (!assault.length) continue;
       let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
       const stretch = Sim.makeStretch(foe, x, y);
+      // No attack across open river: the men cannot cross it. Over a standing bridge, yes (playtest 14): a bridgehead is worth taking.
+      if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, { x, y }, stretch)) continue;
       const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
       const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
       // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
@@ -75,7 +77,9 @@
       const forecast = Sim.planForecast(sim, side, spec);
       if (!forecast || forecast.word === 'poor') continue;
       // The weakest stretch: thinly held, worn, no bunkers.
-      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe));
+      // A trench holding a bridge is worth more than any other: taking it opens the crossing.
+      const onBridge = Sim.crossings(sim).some(bridge => bridge.owner === foe.side && Sim.dist(bridge.x, bridge.y, foe.x, foe.y) < C.BRIDGE_HOLD + 120);
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
       if (!best || score > best.score) best = { score: score, spec, foe };
     }
     if (!best) return;
@@ -84,7 +88,7 @@
     const reserve = holding.filter(army => !assault.includes(army.id) && !army.ai.raid && (!army.intel.near || army.intel.nearDist > 700) && !Sim.planWhy(sim, side, foe, army, 'follow'))[0];
     if (reserve) {
       best.spec.follow = reserve.id;
-      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: target.owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: depot.owner })));
+      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: target.owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: depot.owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })));
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }

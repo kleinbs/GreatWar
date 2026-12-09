@@ -109,7 +109,8 @@
     const mainAngle = Math.atan2(Sim.roadY(road, town.x + 20) - Sim.roadY(road, town.x - 20), 40);
     const ROOFS = ['#8a5a44', '#7b6252', '#94705a', '#6f5546', '#857565'];
     const streets = [], houses = [];
-    const clear = (x, y) => sim.roads.every(road => Math.abs(y - Sim.roadY(road, x)) > 9) && Math.abs(x - Sim.railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < 13);
+    const dryAround = (x, y) => { for (let k = 0; k < 8; k++) if (Sim.waterAt(sim, x + Math.cos(k * 0.785) * 11, y + Math.sin(k * 0.785) * 11)) return false; return !Sim.waterAt(sim, x, y); };
+    const clear = (x, y) => dryAround(x, y) && sim.roads.every(road => Math.abs(y - Sim.roadY(road, x)) > 9) && Math.abs(x - Sim.railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < 13);
     // Houses down both sides of a street from (x, y) along angle a for len; `keep` thins them out.
     const row = (x, y, angle, length, keep, drawn) => {
       const dirX = Math.cos(angle), dirY = Math.sin(angle);
@@ -149,6 +150,12 @@
     const churchX = churchPoint.x - Math.sin(mainAngle) * churchSide * 34, churchY = churchPoint.y + Math.cos(mainAngle) * churchSide * 34;
     for (let i = houses.length - 1; i >= 0; i--) if (Math.hypot(houses[i].x - churchX, houses[i].y - churchY) < 20) houses.splice(i, 1);
     houses.push({ x: churchX, y: churchY, w: 24, d: 11, a: mainAngle, c: '#6a6a66' }, { x: churchX + Math.cos(mainAngle) * 14, y: churchY + Math.sin(mainAngle) * 14, w: 9, d: 9, a: mainAngle, c: '#4f4f4c' });
+    // (12-08) Rivers and streams through the town: no building stands in the water, and a street stops at the bank.
+    for (let i = houses.length - 1; i >= 0; i--) if (!dryAround(houses[i].x, houses[i].y)) houses.splice(i, 1);
+    for (const street of streets) {
+      const length = Math.hypot(street[2] - street[0], street[3] - street[1]);
+      for (let along = 0; along <= length; along += 4) { const x = street[0] + (street[2] - street[0]) * along / length, y = street[1] + (street[3] - street[1]) * along / length; if (Sim.waterAt(sim, x, y)) { street[2] = x; street[3] = y; break; } }
+    }
     const plan = { streets, houses };
     townPlans.set(town.id, plan); return plan;
   }

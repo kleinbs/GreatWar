@@ -28,7 +28,7 @@ When you report a bug, say which version and build you were playing.
 
 ### Armies are dots
 
-Each army is drawn as many small dots, and every dot is 10 men. You read an army's strength by how many dots it has and how thickly they stand. The enemy's numbers are hidden unless you tick Enemy numbers. Each side starts with four armies of 3,000 men, which march onto the map along the roads in columns. A big army hits harder; a column is fast on a road and slow uphill or through woods, and armies pick the quickest route on their own.
+Each army is drawn as many small dots, and every dot is 10 men. You read an army's strength by how many dots it has and how thickly they stand. The enemy's numbers are hidden unless you tick Enemy numbers. Each side starts with four armies of 3,000 men, which march onto the map along the roads in columns. A big army hits harder; a column is fast on a road and slow uphill, through woods or wading a stream, and armies pick the quickest route on their own, crossing rivers by the bridges.
 
 ![Columns marching along a road past a town](docs/screenshots/1-columns-on-the-march.jpg)
 
@@ -38,15 +38,30 @@ When columns meet the enemy, both sides shake out into firing lines and start sh
 
 ![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
 
-Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops.
+Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops. A trench curves forward or back by at most about 60% of its width, so a short trench can't stretch into a long spike. A trench stops at a river bank, and a line or trench dug across a stream is weaker where it stands in the water (its label says "in a stream").
 
 Trenches stay on the map after an army leaves. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 
 ![Hovering an old trench with an army selected: the trench lights up and the cursor changes](docs/screenshots/13-occupy-old-trench.jpg)
 
+### Rivers, streams and bridges
+
+Most battles have water, and no two have the same. Some maps are dry, some have only streams, some only rivers and some both. A river either winds from the north edge through the middle of the map to the south edge, so the front forms along it, or each side has one in its own half, in front of its starting ground. Rivers wind round the hills and run through woods, fields and towns; a town on a river is built on both banks. Streams flow in from off the north or south edge, run downhill round the hills, and either meet a river (or another stream that does) or leave the map by the far edge: no stream starts or stops in the middle of a field.
+
+- **Streams** can be waded, but at 30% of the pace. A line or trench across a stream takes 40% more losses where it is in the water.
+- **Rivers** cannot be waded. Every road and the railway crosses on a bridge, and troops can march over any of them, the railway bridge included. Lines and trenches stop at the bank. A charge cannot cross open water, but it can go over a standing bridge when each end of the bridge is close to its own side of the fight: the men file across the deck in a narrow column and take half as many losses again as a charge in the open, then spread out and storm the far end.
+- **Bridges** belong to whoever has troops at them while the enemy has none, shown by a small flag in the holder's colour. Zoom in to see each bridge's name and whether it is yours, the enemy's or blown. Taking or losing one goes in the battle log.
+- **Supply crosses a river only on a standing bridge.** An army whose roads home all cross a blown bridge, or that sits across a river from every road that could supply it, is cut off and wastes away. Any supplied road point on the army's own bank within 400 serves, so a bend in the river doesn't cut off an army standing beside its own open bridge.
+- **Railway bridges** carry trains and troops. Blow one and no train passes it: supply trains come in from the other end of the line, armoured trains stop short of it, and a rail depot with blown bridges on both ways in from the map edges stops paying.
+- **Engineers** blow bridges, repair blown ones and float pontoon bridges (see Engineers below). You see a bridge as you last saw it, so one blown out of your sight still looks whole.
+
+![A river winding across the front: a blown bridge, a railway bridge, a stream joining the river, and the engineers' Roads and bridges orders](docs/screenshots/23-river-battle.jpg)
+
+![Close up: a held road bridge with its owner's pennant, the railway bridge by a town, and armies dug in on the far bank](docs/screenshots/24-bridges.jpg)
+
 ### Supply: roads, railway and trains
 
-Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it and the men can get from the road to the army without running into the enemy. An enemy army sitting on a road closes it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away.
+Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it and the men can get from the road to the army without running into the enemy. An enemy army sitting on a road closes it, a blown bridge closes the road over it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away.
 
 ![The whole map with main roads, a side road joining them, and roads to the rail depots](docs/screenshots/8-road-network.jpg)
 
@@ -62,7 +77,7 @@ A railway runs north to south with three rail depots on it. Each depot adds a th
 
 ![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
 
-**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand, and breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun.
+**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand, and breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun. No charge crosses open river, only a standing bridge (see Rivers, streams and bridges).
 
 ![An army charging across open ground into an enemy line](docs/screenshots/18-charge-in-the-open.jpg)
 
@@ -99,7 +114,11 @@ An engineering company is 500 men. It fights and can hold a short trench, but ne
 - break enemy roads, and repair broken ones;
 - dig empty reserve trenches;
 - wire trenches against charges and build bunkers against shells, working in the trench's cover: under fire they keep at it at a quarter of the pace and lose very few men;
-- wreck a rail depot before the enemy takes it, or repair one.
+- wreck a rail depot before the enemy takes it, or repair one;
+- blow a bridge (30 seconds) before the enemy can cross it, or repair a blown one (60 seconds). A bridge repair goes on under fire, at a quarter of the pace;
+- float a pontoon bridge anywhere along a river (150 seconds), with a track from each bank to the nearest road, so troops and supply can cross where there was no bridge.
+
+Bridge jobs are on the same key as roads: press `J`, then click a bridge to blow or repair it, or click open river to float a pontoon. The map shows what a click would do before you make it.
 
 Hold `Shift` to queue jobs.
 
@@ -121,7 +140,7 @@ Every 10 enemy men killed earns a point, and towns and armoured trains earn more
 
 ### Fog of war and the computer
 
-You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops.
+You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops. On a river map it goes for the bridges first: it marches armies to every crossing it does not hold and digs in at the end of the bridge, keeps them there while the enemy is about, prefers to attack a trench that holds a bridge, plans assaults over a bridge onto an enemy bridgehead (never across open river), digs in facing a bridge the enemy holds in strength, blows a bridge it is about to lose (a railway bridge only when it has no paying rail depot), waits until the enemy has gone and a few minutes have passed before repairing a bridge it blew, repairs the ones it needs and floats a pontoon to an army cut off behind a river.
 
 ### Stats
 
@@ -140,6 +159,10 @@ The end-of-battle card shows the same with the enemy's numbers, and names each s
 The roster on the left lists your armies, batteries and engineers with warnings. Below it is a battle log you can click to jump to an event. The command bar along the bottom shows what the selected unit can do.
 
 ![The full game screen with the army roster and battle log](docs/screenshots/7-the-interface.jpg)
+
+Every unit on the map carries a badge beside its label, in the style of an old staff map: a box with a cross from corner to corner is **infantry**, a box with a three-legged bridge is **engineers**, and a box with a solid ball is **artillery**. Your badges are blue and the enemy's red. Enemy badges only show where you can see the unit (or, faded, where you last saw it). The Keys card (`?`) shows the three badges.
+
+![Red badges on enemy infantry and an enemy battery](docs/screenshots/22-unit-badges.jpg)
 
 ### On a phone
 
@@ -170,6 +193,7 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/test.js`: headless matches.
 - `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
 - `src/checks6/`: engineers and roads. `flank.js` cuts off a flanking army, builds an engineer road to it and breaks the road again; `eng.js` runs computer-against-computer matches and logs every engineer job; `bal.js src aivai|turtle <seed> <seconds>` plays one match for balance counts.
+- `src/checks10/`: rivers, streams and bridges. `rivers.js` checks the map mix, bridges on every road, marching over a bridge, stopping at a river with the bridges down, supply cut by a blown bridge, engineers blowing, repairing and floating a pontoon, wading pace and lines stopping at the bank; `bridges.js src aivai|idle <seconds> <seeds...>` plays river matches and counts who holds the bridges. Add `?seed=123` to the game's address to play a given map.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh
@@ -200,7 +224,7 @@ node src/checks6/flank.js
 | `I` | Battle stats |
 | `N`, then drag from a road | Engineers: build a road |
 | `Shift` + any engineer job | Add the job to the company's queue (the job mode stays on) |
-| `J`, then click | Engineers: break a road, or repair a broken stretch |
+| `J`, then click | Engineers: break a road or repair a broken stretch, blow a bridge or repair a blown one, or (on open river) float a pontoon bridge |
 | `U`, then click or drag | Engineers: dig a reserve trench |
 | `W` / `K`, then click a trench | Engineers: wire it / build bunkers (without engineers selected: instant wire / bunkers for a dug-in army) |
 | `Y`, then click a depot | Engineers: wreck it, or repair it if wrecked |
