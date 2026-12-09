@@ -38,7 +38,7 @@ When columns meet the enemy, both sides shake out into firing lines and start sh
 
 ![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
 
-Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops. A trench stops at a river bank, and a line or trench dug across a stream is weaker where it stands in the water (its label says "in a stream").
+Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops. A trench curves forward or back by at most about 60% of its width, so a short trench can't stretch into a long spike. A trench stops at a river bank, and a line or trench dug across a stream is weaker where it stands in the water (its label says "in a stream").
 
 Trenches stay on the map after an army leaves. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 

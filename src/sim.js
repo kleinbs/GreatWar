@@ -302,6 +302,7 @@ const Sim = (() => {
     LANE_STEP: 20,             // side roads are laid as points this far apart
     LANE_JOIN: 60,             // a side road whose end is this close to another road joins it
     LANE_REACH: 300,           // an army this close to a side road can be supplied along it
+    TRENCH_BEND_SHARE: 0.6, TRENCH_BEND_MIN: 60,   // a line or trench curves forward or back at most this share of its width (or this far, if more): no spikes (playtest 15)
     RIVER_SUPPLY_REACH: 400,   // on a river map, any road point on the army's own bank this close can supply it (playtest 14)
     LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
     // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
@@ -1036,7 +1037,10 @@ const Sim = (() => {
   function fitToBanks(sim, army) {
     if (army.mode !== 'line' || !sim.water || !sim.water.rivers) return;
     const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
-    const wet = lateral => { const forward = bendAt(army, lateral); return waterBlocked(sim, army.x + sideX * lateral + frontX * forward, army.y + sideY * lateral + frontY * forward); };
+    const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
+    // Wet if the point is in the river, or the line reaches it from the last point over water (a steep bend can jump a river).
+    let last = null;
+    const wet = lateral => { const point = pointAt(lateral), before = last; last = point; return waterBlocked(sim, point.x, point.y) || (before && dist(before.x, before.y, point.x, point.y) > 12 && waterBetween(sim, before.x, before.y, point.x, point.y)); };
     const runs = []; let runStart = null, anyWet = false;
     const steps = Math.max(2, Math.ceil(army.width / 6));                       // both ends of the line are always tested
     for (let step = 0; step <= steps; step++) {
@@ -2056,6 +2060,13 @@ const Sim = (() => {
     return along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1 ? along : null;
   }
   // Keep the stretch of trench between two points along it, and give up the rest.
+  // (Playtest 15) A line or trench bends forward or back at most a share of its own width, so a short army's trench
+  // cannot stretch into a long thin spike (which once reached across a river).
+  function capBend(army) {
+    if (!army.bend || army.mode !== 'line') return;
+    const limit = Math.max(C.TRENCH_BEND_MIN, C.TRENCH_BEND_SHARE * army.width);
+    if (army.bend.some(forward => Math.abs(forward) > limit)) army.bend = army.bend.map(forward => clamp(forward, -limit, limit));
+  }
   function cutTrench(army, from, to) {
     if (to - from < 60) { const middle = (from + to) / 2; from = middle - 30; to = middle + 30; }
     const pointCount = Math.max(3, Math.round((to - from) / 80) + 1), newBend = [];
@@ -4499,7 +4510,7 @@ const Sim = (() => {
   function step(sim, dt) {
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
-    for (const army of living) fitToBanks(sim, army);             // lines and trenches stop at a river bank
+    for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
     for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.stream = armyStream(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
@@ -4522,7 +4533,7 @@ const Sim = (() => {
     for (const army of living) if (army.alive) fire(sim, army, dt);
     for (const army of living) { army.flanked = army.flanked || !!army.flankedNow; army.rear = army.rear || !!army.rearNow; if (army.alive) applyLosses(sim, army); }
     for (const army of living) if (army.alive) reface(sim, army, dt);
-    for (const army of living) if (army.alive) fitToBanks(sim, army);      // after any wheel: lines and trenches stop at a river bank
+    for (const army of living) if (army.alive) { fitToBanks(sim, army); capBend(army); }   // after any wheel: lines and trenches stop at a river bank, no spikes
     updateStamina(sim, living, dt);
     updateSight(sim);
     updatePlans(sim, dt);

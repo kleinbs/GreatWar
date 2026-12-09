@@ -321,7 +321,10 @@
   function fitToBanks(sim, army) {
     if (army.mode !== 'line' || !sim.water || !sim.water.rivers) return;
     const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
-    const wet = lateral => { const forward = bendAt(army, lateral); return waterBlocked(sim, army.x + sideX * lateral + frontX * forward, army.y + sideY * lateral + frontY * forward); };
+    const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
+    // Wet if the point is in the river, or the line reaches it from the last point over water (a steep bend can jump a river).
+    let last = null;
+    const wet = lateral => { const point = pointAt(lateral), before = last; last = point; return waterBlocked(sim, point.x, point.y) || (before && dist(before.x, before.y, point.x, point.y) > 12 && waterBetween(sim, before.x, before.y, point.x, point.y)); };
     const runs = []; let runStart = null, anyWet = false;
     const steps = Math.max(2, Math.ceil(army.width / 6));                       // both ends of the line are always tested
     for (let step = 0; step <= steps; step++) {

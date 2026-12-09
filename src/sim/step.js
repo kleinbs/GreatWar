@@ -2,7 +2,7 @@
   function step(sim, dt) {
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
-    for (const army of living) fitToBanks(sim, army);             // lines and trenches stop at a river bank
+    for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
     for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.stream = armyStream(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
@@ -25,7 +25,7 @@
     for (const army of living) if (army.alive) fire(sim, army, dt);
     for (const army of living) { army.flanked = army.flanked || !!army.flankedNow; army.rear = army.rear || !!army.rearNow; if (army.alive) applyLosses(sim, army); }
     for (const army of living) if (army.alive) reface(sim, army, dt);
-    for (const army of living) if (army.alive) fitToBanks(sim, army);      // after any wheel: lines and trenches stop at a river bank
+    for (const army of living) if (army.alive) { fitToBanks(sim, army); capBend(army); }   // after any wheel: lines and trenches stop at a river bank, no spikes
     updateStamina(sim, living, dt);
     updateSight(sim);
     updatePlans(sim, dt);

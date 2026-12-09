@@ -87,6 +87,13 @@
     return along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1 ? along : null;
   }
   // Keep the stretch of trench between two points along it, and give up the rest.
+  // (Playtest 15) A line or trench bends forward or back at most a share of its own width, so a short army's trench
+  // cannot stretch into a long thin spike (which once reached across a river).
+  function capBend(army) {
+    if (!army.bend || army.mode !== 'line') return;
+    const limit = Math.max(C.TRENCH_BEND_MIN, C.TRENCH_BEND_SHARE * army.width);
+    if (army.bend.some(forward => Math.abs(forward) > limit)) army.bend = army.bend.map(forward => clamp(forward, -limit, limit));
+  }
   function cutTrench(army, from, to) {
     if (to - from < 60) { const middle = (from + to) / 2; from = middle - 30; to = middle + 30; }
     const pointCount = Math.max(3, Math.round((to - from) / 80) + 1), newBend = [];
