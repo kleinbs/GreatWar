@@ -41,6 +41,7 @@
     if (enemyCharge && enemyCharge.target === army.id && army.entrenched) firepower *= trenchHold(army);   // chargers meet only the men on the stretch they hit
     if (enemyCharge) {
       exposure = enemyCharge.phase === 'advance' ? C.CHARGE_EXPOSED : enemyCharge.phase === 'retreat' ? C.CHARGE_RETREAT : C.CHARGE_MELEE;
+      if (enemy.onDeck) exposure *= C.BRIDGE_ASSAULT_EXPOSED;                 // crowded onto a bridge deck: every shot finds someone
       // A wrecked trench has lost its wire and firing steps: the men storming it cross more cheaply.
       if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched) exposure -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
     }

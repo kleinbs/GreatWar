@@ -40,6 +40,9 @@
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
     SUPPORT_RANGE: 520,        // an idle line steps forward to help when an enemy this close is shooting
     CHARGE_EXPOSED: 2.6,       // losses multiplier while crossing open ground in a charge
+    BRIDGE_ASSAULT_EXPOSED: 1.5,  // and this much more again while crowded onto a bridge deck in a charge (playtest 14)
+    BRIDGE_ASSAULT_REACH: 320,    // a charge goes over a bridge only if each end of it is this close to its own side of the fight
+    BRIDGE_ASSAULT_WIDTH: 12,     // the width of the line of men crossing a bridge deck
     CHARGE_MELEE: 1.2,         // losses multiplier once the chargers are at the enemy trench
     CHARGE_SHARE: 0.5,         // share of an army that goes over the top; the rest holds the line
     TRENCH_BITE: 0.25,         // every charge that reaches a trench knocks this much off it, win or lose
@@ -291,6 +294,7 @@
     LANE_STEP: 20,             // side roads are laid as points this far apart
     LANE_JOIN: 60,             // a side road whose end is this close to another road joins it
     LANE_REACH: 300,           // an army this close to a side road can be supplied along it
+    RIVER_SUPPLY_REACH: 400,   // on a river map, any road point on the army's own bank this close can supply it (playtest 14)
     LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
     // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
     ENG_DOTS: 50,              // an engineering company: 500 men, and reinforced up to that
@@ -331,6 +335,7 @@
     ENG_BLOW_BRIDGE: 30,       // seconds for engineers to blow a bridge
     ENG_FIX_BRIDGE: 60,        // seconds to repair a blown bridge (under fire it goes on at ENG_FIRE_BRIDGE pace)
     ENG_FIRE_BRIDGE: 0.25,     // bridge repair under fire runs at this pace (Brian: "cuts it by 75%")
+    AI_BRIDGE_MEMORY: 240,     // the computer leaves a bridge it blew down this long (and while the enemy is near), and one it repaired standing this long
     ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
     PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
     PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close

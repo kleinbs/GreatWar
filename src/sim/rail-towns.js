@@ -42,6 +42,8 @@
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
+    // (Brian 12-08) A blown railway bridge on both ways in from the map edges stops the trains reaching it.
+    if (railCutBetween(sim, 0, depot.y) && railCutBetween(sim, C.H, depot.y)) return 'the railway bridges to it are blown';
     return '';
   }
   function updateRail(sim) {

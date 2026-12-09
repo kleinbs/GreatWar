@@ -230,7 +230,10 @@
     const candidates = [];
     const backX = clamp(x + (side === 0 ? -C.LANE_BACK : C.LANE_BACK), 0, C.W), k = Math.round(backX / C.NET_STEP);
     for (const ids of net.mainNodes) candidates.push(ids[clamp(k, 0, ids.length - 1)]);
-    for (const i of nodesNear(net, x, y, C.LANE_REACH)) if (net.keys[i][0] === 'l') candidates.push(i);
+    // (12-08, playtest 14) On a river map the point level with the army can be across a bend of the river: any main road
+    // point near the army on its own bank serves as well (the leg check below keeps the ones across the water out).
+    const anyKind = sim.water && sim.water.rivers;
+    for (const i of nodesNear(net, x, y, anyKind ? Math.max(C.LANE_REACH, C.RIVER_SUPPLY_REACH) : C.LANE_REACH)) if (anyKind || net.keys[i][0] === 'l') candidates.push(i);
     let share = 0, best = null, bestScore = -Infinity; const open = [];
     // (12-08, playtest 11) The men leave the road at that node and cross country to the army: a road only counts if that
     // last stretch is clear of the enemy too. Before, a main road far off "level with" the army counted as open while
@@ -280,7 +283,7 @@
   function linkOpen(sim, net, a, b) {
     if (!net.bridgeLinks || !net.bridgeLinks.size) return true;
     const id = net.bridgeLinks.get(a * 100000 + b);
-    return id == null || bridgeOpen(bridgeById(sim, id)) || (bridgeById(sim, id) || {}).kind === 'rail';
+    return id == null || bridgeOpen(bridgeById(sim, id));
   }
   // Does the straight way between two points cross river water at all (bridged or not)?
   function waterBetweenRaw(sim, x0, y0, x1, y1) {

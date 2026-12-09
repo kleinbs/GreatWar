@@ -33,7 +33,7 @@
     if (army.rout) return { why: 'The company is running: it takes orders again when it has rallied' };
     if (kind === 'roadwork') {
       // (Brian 12-08) Bridges: blow one that stands, repair one that is down. On open river: float a pontoon bridge.
-      const bridge = bridgeNear(sim, x, y, 45);
+      const bridge = bridgeNear(sim, x, y, 45, true);
       if (bridge) return { job: { kind: bridge.known[army.side] ? 'blowBridge' : 'fixBridge', bridgeId: bridge.id, x: bridge.x, y: bridge.y } };
       if (waterAt(sim, x, y) === 2) {
         const span = pontoonSpan(sim, x, y);

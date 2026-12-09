@@ -67,7 +67,8 @@
       if (!assault.length) continue;
       let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
       const stretch = Sim.makeStretch(foe, x, y);
-      if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y)) continue;           // no attack across a river: the men cannot cross it
+      // No attack across open river: the men cannot cross it. Over a standing bridge, yes (playtest 14): a bridgehead is worth taking.
+      if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, { x, y }, stretch)) continue;
       const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
       const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
       // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.

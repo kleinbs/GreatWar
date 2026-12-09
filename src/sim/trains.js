@@ -32,7 +32,9 @@
       for (const depot of sim.depots) if (depot.owner === side && depot.pays) {
         // From whichever end of the line has fewer enemy troops beside the track on the way in (the nearer, on a tie).
         const danger = end => { let men = 0; for (const army of sim.armies) if (army.alive && army.side !== side && army.body.some(point => Math.min(point.y, depot.y) < Math.max(end, depot.y) + C.FIRE && point.y > Math.min(end, depot.y) - C.FIRE && Math.abs(point.x - railX(sim, point.y)) < C.FIRE && (end === 0 ? point.y < depot.y : point.y > depot.y))) men += army.dots.length; return men; };
-        const near = depot.y < C.H / 2 ? 0 : C.H, far = C.H - near, end = danger(far) < danger(near) ? far : near;
+        const near = depot.y < C.H / 2 ? 0 : C.H, far = C.H - near;
+        // Never from an end cut off by a blown railway bridge.
+        const end = railCutBetween(sim, near, depot.y) ? far : railCutBetween(sim, far, depot.y) ? near : danger(far) < danger(near) ? far : near;
         sim.trains.push({ id: sim.nextTrain++, kind: 'supply', side, end, destY: depot.y, depot: depot.id, t0: sim.time, t1: sim.nextReinf, due: sim.nextReinf,
           hp: C.TRAIN_HP, alive: true, y: end, x: railX(sim, end), dir: end === 0 ? 1 : -1 });
       }
@@ -42,12 +44,16 @@
     const inbound = sim.time <= train.t1, waiting = !inbound && sim.time < train.t1 + 5;
     let progress = inbound ? (sim.time - train.t0) / Math.max(1, train.t1 - train.t0) : waiting ? 1 : 1 - (sim.time - train.t1 - 5) / C.TRAIN_TIME;
     progress = clamp(progress, 0, 1);
-    const headY = train.end + (train.destY - train.end) * progress, outward = train.end === 0 ? 1 : -1;
+    let headY = train.end + (train.destY - train.end) * progress; const outward = train.end === 0 ? 1 : -1;
+    // A railway bridge blown in front of it: it pulls up on the near bank and goes back when its time is up.
+    const cut = (sim.bridges || []).filter(bridge => bridge.kind === 'rail' && !bridge.intact && (bridge.y - train.end) * outward > 0 && (bridge.y - train.destY) * outward < 0)
+      .sort((first, second) => Math.abs(first.y - train.end) - Math.abs(second.y - train.end))[0];
+    if (cut && (headY - (cut.y - outward * 40)) * outward > 0) { headY = cut.y - outward * 40; train.halted = true; }
     // Coming in, the engine leads towards the depot; going back, the last wagon leads back to the edge.
     train.dir = inbound || waiting ? outward : -outward;
     train.y = inbound || waiting ? headY : headY - outward * CAR_GAP * (TRAIN_CARS - 1);
     train.x = railX(sim, train.y);
-    if (!inbound && !train.arrived) train.arrived = true;
+    if (!inbound && !train.arrived && !train.halted) train.arrived = true;
     if (sim.time > train.t1 + 5 + C.TRAIN_TIME + 2) train.gone = true;
   }
   // Every so often each side gets an armoured train, from the end of the line nearer its own depots (or its armies).
@@ -73,9 +79,10 @@
     for (const gun of sim.guns) if (gun.alive && gun.side !== train.side && sees(sim, train.side, gun)) { const d = dist(train.x, train.y, gun.x, gun.y); if (d < bestDist && d > C.ARMOURED_MIN) { bestDist = d; best = { x: gun.x, y: gun.y }; } }
     return best;
   }
-  // Enemy troops standing on the track just ahead stop it.
+  // Enemy troops standing on the track just ahead stop it, and so does a blown railway bridge.
   function trackBlocked(sim, train) {
     const aheadY = train.y + train.dir * 45, aheadX = railX(sim, aheadY);
+    if (railCutBetween(sim, train.y, aheadY + train.dir * 20)) return true;
     for (const army of sim.armies) if (army.alive && army.side !== train.side) for (const point of army.body) if (dist(point.x, point.y, aheadX, aheadY) < 45) return true;
     return false;
   }
@@ -86,6 +93,8 @@
       train.state = 'leaving'; train.dir = -train.dir; train.y += train.dir * CAR_GAP * (ARMOURED_CARS - 1);     // the rear car now leads
       sim.events.push({ t: sim.time, side: train.side, text: 'armoured train is pulling back down the line', x: train.x, y: train.y, train: train.id });
     }
+    // Leaving, and a railway bridge behind it has been blown: it can only run on and out by the other end.
+    if (train.state === 'leaving' && !train.turnedBack && railCutBetween(sim, train.y, train.y + train.dir * 65)) { train.turnedBack = true; train.dir = -train.dir; train.y += train.dir * CAR_GAP * (ARMOURED_CARS - 1); }
     const blocked = trackBlocked(sim, train), stop = train.state !== 'leaving' && !!target;
     if (stop) train.stopped += dt;
     if (!stop && !blocked) train.y += train.dir * C.ARMOURED_SPEED * dt;

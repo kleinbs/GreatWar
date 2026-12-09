@@ -254,8 +254,10 @@
     }
   }
   const bridgeById = (sim, id) => (sim.bridges || []).find(bridge => bridge.id === id);
-  // A railway bridge carries trains, not marching men.
-  const bridgeOpen = bridge => bridge && bridge.intact && bridge.kind !== 'rail';
+  // Any standing bridge carries men; a railway bridge carries trains too (Brian 12-08: troops can cross a railway bridge).
+  const bridgeOpen = bridge => bridge && bridge.intact;
+  // Is the railway cut by a blown railway bridge anywhere between two points along it (by y)?
+  const railCutBetween = (sim, fromY, toY) => (sim.bridges || []).some(bridge => bridge.kind === 'rail' && !bridge.intact && bridge.y > Math.min(fromY, toY) && bridge.y < Math.max(fromY, toY));
 
   /* ---------- what water does ---------- */
   // 0 dry, 1 stream, 2 river at a point.
@@ -293,6 +295,15 @@
         const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
         const cell = waterRow * water.nx + waterCol, kind = water.kind[cell];
         if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++;
+      }
+      // A square at the end of a bridge with a scrap of bank water in it: the bridge serves it too, so the deck can be reached.
+      if (river && !bridge) for (const candidate of sim.bridges || []) {
+        let all = true;
+        for (let row = 0; row < perSide && all; row++) for (let col = 0; col < perSide && all; col++) {
+          const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
+          if (water.kind[waterRow * water.nx + waterCol] === WATER_RIVER && pointSegmentDist((waterCol + 0.5) * water.st, (waterRow + 0.5) * water.st, candidate.ends[0], candidate.ends[1]) > C.BRIDGE_DECK + 16) all = false;
+        }
+        if (all) { bridge = candidate.id; break; }
       }
       const square = j * nav.nx + i;
       nav.water[square] = river ? WATER_RIVER : stream >= 2 ? WATER_STREAM : 0;
@@ -371,16 +382,16 @@
     sim.bridgesAt = sim.time;
     for (const bridge of sim.bridges) {
       for (const side of [0, 1]) if (!sim.sight || !sim.sight[side] || seen(sim.sight[side], bridge.x, bridge.y)) bridge.known[side] = bridge.intact;
-      if (bridge.kind === 'rail') continue;
       const near = [false, false];
       for (const army of sim.armies) if (army.alive && !army.rout && !army.charge) {
         for (const point of army.body) if (dist(point.x, point.y, bridge.x, bridge.y) < C.BRIDGE_HOLD) { near[army.side] = true; break; }
       }
       const holder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : bridge.owner;
       if (holder !== bridge.owner && holder >= 0 && !quiet) {
-        const name = bridgeName(sim, bridge);
-        sim.events.push({ t: sim.time, side: holder, text: name + ' taken', x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
-        if (bridge.owner === 1 - holder) sim.events.push({ t: sim.time, side: 1 - holder, text: name + ' lost to the enemy', x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
+        // The log puts "Your" or "Enemy" in front: "Your side has taken the Altmuhl bridge".
+        const name = bridgeName(sim, bridge).replace(/^The /, 'the ');
+        sim.events.push({ t: sim.time, side: holder, text: 'side has taken ' + name, x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
+        if (bridge.owner === 1 - holder) sim.events.push({ t: sim.time, side: 1 - holder, text: 'side has lost ' + name + ' to the enemy', x: bridge.x, y: bridge.y, big: true, bridge: bridge.id });
       }
       bridge.owner = holder;
     }
@@ -390,8 +401,24 @@
     if (bridge.kind === 'pontoon') return 'The pontoon bridge';
     return 'The ' + (bridge.name || 'bridge');
   }
-  // Road bridges and pontoons that men can use or fight over.
-  const crossings = sim => (sim.bridges || []).filter(bridge => bridge.kind !== 'rail');
+  // (Playtest 14) A standing bridge that carries a fight from one point to another across the river: its near end on
+  // this side of the water, its far end on that side, both close. Returns { bridge, near, far } (the ends in order) or null.
+  function bridgeAssault(sim, from, to) {
+    if (!sim.water || !sim.water.rivers || !waterBetween(sim, from.x, from.y, to.x, to.y)) return null;
+    let best = null, bestLength = Infinity;
+    for (const bridge of sim.bridges || []) if (bridge.intact) for (const [near, far] of [[bridge.ends[0], bridge.ends[1]], [bridge.ends[1], bridge.ends[0]]]) {
+      // Step a little off each end onto its bank, so the check is about the banks, not the deck.
+      const outX = (near.x - far.x) / (bridge.length || 1), outY = (near.y - far.y) / (bridge.length || 1);
+      const nearBank = { x: near.x + outX * 20, y: near.y + outY * 20 }, farBank = { x: far.x - outX * 20, y: far.y - outY * 20 };
+      const length = dist(from.x, from.y, nearBank.x, nearBank.y) + dist(farBank.x, farBank.y, to.x, to.y);
+      if (dist(from.x, from.y, nearBank.x, nearBank.y) > C.BRIDGE_ASSAULT_REACH || dist(farBank.x, farBank.y, to.x, to.y) > C.BRIDGE_ASSAULT_REACH) continue;
+      if (waterBetween(sim, from.x, from.y, nearBank.x, nearBank.y) || waterBetween(sim, farBank.x, farBank.y, to.x, to.y)) continue;
+      if (length < bestLength) { bestLength = length; best = { bridge, near: nearBank, far: farBank }; }
+    }
+    return best;
+  }
+  // Every bridge men can use or fight over: road, railway and pontoon.
+  const crossings = sim => sim.bridges || [];
   // The bridge nearest a point, within reach (rail bridges left out unless asked for).
   function bridgeNear(sim, x, y, reach, withRail) {
     let best = null, bestDist = reach;

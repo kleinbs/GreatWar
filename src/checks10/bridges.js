@@ -22,6 +22,6 @@ for (const seed of seeds) {
   const ev = sim.events.map(e => e.text);
   const count = re => ev.filter(t => re.test(t)).length;
   console.log(mode, 'seed', seed, sim.waterways.some(w => w.middle) ? 'middle' : 'flank', 'bridges', Sim.crossings(sim).length, 'winner', sim.winner, 't', Math.round(sim.time), 'blue', Sim.strength(sim, 0), 'red', Sim.strength(sim, 1),
-    '| taken', count(/ taken$/), 'blown', count(/has blown/), 'repaired', count(/has repaired the/), 'pontoons', count(/pontoon bridge across/),
+    '| taken', count(/side has taken /), 'blown', count(/has blown/), 'repaired', count(/has repaired the/), 'pontoons', count(/pontoon bridge across/),
     '| end owners', Sim.crossings(sim).map(b => (b.intact ? '' : 'x') + (b.owner < 0 ? '-' : b.owner)).join(''), '| snaps', snaps.join(' '), '| wet ticks', wet, 'wet lines', wetLine, nan ? 'NaN!' : '', (Date.now() - t0) + 'ms');
 }

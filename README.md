@@ -49,9 +49,10 @@ Trenches stay on the map after an army leaves. With an army selected, hover an o
 Most battles have water, and no two have the same. Some maps are dry, some have only streams, some only rivers and some both. A river either winds from the north edge through the middle of the map to the south edge, so the front forms along it, or each side has one in its own half, in front of its starting ground. Rivers wind round the hills and run through woods, fields and towns; a town on a river is built on both banks. Streams flow in from off the north or south edge, run downhill round the hills, and either meet a river (or another stream that does) or leave the map by the far edge: no stream starts or stops in the middle of a field.
 
 - **Streams** can be waded, but at 30% of the pace. A line or trench across a stream takes 40% more losses where it is in the water.
-- **Rivers** cannot be waded. Every road and the railway crosses on a bridge. Lines and trenches stop at the bank, and nobody charges across a river.
+- **Rivers** cannot be waded. Every road and the railway crosses on a bridge, and troops can march over any of them, the railway bridge included. Lines and trenches stop at the bank. A charge cannot cross open water, but it can go over a standing bridge when each end of the bridge is close to its own side of the fight: the men file across the deck in a narrow column and take half as many losses again as a charge in the open, then spread out and storm the far end.
 - **Bridges** belong to whoever has troops at them while the enemy has none, shown by a small flag in the holder's colour. Zoom in to see each bridge's name and whether it is yours, the enemy's or blown. Taking or losing one goes in the battle log.
-- **Supply crosses a river only on a standing bridge.** An army whose roads home all cross a blown bridge, or that sits across a river from every road that could supply it, is cut off and wastes away.
+- **Supply crosses a river only on a standing bridge.** An army whose roads home all cross a blown bridge, or that sits across a river from every road that could supply it, is cut off and wastes away. Any supplied road point on the army's own bank within 400 serves, so a bend in the river doesn't cut off an army standing beside its own open bridge.
+- **Railway bridges** carry trains and troops. Blow one and no train passes it: supply trains come in from the other end of the line, armoured trains stop short of it, and a rail depot with blown bridges on both ways in from the map edges stops paying.
 - **Engineers** blow bridges, repair blown ones and float pontoon bridges (see Engineers below). You see a bridge as you last saw it, so one blown out of your sight still looks whole.
 
 ![A river winding across the front: a blown bridge, a railway bridge, a stream joining the river, and the engineers' Roads and bridges orders](docs/screenshots/23-river-battle.jpg)
@@ -76,7 +77,7 @@ A railway runs north to south with three rail depots on it. Each depot adds a th
 
 ![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
 
-**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand, and breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun. No charge crosses a river.
+**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand, and breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun. No charge crosses open river, only a standing bridge (see Rivers, streams and bridges).
 
 ![An army charging across open ground into an enemy line](docs/screenshots/18-charge-in-the-open.jpg)
 
@@ -139,7 +140,7 @@ Every 10 enemy men killed earns a point, and towns and armoured trains earn more
 
 ### Fog of war and the computer
 
-You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops. On a river map it goes for the bridges first: it marches armies to every crossing it does not hold and digs in at the end of the bridge, keeps them there while the enemy is about, prefers to attack a trench that holds a bridge, never plans an attack across a river, blows a bridge it is about to lose, repairs the ones it needs and floats a pontoon to an army cut off behind a river.
+You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops. On a river map it goes for the bridges first: it marches armies to every crossing it does not hold and digs in at the end of the bridge, keeps them there while the enemy is about, prefers to attack a trench that holds a bridge, plans assaults over a bridge onto an enemy bridgehead (never across open river), digs in facing a bridge the enemy holds in strength, blows a bridge it is about to lose (a railway bridge only when it has no paying rail depot), waits until the enemy has gone and a few minutes have passed before repairing a bridge it blew, repairs the ones it needs and floats a pontoon to an army cut off behind a river.
 
 ### Stats
 

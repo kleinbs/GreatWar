@@ -147,10 +147,11 @@ const AI = (() => {
       if (army.ai.bridgeTried && army.ai.bridgeTried[bridge.id] > sim.time) continue;
       if (mine.some(friend => friend !== army && friend.ai.bridge === bridge.id)) continue;
       const myDist = Sim.dist(army.x, army.y, bridge.x, bridge.y); if (myDist > 1600) continue;
-      // Held by the enemy in strength (as far as we know): that is a job for an attack, not a march.
+      // Held by the enemy in strength (as far as we know): still go and dig in at our end of it, facing them, so a
+      // planned assault can go over the bridge from there (playtest 14), but after the bridges nobody holds.
       const defenders = foes.reduce((men, foe) => men + (foeDist([foe], bridge.x, bridge.y) < C.BRIDGE_HOLD + 120 ? foe.dots.length : 0), 0);
-      if (defenders > army.dots.length * 0.8) continue;
-      const score = myDist - (bridge.ref && bridge.ref.road != null ? 500 : 250) - (bridge.owner === 1 - ai.side ? 150 : 0);
+      const strong = defenders > army.dots.length * 0.8;
+      const score = myDist - (bridge.ref && bridge.ref.road != null ? 500 : 250) - (bridge.owner === 1 - ai.side ? 150 : 0) + (strong ? 600 : 0);
       if (score < bestScore) { bestScore = score; best = bridge; }
     }
     return best;
@@ -417,7 +418,8 @@ const AI = (() => {
       if (!assault.length) continue;
       let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
       const stretch = Sim.makeStretch(foe, x, y);
-      if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y)) continue;           // no attack across a river: the men cannot cross it
+      // No attack across open river: the men cannot cross it. Over a standing bridge, yes (playtest 14): a bridgehead is worth taking.
+      if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, { x, y }, stretch)) continue;
       const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
       const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
       // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
@@ -522,12 +524,17 @@ const AI = (() => {
       // 2b. (12-08) Bridges. One we hold or nobody holds, with the enemy closing in, nobody of ours there and the
       // enemy stronger round it: blow it before they cross. One we know is down on our side of things: repair it
       // (it can be repaired under fire, slowly, so only a bridge we hold is worth that).
-      for (const bridge of Sim.crossings(sim)) if (!done && bridge.known[side] && bridge.owner !== 1 - side) {
+      // A railway bridge only when we have no paying depot: otherwise it carries our own trains.
+      // (Playtest 14) It remembers what it did to each bridge, so it does not blow and repair the same one in a loop.
+      const bridgeLog = ai.bridgeLog || (ai.bridgeLog = {}), lately = (bridge, what) => sim.time - ((bridgeLog[bridge.id] || {})[what] || -1e9) < C.AI_BRIDGE_MEMORY;
+      for (const bridge of Sim.crossings(sim)) if (!done && bridge.known[side] && bridge.owner !== 1 - side && (bridge.kind !== 'rail' || !sim.rail.held[side]) && !lately(bridge, 'fixed')) {
         const threat = foeDist(foes, bridge.x, bridge.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 80);
         const outnumbered = strengthNear(foes, bridge.x, bridge.y, 700) > 1.3 * strengthNear(mine, bridge.x, bridge.y, 700);
-        if (threat < 550 && threat > 160 && !held && outnumbered && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 900) done = give(company, 'roadwork', bridge.x, bridge.y);
+        if (threat < 550 && threat > 160 && !held && outnumbered && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 900 && (done = give(company, 'roadwork', bridge.x, bridge.y))) bridgeLog[bridge.id] = { blown: sim.time };
       }
-      for (const bridge of Sim.crossings(sim)) if (!done && !bridge.known[side] && (bridge.owner === side ? foeDist(foes, bridge.x, bridge.y) > C.FIRE * 0.6 : safe(bridge.x, bridge.y, 450)) && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 1600) done = give(company, 'roadwork', bridge.x, bridge.y);
+      // Repair: not one we blew lately, nor while the enemy that made us blow it is still within reach of it.
+      for (const bridge of Sim.crossings(sim)) if (!done && !bridge.known[side] && !(bridgeLog[bridge.id] && bridgeLog[bridge.id].blown != null && (lately(bridge, 'blown') || !safe(bridge.x, bridge.y, 900)))
+        && (bridge.owner === side ? foeDist(foes, bridge.x, bridge.y) > C.FIRE * 0.6 : safe(bridge.x, bridge.y, 450)) && Sim.dist(company.x, company.y, bridge.x, bridge.y) < 1600 && (done = give(company, 'roadwork', bridge.x, bridge.y))) bridgeLog[bridge.id] = { fixed: sim.time };
       // 2c. An army of ours cut off behind a river: float a pontoon bridge on the way back to our side.
       for (const army of mine) if (!done && !army.parent && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.pontoonAsked || -999) > 200) {
         let spot = null;

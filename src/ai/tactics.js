@@ -133,10 +133,11 @@
       if (army.ai.bridgeTried && army.ai.bridgeTried[bridge.id] > sim.time) continue;
       if (mine.some(friend => friend !== army && friend.ai.bridge === bridge.id)) continue;
       const myDist = Sim.dist(army.x, army.y, bridge.x, bridge.y); if (myDist > 1600) continue;
-      // Held by the enemy in strength (as far as we know): that is a job for an attack, not a march.
+      // Held by the enemy in strength (as far as we know): still go and dig in at our end of it, facing them, so a
+      // planned assault can go over the bridge from there (playtest 14), but after the bridges nobody holds.
       const defenders = foes.reduce((men, foe) => men + (foeDist([foe], bridge.x, bridge.y) < C.BRIDGE_HOLD + 120 ? foe.dots.length : 0), 0);
-      if (defenders > army.dots.length * 0.8) continue;
-      const score = myDist - (bridge.ref && bridge.ref.road != null ? 500 : 250) - (bridge.owner === 1 - ai.side ? 150 : 0);
+      const strong = defenders > army.dots.length * 0.8;
+      const score = myDist - (bridge.ref && bridge.ref.road != null ? 500 : 250) - (bridge.owner === 1 - ai.side ? 150 : 0) + (strong ? 600 : 0);
       if (score < bestScore) { bestScore = score; best = bridge; }
     }
     return best;

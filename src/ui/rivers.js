@@ -44,7 +44,7 @@
         } else {
           for (let along = -half + 8; along <= half - 8; along += 22) { ctx.fillStyle = 'rgba(60,48,34,0.7)'; ctx.beginPath(); ctx.ellipse(along + 3, 6, 4, 10, 0.6, 0, 7); ctx.fill(); }
         }
-      } else if (bridge.kind === 'rail') {
+      } else if (bridge.kind === 'rail' && standing) {
         ctx.fillStyle = '#3b3a38'; ctx.fillRect(-half, -6, bridge.length, 12);
         ctx.strokeStyle = '#7a7672'; ctx.lineWidth = 1.2; ctx.beginPath();
         for (let along = -half; along < half; along += 8) { ctx.moveTo(along, -6); ctx.lineTo(along + 8, 6); ctx.moveTo(along + 8, -6); ctx.lineTo(along, 6); }
@@ -56,12 +56,12 @@
       } else {
         // Blown: the water shows through, stumps of the deck on each bank and rubble in the stream.
         ctx.fillStyle = WATER.river; ctx.fillRect(-half + 12, -10, bridge.length - 24, 20);
-        ctx.fillStyle = '#7d7463'; ctx.fillRect(-half, -8, 14, 16); ctx.fillRect(half - 14, -8, 14, 16);
+        ctx.fillStyle = bridge.kind === 'rail' ? '#3b3a38' : '#7d7463'; ctx.fillRect(-half, -8, 14, 16); ctx.fillRect(half - 14, -8, 14, 16);
         ctx.fillStyle = '#5e574b'; for (const [x, y, r] of [[-half * 0.35, 3, 3.5], [-half * 0.1, -4, 2.6], [half * 0.2, 2, 3.2], [half * 0.45, -3, 2.2]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
       }
       ctx.restore();
       // Who holds it: a small pennant at the bridge, in the holder's colour, where you can see it (always for yours).
-      if (bridge.kind !== 'rail' && bridge.owner >= 0 && (bridge.owner === 0 || canSee(bridge.x, bridge.y))) {
+      if (bridge.owner >= 0 && (bridge.owner === 0 || canSee(bridge.x, bridge.y))) {
         const poleX = to.x + acrossX * 16, poleY = to.y + acrossY * 16, size = Math.max(1, onePixel * 1.4);
         ctx.strokeStyle = '#3a2f22'; ctx.lineWidth = 1.5 * size; ctx.beginPath(); ctx.moveTo(poleX, poleY); ctx.lineTo(poleX, poleY - 20 * size); ctx.stroke();
         ctx.fillStyle = COLOURS.side[bridge.owner]; ctx.beginPath(); ctx.moveTo(poleX, poleY - 20 * size); ctx.lineTo(poleX + 12 * size, poleY - 16 * size); ctx.lineTo(poleX, poleY - 12 * size); ctx.closePath(); ctx.fill();
@@ -72,7 +72,7 @@
   function bridgeLabels() {
     if (!sim.bridges || cam.scale < 0.75) return;
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    for (const bridge of sim.bridges) if (bridge.kind !== 'rail') {
+    for (const bridge of sim.bridges) {
       const state = !bridge.known[0] ? 'blown' : bridge.owner === 0 ? 'yours' : bridge.owner === 1 && canSee(bridge.x, bridge.y) ? 'enemy' : '';
       const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + state : '');
       const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;

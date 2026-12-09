@@ -112,4 +112,34 @@ check(roadCrossingsWithoutBridge === 0, 'every main road crosses rivers on a bri
   const wetPoints = army.body.filter(p => Sim.waterBlocked(sim, p.x, p.y)).length;
   check(wetPoints === 0, 'a line laid across a river is cut back to the bank (width now ' + Math.round(army.width) + ', ' + wetPoints + ' points in the water)');
 }
+// 7. (Brian 12-08) Troops cross on a railway bridge, and engineers can blow it: then no train passes it.
+{
+  let seed = null;
+  for (let s = 1; s <= 40 && seed === null; s++) { const test = Sim.create(s); if (test.bridges.some(b => b.kind === 'rail')) seed = s; }
+  const sim = Sim.create(seed);
+  clearEnemy(sim);
+  const rail = sim.bridges.find(b => b.kind === 'rail');
+  check(Sim.crossings(sim).includes(rail) && Sim.bridgeOpen(rail), 'a railway bridge is a crossing men can use (seed ' + seed + ', ' + Sim.bridgeName(sim, rail) + ')');
+  for (const bridge of sim.bridges) if (bridge !== rail) bridge.intact = false;
+  sim.netDirty = true;
+  const army = sim.armies.find(a => a.side === 0 && !a.engineer);
+  const [nearEnd, farEnd] = rail.ends.slice().sort((p, q) => p.x - q.x);
+  const away = { x: farEnd.x - nearEnd.x, y: farEnd.y - nearEnd.y }, length = Math.hypot(away.x, away.y);
+  army.x = nearEnd.x - away.x / length * 120; army.y = nearEnd.y - away.y / length * 120; army.trail = []; army.order = null; Sim.halt(sim, army);
+  const goal = { x: farEnd.x + away.x / length * 160, y: farEnd.y + away.y / length * 160 };
+  Sim.orderMove(sim, army, goal.x, goal.y);
+  let wet = 0; for (let i = 0; i < 150 * 30; i++) { Sim.step(sim, 1 / 30); if (Sim.waterBlocked(sim, army.x, army.y)) wet++; }
+  check(Sim.dist(army.x, army.y, goal.x, goal.y) < 80 && wet === 0, 'with only the railway bridge standing, an army marches over it (' + Math.round(Sim.dist(army.x, army.y, goal.x, goal.y)) + ' from the far-bank goal, ' + wet + ' wet ticks)');
+  const plan = Sim.planJob(sim, { alive: true, engineer: true, side: 0 }, 'roadwork', rail.x, rail.y);
+  check(plan.job && plan.job.kind === 'blowBridge', 'engineers can be ordered to blow the railway bridge (' + (plan.job ? plan.job.kind : plan.why) + ')');
+  rail.intact = false; rail.known = [false, false]; sim.netDirty = true;
+  check(Sim.waterBlocked(sim, rail.x, rail.y), 'a blown railway bridge no longer carries men');
+  // An armoured train sent down the line stops short of the blown bridge.
+  const end = rail.y < C.H / 2 ? 0 : C.H, dir = end === 0 ? 1 : -1;
+  const train = { id: 999, kind: 'armoured', side: 1, end, dir, y: end, x: 0, hp: C.ARMOURED_HP, alive: true, state: 'moving', stopped: 0, reload: 2, born: sim.time };
+  sim.trains.push(train);
+  let passed = false; for (let i = 0; i < 200 * 30 && train.alive && !train.gone; i++) { Sim.step(sim, 1 / 30); if ((train.y - rail.y) * dir > 0) passed = true; }
+  check(!passed, 'an armoured train never runs over the blown railway bridge');
+}
+
 console.log(failures ? failures + ' FAILED' : 'all passed');
