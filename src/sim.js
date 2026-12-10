@@ -349,6 +349,10 @@ const Sim = (() => {
     PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
     PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close
 
+    // (Brian 12-09) Shellfire knocks town buildings down to rubble. Looks only: towns give no cover. Guesses.
+    RUBBLE_NEAR: 18,           // a shell landing this close to a building (not on it) counts as one hit
+    RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
+
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
     LINE_ADV: 0.4,             // a deployed line advances at this share of march speed

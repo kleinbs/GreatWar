@@ -34,7 +34,7 @@
     sim = Sim.create(seed++);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); rubbleCursor = 0; workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
@@ -804,23 +804,87 @@
       const length = Math.hypot(street[2] - street[0], street[3] - street[1]);
       for (let along = 0; along <= length; along += 4) { const x = street[0] + (street[2] - street[0]) * along / length, y = street[1] + (street[3] - street[1]) * along / length; if (Sim.waterAt(sim, x, y)) { street[2] = x; street[3] = y; break; } }
     }
+    for (const house of houses) { house.hits = 0; house.ruined = false; house.ruinSeen = false; }
     const plan = { streets, houses };
     townPlans.set(town.id, plan); return plan;
+  }
+  // (Brian 12-09) Shellfire knocks buildings down. A shell landing near a building counts as one hit and RUBBLE_HITS
+  // hits bring it down; a shell landing on the building brings it down at once. The rubble keeps the building's own
+  // footprint and stays for the rest of the battle. You see the ruin only once you have eyes on it: till then the
+  // building stands as you last saw it.
+  let rubbleCursor = 0;
+  function noteRubble() {
+    const impacts = sim.impacts || [];
+    while (rubbleCursor < impacts.length) {
+      const impact = impacts[rubbleCursor++];
+      for (const town of sim.towns) {
+        if (Math.hypot(town.x - impact.x, town.y - impact.y) > 360) continue;
+        for (const house of townLayout(town).houses) {
+          if (house.ruined) continue;
+          const dx = impact.x - house.x, dy = impact.y - house.y, cos = Math.cos(house.a), sin = Math.sin(house.a);
+          const along = Math.abs(dx * cos + dy * sin) - house.w / 2, across = Math.abs(dy * cos - dx * sin) - house.d / 2;
+          const gap = Math.hypot(Math.max(0, along), Math.max(0, across));
+          if (gap <= 0) house.ruined = true;
+          else if (gap < C.RUBBLE_NEAR && ++house.hits >= C.RUBBLE_HITS) house.ruined = true;
+        }
+      }
+    }
+  }
+  // A fallen building, drawn in its own footprint (already moved and turned to it): a heap of dusty stone,
+  // broken bits of its roof, and the stumps of its walls round the edge.
+  function drawRubble(house) {
+    if (!house.rubble) {
+      let randomState = (Math.abs(house.x * 91.3 + house.y * 17.9) | 0) + 1;
+      const nextRandom = () => (randomState = (randomState * 16807) % 2147483647) / 2147483647;
+      const halfWidth = house.w / 2, halfDepth = house.d / 2, pieces = [], walls = [];
+      const pieceCount = Math.round(house.w * house.d / 14);
+      for (let i = 0; i < pieceCount; i++) {
+        const size = 1.2 + nextRandom() * 2.6;
+        pieces.push({ x: (nextRandom() * 2 - 1) * (halfWidth - size / 2), y: (nextRandom() * 2 - 1) * (halfDepth - size / 2), w: size, h: size * (0.5 + nextRandom() * 0.7), a: nextRandom() * 3.2, roof: nextRandom() < 0.4, shade: 0.75 + nextRandom() * 0.5 });
+      }
+      // Wall stumps: the outline, walked round, with gaps where the walls came down.
+      const corners = [[-halfWidth, -halfDepth], [halfWidth, -halfDepth], [halfWidth, halfDepth], [-halfWidth, halfDepth]];
+      for (let k = 0; k < 4; k++) {
+        const [x1, y1] = corners[k], [x2, y2] = corners[(k + 1) % 4], length = Math.hypot(x2 - x1, y2 - y1);
+        for (let along = 0; along < length; ) {
+          const piece = 2 + nextRandom() * 5, end = Math.min(length, along + piece);
+          if (nextRandom() < 0.55) walls.push([x1 + (x2 - x1) * along / length, y1 + (y2 - y1) * along / length, x1 + (x2 - x1) * end / length, y1 + (y2 - y1) * end / length]);
+          along = end + 1 + nextRandom() * 4;
+        }
+      }
+      house.rubble = { pieces, walls };
+    }
+    const halfWidth = house.w / 2, halfDepth = house.d / 2;
+    ctx.fillStyle = '#6b6359'; ctx.fillRect(-halfWidth, -halfDepth, house.w, house.d);                  // the heap
+    ctx.fillStyle = 'rgba(40,34,28,0.35)'; ctx.fillRect(-halfWidth * 0.55, -halfDepth * 0.5, house.w * 0.55, house.d * 0.5);   // the burnt-out middle
+    for (const piece of house.rubble.pieces) {
+      ctx.save(); ctx.translate(piece.x, piece.y); ctx.rotate(piece.a);
+      ctx.globalAlpha = Math.min(1, piece.shade); ctx.fillStyle = piece.roof ? house.c : '#a59d90'; ctx.fillRect(-piece.w / 2, -piece.h / 2, piece.w, piece.h);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#3f3a34'; ctx.lineWidth = 1.6; ctx.lineCap = 'butt'; ctx.beginPath();
+    for (const wall of house.rubble.walls) { ctx.moveTo(wall[0], wall[1]); ctx.lineTo(wall[2], wall[3]); }
+    ctx.stroke();
   }
   // Drawn in two goes: the buildings with the ground, under the troops; the flag and name over them.
   function drawTowns(ground) {
     const onePixel = 1 / cam.scale;
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, isDepot: true }));
+    if (ground) noteRubble();
     for (const town of [...sim.towns, ...loneDepots]) {
       if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground ? townLayout(town) : null;
       if (ground) {
+      for (const house of layout.houses) if (house.ruined && !house.ruinSeen && canSee(house.x, house.y)) house.ruinSeen = true;
       ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(226,214,176,0.8)'; ctx.lineWidth = 3;
       ctx.beginPath(); for (const street of layout.streets) { ctx.moveTo(street[0], street[1]); ctx.lineTo(street[2], street[3]); } ctx.stroke(); ctx.lineCap = 'butt';
       for (const pass of [0, 1]) for (const house of layout.houses) {
         ctx.save(); ctx.translate(house.x + (pass ? 0 : 1.8), house.y + (pass ? 0 : 1.8)); ctx.rotate(house.a);
+        if (pass && house.ruinSeen) { drawRubble(house); ctx.restore(); continue; }
+        if (!pass && house.ruinSeen) { ctx.restore(); continue; }                       // a heap casts next to no shadow
         ctx.fillStyle = pass ? house.c : 'rgba(30,24,18,0.35)'; ctx.fillRect(-house.w / 2, -house.d / 2, house.w, house.d);
         if (pass) { ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fillRect(-house.w / 2, -house.d / 2, house.w, house.d / 2); }   // the lit side of the roof
         ctx.restore();
