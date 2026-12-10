@@ -136,7 +136,7 @@ Hold `Shift` to queue jobs.
 
 ### Falling back
 
-Losing ground does not have to lose the battle. Set a fall-back line (`Z`) or order a general retreat (`V`): the army falls back in good order. An army that retreats from a depot it held alone wrecks it, and a wrecked depot pays nobody until engineers repair it.
+Losing ground does not have to lose the battle. Set a fall-back line (`Z`) or order a general retreat (`V`): the army falls back in good order. An army that leaves a depot it held alone, whether it retreats or is driven out of its trench, wrecks it, and a wrecked depot pays nobody until engineers repair it.
 
 ### Points and the store
 
@@ -234,7 +234,7 @@ node src/checks6/flank.js
 | `U`, then click or drag | Engineers: dig a reserve trench |
 | `W` / `K`, then click a trench | Engineers: wire it / build bunkers (without engineers selected: instant wire / bunkers for a dug-in army) |
 | `Y`, then click a depot | Engineers: wreck it, or repair it if wrecked |
-| `V` | General retreat (wrecks a depot the army was holding alone) |
+| `V` | General retreat (wrecks a depot the army was holding alone; so does being driven out) |
 | `Z`, then click | Set a fall-back line |
 | `Q` | Aircraft: leave the map for repairs |
 | `B` | Store |

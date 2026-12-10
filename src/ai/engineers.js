@@ -83,8 +83,9 @@
         const way = roadTo(army.x, army.y, 140);
         if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
       }
-      // 5. A break on our side of the line: repair it.
-      for (const roadBreak of sim.breaks) if (!done && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
+      // 5. A break on our side of the line: repair it. (Playtest 12) Only one the enemy made: a break we made ourselves
+      // was meant to stay broken, and repairing it sent the company back and forth between breaking and repairing it.
+      for (const roadBreak of sim.breaks) if (!done && roadBreak.side !== side && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
       // 6. Works for a trench in the firing line: bunkers where the shells fall, wire where the enemy could charge.
       const points = sim.points[side];
       for (const army of mine) if (!done && army.entrenched && !army.parent && !army.engineer) {
@@ -105,9 +106,13 @@
         }
       }
       // 8. An enemy side road we can see, away from their troops: break it.
-      if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side) {
-        for (let k = 0; k < Math.floor(lane.built); k += 4) {
-          const point = lane.pts[k];
+      // (Playtest 12) Only a stretch of the side road itself: on a stub one point long, the nearest road point was the
+      // main road it starts from, so the company broke the main road instead.
+      if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side && Math.floor(lane.built) >= 2
+        && !sim.breaks.some(roadBreak => roadBreak.side === side && roadBreak.key === 'l' + lane.id)) {          // one break cuts it: no need for more
+        for (let k = 1; k < Math.floor(lane.built); k += 4) {
+          const point = lane.pts[k], onRoad = Sim.roadPointNear(sim, point.x, point.y, 70);
+          if (!onRoad || onRoad.key !== 'l' + lane.id) continue;
           if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
         }
       }
