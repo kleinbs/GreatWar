@@ -12,8 +12,9 @@
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
-  // A battle's map comes from its seed: ?seed=123 in the address replays that map (handy for testing and sharing a map).
-  let sim, ai, seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6) + 1;
+  // A battle's map comes from its seed: the same seed always makes the same map. ?seed=123 in the address opens
+  // the new-battle screen on that map (handy for testing and sharing a map); new-game.js picks and saves seeds.
+  let sim, ai, mapSeed = 0;
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -30,8 +31,9 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  function newGame() {
-    sim = Sim.create(seed++);
+  function newGame(seed) {
+    mapSeed = seed;
+    sim = Sim.create(mapSeed);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
     vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); ruinsSeen.clear(); townPaths.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
@@ -39,7 +41,7 @@
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
-    fit(); refreshPanel(); refreshBar();
+    fit(); refreshPanel(); refreshBar(); refreshMapSeed();
   }
 
   // FILE ui/terrain.js : the topographic map sheet, drawn once per battle.
@@ -2107,7 +2109,7 @@
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
     else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
-    else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
+    else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html; el.className = cls;
   }
@@ -2727,7 +2729,7 @@
   $('queueBtn').addEventListener('click', () => toggleQueue());
   $('menuBtn').addEventListener('click', () => toggleMenu());
   // A choice from the More menu closes it, so the map gets its room back.
-  document.querySelectorAll('header .more button').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
+  document.querySelectorAll('header .more button, header button.more').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
   // Touch screens: the side panel's hints say tap, not click.
   if (matchMedia('(pointer: coarse)').matches) document.querySelectorAll('.sideHead span').forEach(span => { span.textContent = span.textContent.replace('double click', 'double tap').replace('click', 'tap'); });
   if (phoneLayout()) { const hint = document.querySelector('.sideHead span'); if (hint) hint.textContent = 'tap to select and find'; }
@@ -2779,6 +2781,140 @@
   }
   $('statsBtn').addEventListener('click', () => toggleStats());
   $('statsClose').addEventListener('click', () => toggleStats(false));
+  // FILE ui/new-game.js : the new-battle screen (a random map or a typed seed), the current map's seed shown in
+  // the game, and the maps the player saved. Saved maps live in this browser's localStorage, on this device only.
+  const SAVED_MAPS_KEY = 'empireOfTheInfantry.savedMaps';
+  const MAX_SEED = 999999999;
+  const MAX_SAVED_MAPS = 50;
+  let introSeen = false;        // the quick start shows before the first battle after the page opens, not every time
+
+  function randomSeed() { return Math.floor(Math.random() * 1e6) + 1; }
+  // A seed is a whole number from 1 to 999,999,999; anything else is refused (null).
+  function readSeed(text) {
+    const trimmed = String(text == null ? '' : text).trim().replace(/[\s,]/g, '');
+    if (!/^\d{1,9}$/.test(trimmed)) return null;
+    const number = Number(trimmed);
+    return number >= 1 && number <= MAX_SEED ? number : null;
+  }
+  const seedFromAddress = readSeed(new URLSearchParams(location.search).get('seed'));
+
+  function loadSavedMaps() {
+    try {
+      const list = JSON.parse(localStorage.getItem(SAVED_MAPS_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0 })) : [];
+    } catch (err) { return []; }
+  }
+  function storeSavedMaps(list) {
+    try { localStorage.setItem(SAVED_MAPS_KEY, JSON.stringify(list.slice(0, MAX_SAVED_MAPS))); return true; } catch (err) { return false; }
+  }
+  // Saving a map that is already saved renames it and moves it to the top.
+  function saveMap(seed, name) {
+    const list = loadSavedMaps().filter(entry => entry.seed !== seed);
+    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now() });
+    return storeSavedMaps(list);
+  }
+  function forgetMap(seed) { return storeSavedMaps(loadSavedMaps().filter(entry => entry.seed !== seed)); }
+  function savedMap(seed) { return loadSavedMaps().find(entry => entry.seed === seed) || null; }
+  function mapName(seed) { const saved = savedMap(seed); return saved && saved.name ? saved.name : ''; }
+  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); url.hash = ''; return url.href; }
+
+  // Everywhere the current map's seed is shown: the map's version tag, the More menu, the quick start and the end card.
+  function refreshMapSeed() {
+    const name = mapName(mapSeed), saved = !!savedMap(mapSeed);
+    document.querySelectorAll('.mapSeedText').forEach(el => { el.textContent = 'map ' + mapSeed + (name ? ' "' + name + '"' : ''); });
+    if ($('seedBtn')) { $('seedBtn').textContent = 'Map ' + mapSeed + (saved ? ' · saved' : ' · Save'); }
+    if ($('ngSeed')) $('ngSeed').textContent = mapSeed;
+    if ($('ngName')) $('ngName').textContent = name ? '"' + name + '"' : '';
+    if ($('ngSave')) $('ngSave').textContent = saved ? 'Rename' : 'Save';
+    if ($('ngSaveName') && document.activeElement !== $('ngSaveName')) $('ngSaveName').value = name;
+    if ($('endSave')) $('endSave').textContent = saved ? 'Map saved' : 'Save this map';
+    refreshSavedList();
+  }
+
+  function refreshSavedList() {
+    const el = $('ngSaved'); if (!el) return;
+    const list = loadSavedMaps();
+    $('ngSavedNone').hidden = list.length > 0;
+    el.innerHTML = list.map(entry => '<li data-seed="' + entry.seed + '"' + (entry.seed === mapSeed ? ' class="on"' : '') + '>' +
+      '<button type="button" class="pick" data-tip="Show this map behind the card. Fight on this map starts it.">' +
+      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + '</span></button>' +
+      '<button type="button" class="forget" aria-label="Delete saved map ' + entry.seed + '" data-tip="Delete this saved map. The map itself is not lost: its seed still makes it.">✕</button></li>').join('');
+  }
+
+  // Shows a map behind the card. Making a map takes a moment, so the card says so first.
+  function showMap(seed) {
+    if (seed === mapSeed && sim) { refreshMapSeed(); return; }
+    $('ngError').textContent = '';
+    newGame(seed); setPaused(true);
+  }
+
+  function openNewGame(seed) {
+    setPaused(true);
+    toggleStats(false); toggleKeys(false); toggleStore(false);
+    $('end').hidden = true; $('intro').hidden = true; $('saveMap').hidden = true;
+    $('newgame').hidden = false;
+    $('ngInput').value = ''; $('ngError').textContent = '';
+    if (seed) showMap(seed); else refreshMapSeed();
+    refreshBanner();
+  }
+
+  // Fight on the map behind the card. The first battle after the page opens shows the quick start first,
+  // unless the player went straight in with Space.
+  function playShownMap(skipIntro) {
+    $('newgame').hidden = true;
+    try { history.replaceState(null, '', mapLink(mapSeed)); } catch (err) { /* a page opened from a file may refuse; the seed still shows in the game */ }
+    if (!introSeen && !skipIntro) { introSeen = true; $('intro').hidden = false; $('start').textContent = 'Begin'; refreshBanner(); return; }
+    introSeen = true; started = true; $('intro').hidden = true; setPaused(true); canvas.focus();
+  }
+
+  function useTypedSeed() {
+    const seed = readSeed($('ngInput').value);
+    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; return; }
+    showMap(seed); $('ngInput').blur();
+  }
+
+  function saveShownMap(name, quiet) {
+    if (!saveMap(mapSeed, name)) { toast('This browser would not save the map (private browsing or storage switched off). Note the seed: ' + mapSeed + '.', 'red'); return false; }
+    refreshMapSeed();
+    if (!quiet) toast('Saved map ' + mapSeed + (name ? ' as "' + name.trim() + '"' : '') + '. Pick it on the new-battle screen.', 'blue');
+    return true;
+  }
+
+  // The in-game save card, opened from the More menu or the end card.
+  function openSaveCard() {
+    const el = $('saveMap');
+    $('smSeed').textContent = mapSeed;
+    $('smName').value = mapName(mapSeed);
+    $('smLink').value = mapLink(mapSeed);
+    $('smForget').hidden = !savedMap(mapSeed);
+    el.hidden = false;
+    if (!matchMedia('(pointer: coarse)').matches) $('smName').focus();
+  }
+  function closeSaveCard() { $('saveMap').hidden = true; canvas.focus(); }
+
+  $('ngPlay').addEventListener('click', () => playShownMap(false));
+  $('ngRandom').addEventListener('click', () => showMap(randomSeed()));
+  $('ngForm').addEventListener('submit', e => { e.preventDefault(); useTypedSeed(); });
+  $('ngSaveForm').addEventListener('submit', e => { e.preventDefault(); saveShownMap($('ngSaveName').value); $('ngSaveName').blur(); });
+  $('ngSaved').addEventListener('click', e => {
+    const row = e.target.closest('li[data-seed]'); if (!row) return;
+    const seed = Number(row.dataset.seed);
+    if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
+    if (e.target.closest('.pick')) showMap(seed);
+  });
+  $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
+  $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });
+  $('smForget').addEventListener('click', () => { forgetMap(mapSeed); refreshMapSeed(); toast('Deleted saved map ' + mapSeed + '.', 'blue'); closeSaveCard(); });
+  $('smCancel').addEventListener('click', closeSaveCard);
+  $('smCopy').addEventListener('click', () => {
+    const link = mapLink(mapSeed);
+    const copied = () => toast('Link to map ' + mapSeed + ' copied.', 'blue');
+    const fallback = () => { $('smLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
+  });
+  $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
+  $('endSame').addEventListener('click', () => { $('end').hidden = true; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
+  $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });
   // FILE ui/keys.js : hover tips, the key card, speed and pause, and keyboard shortcuts.
   /* ---------- buttons and keys ---------- */
   document.addEventListener('click', e => {
@@ -2837,9 +2973,9 @@
   function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
   function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
-  function start() { const firstTime = !started; started = true; $('intro').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
+  function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
-  $('pause').addEventListener('click', () => { if (started) setPaused(!paused); });
+  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started) setPaused(!paused); });
   document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
@@ -2858,7 +2994,7 @@
   $('engBunker').addEventListener('click', () => arm('engbunker'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
-  $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
+  $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
   $('aHome').addEventListener('click', cmdHome);
@@ -2884,14 +3020,16 @@
   });
   $('fit').addEventListener('click', fit);
   $('help').addEventListener('click', () => { $('intro').hidden = false; $('start').textContent = started ? 'Back to the battle' : 'Begin'; setPaused(true); });
-  $('again').addEventListener('click', () => { newGame(); setPaused(true); });
-  $('restart').addEventListener('click', () => { newGame(); setPaused(true); });
+  $('again').addEventListener('click', () => openNewGame(randomSeed()));
+  $('restart').addEventListener('click', () => openNewGame(randomSeed()));
   $('enemyNumbers').addEventListener('change', e => { showEnemyNumbers = e.target.checked; });
 
   const heldKeys = new Set();
   window.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
     const k = e.key.toLowerCase();
+    if (!$('saveMap').hidden) { if (k === 'escape') closeSaveCard(); return; }
+    if (!$('newgame').hidden) { if (k === ' ') { e.preventDefault(); playShownMap(true); } return; }   // Space fights on the map shown
     if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;
@@ -3002,7 +3140,7 @@
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
-  resize(); newGame();
+  resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();
