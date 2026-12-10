@@ -202,6 +202,7 @@
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
     RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
+    DEPOT_WRECK_REACH: 230,    // an army leaving with any part of its line this close to a depot it holds wrecks it (was measured from its centre)
     DEPOT_LINK: 140,           // the map lays a road to any depot further than about 0.6 of this from a road
     DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
     DEPOT_SHUT: 40,            // ... shuts it for this many seconds

@@ -115,6 +115,7 @@
       for (const dot of army.dots) sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
       if (army.entrenched) leaveTrench(sim, army);
       army.dots.length = 0; army.alive = false;
+      if (army.engineer) cancelJob(sim, army, true);       // (Playtest 12) a road it was laying keeps only what it built, no unbuilt stub
       if (!army.parent) { tallyLoss(sim, army.side, army.engineer ? 'engineers' : 'armies'); if (army.lastHitBy) credit(sim, army.lastHitBy.unit, army.lastHitBy.kind, 'armies'); }
       sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.parent ? ' has been wiped out' : ' has broken'), big: true });
     }
