@@ -225,7 +225,8 @@
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, isDepot: true }));
     if (ground) noteRubble();
     for (const town of [...sim.towns, ...loneDepots]) {
-      if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
+      // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
+      if (town.owner === 0 || townSeen.get(town.id) === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground ? townLayout(town) : null;

@@ -301,7 +301,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
     <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
   </div>
-  <div id="buildTag" title="Version and build">v0.3.0-alpha · build 0a13304+dev 2026-12-09</div>
+  <div id="buildTag" title="Version and build">v0.3.1-alpha · build da02a0b+dev 2026-12-10</div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -334,7 +334,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
-      <tr><th>Version</th><td>v0.3.0-alpha · build 0a13304+dev 2026-12-09 (also at the bottom of the map)</td></tr>
+      <tr><th>Version</th><td>v0.3.1-alpha · build da02a0b+dev 2026-12-10 (also at the bottom of the map)</td></tr>
       <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
@@ -346,7 +346,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 
   <div class="overlay" id="intro">
     <div class="card">
-      <p class="ver">Empire of the Infantry · v0.3.0-alpha · build 0a13304+dev 2026-12-09</p>
+      <p class="ver">Empire of the Infantry · v0.3.1-alpha · build da02a0b+dev 2026-12-10</p>
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
@@ -463,7 +463,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Trains can be destroyed.</b> Rifles within range and shells bursting on the track wear a train down (a bar shows its strength once hit). A supply train comes in from whichever end of the line has fewer enemy troops beside it. One destroyed on its way in never arrives, and its depot's share of the next reinforcements is lost. Right click an enemy train with batteries selected to shell it: they aim where it will be when the shell lands. Wrecks burn on the line for a while.</li>
         <li><b>Armoured trains.</b> Every five to nine minutes or so each side gets an armoured train, coming in from the end of the line nearer its depots. It runs along the track, stops to fire a short-range cannon (280, just inside rifle range, against a battery's 1,200) at enemies it can see, and after about a minute and a half of fighting, or when badly hurt, goes back the way it came. It cannot pass enemy troops on the track. Armour shrugs off most rifle fire and some of each shell, so it takes massed rifles or guns to stop one.</li>
         <li><b>A depot pays nothing</b> while it is <b>wrecked</b>, while it is <b>shut by shelling</b> (40 s after a shell bursts beside it). Its label on the map says which. A captured depot pays as soon as you hold it: it does not need a road back to your line.</li>
-        <li><b>Wreck it as you leave.</b> An army ordered to retreat (<kbd>V</kbd>) from beside a depot it holds blows it up, unless another of your armies stays there. Engineers can wreck a depot too, and only engineers (either side's) can repair one, in two minutes. So falling back costs the enemy time: they must bring engineers up before the depot they took is worth anything.</li>
+        <li><b>Wreck it as you leave.</b> An army that leaves a depot it holds, ordered to retreat (<kbd>V</kbd>) or driven out of its trench, blows it up, unless another of your armies stays there. Engineers can wreck a depot too, and only engineers (either side's) can repair one, in two minutes. So falling back costs the enemy time: they must bring engineers up before the depot they took is worth anything.</li>
         <li><b>Towns</b> stand where the railway crosses a road, and one in each half of the map. A town is yours when you have an army close to it and the enemy has none (select an army and a faint ring round each town shows how close), and it stays yours until they take it. Each town pays 12 points with every convoy and lets you see a little way round it.</li>
       </ul>
       <h3>How armies fight</h3>
@@ -544,7 +544,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div id="hint">Left click selects · right click marches or attacks · Shift + right click adds a stop · right drag pans · ? shows keys</div>
 </footer>
 <script>
-window.GAME_VERSION = "0.3.0-alpha"; window.GAME_BUILD = "0a13304+dev 2026-12-09";
+window.GAME_VERSION = "0.3.1-alpha"; window.GAME_BUILD = "da02a0b+dev 2026-12-10";
 /* GENERATED by build.sh from sim/*.js in the order listed in files.json. Edit those files, not this one. */
 // FILE sim/begin.js : opens the Sim module. Every sim/*.js file shares this one scope, so any function can call any other.
 /* ============================================================
@@ -757,6 +757,7 @@ const Sim = (() => {
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
     RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
+    DEPOT_WRECK_REACH: 230,    // an army leaving with any part of its line this close to a depot it holds wrecks it (was measured from its centre)
     DEPOT_LINK: 140,           // the map lays a road to any depot further than about 0.6 of this from a road
     DEPOT_SHELL: 70,           // a shell bursting this close to a depot ...
     DEPOT_SHUT: 40,            // ... shuts it for this many seconds
@@ -3057,10 +3058,22 @@ const Sim = (() => {
     for (const road of sim.roads) { const y = roadY(road, x), distance = dist(army.x, army.y, x, y); if (distance < bestDist) { bestDist = distance; best = { x, y }; } }
     return best || { x, y: army.y };
   }
+  // (Brian 12-07) Wreck it as you leave: a depot the army was holding, with no other friendly army staying there, is
+  // blown up. (Playtest 12, Brian 12-10) Judged by the army's whole line, as holding a depot is, so an army holding it
+  // with the end of its line wrecks it too; and it happens whenever the army leaves running, driven out or told to retreat.
+  const lineNear = (army, x, y, reach) => army.body.some(point => dist(point.x, point.y, x, y) < reach) || dist(army.x, army.y, x, y) < reach;
+  function wreckOnLeaving(sim, army) {
+    for (const depot of sim.depots) if (depot.owner === army.side && !depot.wrecked && lineNear(army, depot.x, depot.y, C.DEPOT_WRECK_REACH)
+      && !sim.armies.some(other => other !== army && other.alive && other.side === army.side && !other.rout && lineNear(other, depot.x, depot.y, C.DEPOT_WRECK_REACH))) {
+      depot.wrecked = true; depot.wreckedBy = army.side;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' wrecked the ' + depot.name + ' as it left: it pays nobody until engineers repair it', big: true, x: depot.x, y: depot.y });
+    }
+  }
   // The army runs: out of its trench if it is in one, in column, for its fall-back line if it was given
   // one and for its road end if not. It takes no orders until it has its cohesion back.
   function rout(sim, army) {
     if (!army.alive || army.parent || army.charge || army.rout) return false;
+    wreckOnLeaving(sim, army);
     if (army.entrenched) leaveTrench(sim, army);
     army.entrenched = false; army.digging = false; army.dig = 0; army.leaving = 0; unTrench(army); army.storm = null;
     army.routed = sim.time; army.noAutoDig = false; army.chase = null;
@@ -3076,12 +3089,6 @@ const Sim = (() => {
   function retreat(sim, army) {
     if (!army.alive || army.parent || army.rout) return false;
     if (army.charge) return false;
-    // (Brian 12-07) Wreck it as you leave: a depot the army was holding, with no other friendly army staying there, is blown up.
-    for (const depot of sim.depots) if (depot.owner === army.side && !depot.wrecked && dist(depot.x, depot.y, army.x, army.y) < C.DEPOT_HOLD + 80
-      && !sim.armies.some(other => other !== army && other.alive && other.side === army.side && !other.rout && dist(depot.x, depot.y, other.x, other.y) < C.DEPOT_HOLD + 80)) {
-      depot.wrecked = true; depot.wreckedBy = army.side;
-      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' wrecked the ' + depot.name + ' as it left: it pays nobody until engineers repair it', big: true, x: depot.x, y: depot.y });
-    }
     if (!rout(sim, army)) return false;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is retreating' + (army.rout.line ? ' to its fall-back line' : ' toward its road end') });
     return true;
@@ -3635,6 +3642,7 @@ const Sim = (() => {
       for (const dot of army.dots) sim.corpses.push({ x: dot.x, y: dot.y, side: army.side, t: sim.time });
       if (army.entrenched) leaveTrench(sim, army);
       army.dots.length = 0; army.alive = false;
+      if (army.engineer) cancelJob(sim, army, true);       // (Playtest 12) a road it was laying keeps only what it built, no unbuilt stub
       if (!army.parent) { tallyLoss(sim, army.side, army.engineer ? 'engineers' : 'armies'); if (army.lastHitBy) credit(sim, army.lastHitBy.unit, army.lastHitBy.kind, 'armies'); }
       sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.parent ? ' has been wiped out' : ' has broken'), big: true });
     }
@@ -5680,8 +5688,9 @@ const AI = (() => {
         const way = roadTo(army.x, army.y, 140);
         if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
       }
-      // 5. A break on our side of the line: repair it.
-      for (const roadBreak of sim.breaks) if (!done && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
+      // 5. A break on our side of the line: repair it. (Playtest 12) Only one the enemy made: a break we made ourselves
+      // was meant to stay broken, and repairing it sent the company back and forth between breaking and repairing it.
+      for (const roadBreak of sim.breaks) if (!done && roadBreak.side !== side && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
       // 6. Works for a trench in the firing line: bunkers where the shells fall, wire where the enemy could charge.
       const points = sim.points[side];
       for (const army of mine) if (!done && army.entrenched && !army.parent && !army.engineer) {
@@ -5702,9 +5711,13 @@ const AI = (() => {
         }
       }
       // 8. An enemy side road we can see, away from their troops: break it.
-      if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side) {
-        for (let k = 0; k < Math.floor(lane.built); k += 4) {
-          const point = lane.pts[k];
+      // (Playtest 12) Only a stretch of the side road itself: on a stub one point long, the nearest road point was the
+      // main road it starts from, so the company broke the main road instead.
+      if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side && Math.floor(lane.built) >= 2
+        && !sim.breaks.some(roadBreak => roadBreak.side === side && roadBreak.key === 'l' + lane.id)) {          // one break cuts it: no need for more
+        for (let k = 1; k < Math.floor(lane.built); k += 4) {
+          const point = lane.pts[k], onRoad = Sim.roadPointNear(sim, point.x, point.y, 70);
+          if (!onRoad || onRoad.key !== 'l' + lane.id) continue;
           if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
         }
       }
@@ -6822,7 +6835,8 @@ const AI = (() => {
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, isDepot: true }));
     if (ground) noteRubble();
     for (const town of [...sim.towns, ...loneDepots]) {
-      if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
+      // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
+      if (town.owner === 0 || townSeen.get(town.id) === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground ? townLayout(town) : null;
@@ -6919,8 +6933,10 @@ const AI = (() => {
       const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : 'paying';
       if (!why || (why === 'paying' && cam.scale < 0.45)) continue;
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
-      const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, y = depot.y + 58 + 6 * size, width = ctx.measureText(text).width + 10 * size;
-      ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, y - 12 * size, width, 16 * size);
+      // (Playtest 12) Just below the depot's name label (drawn at depot.y + 44, ui/rail-towns.js), not on top of it.
+      const top = depot.y + 44 + Math.max(15, 15 * size) + 3 * size, y = top + 12 * size;
+      const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
+      ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, top, width, 16 * size);
       ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
       ctx.textAlign = 'start';
     }

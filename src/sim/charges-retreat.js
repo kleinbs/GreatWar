@@ -219,10 +219,22 @@
     for (const road of sim.roads) { const y = roadY(road, x), distance = dist(army.x, army.y, x, y); if (distance < bestDist) { bestDist = distance; best = { x, y }; } }
     return best || { x, y: army.y };
   }
+  // (Brian 12-07) Wreck it as you leave: a depot the army was holding, with no other friendly army staying there, is
+  // blown up. (Playtest 12, Brian 12-10) Judged by the army's whole line, as holding a depot is, so an army holding it
+  // with the end of its line wrecks it too; and it happens whenever the army leaves running, driven out or told to retreat.
+  const lineNear = (army, x, y, reach) => army.body.some(point => dist(point.x, point.y, x, y) < reach) || dist(army.x, army.y, x, y) < reach;
+  function wreckOnLeaving(sim, army) {
+    for (const depot of sim.depots) if (depot.owner === army.side && !depot.wrecked && lineNear(army, depot.x, depot.y, C.DEPOT_WRECK_REACH)
+      && !sim.armies.some(other => other !== army && other.alive && other.side === army.side && !other.rout && lineNear(other, depot.x, depot.y, C.DEPOT_WRECK_REACH))) {
+      depot.wrecked = true; depot.wreckedBy = army.side;
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' wrecked the ' + depot.name + ' as it left: it pays nobody until engineers repair it', big: true, x: depot.x, y: depot.y });
+    }
+  }
   // The army runs: out of its trench if it is in one, in column, for its fall-back line if it was given
   // one and for its road end if not. It takes no orders until it has its cohesion back.
   function rout(sim, army) {
     if (!army.alive || army.parent || army.charge || army.rout) return false;
+    wreckOnLeaving(sim, army);
     if (army.entrenched) leaveTrench(sim, army);
     army.entrenched = false; army.digging = false; army.dig = 0; army.leaving = 0; unTrench(army); army.storm = null;
     army.routed = sim.time; army.noAutoDig = false; army.chase = null;
@@ -238,12 +250,6 @@
   function retreat(sim, army) {
     if (!army.alive || army.parent || army.rout) return false;
     if (army.charge) return false;
-    // (Brian 12-07) Wreck it as you leave: a depot the army was holding, with no other friendly army staying there, is blown up.
-    for (const depot of sim.depots) if (depot.owner === army.side && !depot.wrecked && dist(depot.x, depot.y, army.x, army.y) < C.DEPOT_HOLD + 80
-      && !sim.armies.some(other => other !== army && other.alive && other.side === army.side && !other.rout && dist(depot.x, depot.y, other.x, other.y) < C.DEPOT_HOLD + 80)) {
-      depot.wrecked = true; depot.wreckedBy = army.side;
-      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' wrecked the ' + depot.name + ' as it left: it pays nobody until engineers repair it', big: true, x: depot.x, y: depot.y });
-    }
     if (!rout(sim, army)) return false;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is retreating' + (army.rout.line ? ' to its fall-back line' : ' toward its road end') });
     return true;
