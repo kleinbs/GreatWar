@@ -99,19 +99,30 @@
     return best;
   }
 
+  // (Playtest 17) Who holds a town or depot, as the computer last saw it: like the player, it always knows its own
+  // places (and that it has lost one), and others only while it can see them. Key: 't' + town id or 'd' + depot id.
+  function placeAsSeen(ai, place, key) {
+    const sim = ai.sim, sight = sim.sight && sim.sight[ai.side];
+    ai.placeSeen = ai.placeSeen || new Map();
+    const before = ai.placeSeen.get(key);
+    if (place.owner === ai.side || (before && before.owner === ai.side) || !sight || Sim.seen(sight, place.x, place.y)) ai.placeSeen.set(key, { owner: place.owner, contested: !!place.contested });
+    return ai.placeSeen.get(key) || { owner: -1, contested: false };
+  }
   // A town worth marching to: not ours, within reach, no known enemy sitting on it, and not already
   // the errand of another of our armies. Towns pay points, and the ones on the railway sit on the track.
+  // (Playtest 17) A contested place it last held is worth a march too, enemy there or not: that is how it is won back.
   function pickTown(ai, army, mine, foes) {
     const sim = ai.sim; let best = null, bestScore = Infinity;
-    const sites = sim.towns.map(site => ({ id: site.id, x: site.x, y: site.y, owner: site.owner, junction: site.junction, depot: sim.depots.some(depot => depot.town === site.id) }))
-      .concat(sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 100 + depot.id, x: depot.x, y: depot.y, owner: depot.owner, depot: true })));
+    const sites = sim.towns.map(site => ({ id: site.id, x: site.x, y: site.y, seen: placeAsSeen(ai, site, 't' + site.id), junction: site.junction, city: site.city, depot: sim.depots.some(depot => depot.town === site.id) }))
+      .concat(sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 100 + depot.id, x: depot.x, y: depot.y, seen: placeAsSeen(ai, depot, 'd' + depot.id), depot: true })));
     for (const site of sites) {
-      if (site.owner === ai.side) continue;
+      const winBack = site.seen.owner === ai.side && site.seen.contested;
+      if (site.seen.owner === ai.side && !winBack) continue;
       if (army.ai.townTried && army.ai.townTried[site.id] > sim.time) continue;
       if (mine.some(friend => friend !== army && friend.ai.town === site.id)) continue;
       const myDist = Sim.dist(army.x, army.y, site.x, site.y); if (myDist > 1300) continue;
-      if (foeDist(foes, site.x, site.y) < 420) continue;
-      const score = myDist - (site.depot ? 600 : site.junction ? 250 : 0);     // depots decide who runs the railway
+      if (!winBack && foeDist(foes, site.x, site.y) < 420) continue;
+      const score = myDist - (site.depot ? 600 : site.city ? 400 : site.junction ? 250 : 0);     // depots decide who runs the railway; the city pays most
       if (score < bestScore) { bestScore = score; best = site; }
     }
     return best;

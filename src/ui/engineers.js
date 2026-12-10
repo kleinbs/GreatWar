@@ -60,7 +60,7 @@
         ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
         ctx.fillStyle = 'rgba(70,66,62,0.35)'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(depot.x - 10 + k * 12, depot.y - 52 - k * 10, 10 + k * 3, 0, 7); ctx.fill(); }
       }
-      const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : 'paying';
+      const why = depot.owner < 0 ? '' : depot.contested ? 'contested' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : 'paying';
       if (!why || (why === 'paying' && cam.scale < 0.45)) continue;
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       // (Playtest 12) Just below the depot's name label (drawn at depot.y + 44, ui/rail-towns.js), not on top of it.

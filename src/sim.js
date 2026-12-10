@@ -241,6 +241,17 @@ const Sim = (() => {
     TOWN_HOLD: 170,            // an army this close to a town, with no enemy as close, holds it
     TOWN_POINTS: 12,           // points each town pays its holder with every reinforcement (every 30 s)
     VIS_TOWN: 260,             // a town you hold sees this far
+    // (Brian 12-10) Some battles have one large city where the railway crosses a road. Guesses.
+    CITY_CHANCE: 0.35,         // share of battles with a city
+    CITY_RADIUS: 400,          // how far the built-up streets reach from the city centre (roughly; the edge is ragged)
+    CITY_HOLD: 330,            // an army this close to the city centre, with no enemy as close, holds it
+    CITY_POINTS: 36,           // points the city pays its holder with every reinforcement (three towns' worth)
+    VIS_CITY: 440,             // a city you hold sees this far
+    CONTEST_SHARE: 1 / 3,      // (playtest 17) contested only while the weaker side has at least this share of the stronger side's men inside
+    CONTEST_DELAY: 10,         // seconds a place must stay contested, or stop being contested, before it changes
+    CONTEST_TELL: 60,          // at most one "is contested" message a minute for each place
+    CITY_ROADS: 4,             // (Brian 12-10) side roads out of the city besides the main road: this many plus up to two more
+    CITY_ROAD_REACH: 420,      // ... each reaching about this far past the city's edge (and up to as far again)
 
     // Old trenches, wire and bunkers. All first guesses.
     WORKS_MAX: 60,             // abandoned trenches kept on the map (the oldest goes first)
@@ -453,9 +464,10 @@ const Sim = (() => {
     buildNav(sim);
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
+    sim.cityRoll = seededRandom(((seed || 1) * 2246822519 + 31) >>> 0)();   // its own roll, so maps without a city are unchanged
     makeRail(sim);
     makeWater(sim, seed);                 // rivers and streams (some battles have none), and bridges where the roads cross
-    sim.makingMap = true; makeLanes(sim); sim.makingMap = false;
+    sim.makingMap = true; makeLanes(sim); makeCityRoads(sim); sim.makingMap = false;
     if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
     makeForests(sim);
     // Every army starts on a road, in column, the first ones furthest forward.
@@ -555,6 +567,7 @@ const Sim = (() => {
     // A town well inside each side's half, on the road with the most room.
     const road = sim.roads[Math.floor(sim.rand() * sim.roads.length)], offset = C.W * (0.2 + sim.rand() * 0.05);
     addTown(centerX - offset - 250, roadY(road, centerX - offset - 250)); addTown(centerX + offset + 250, roadY(road, centerX + offset + 250));
+    if (sim.cityRoll < C.CITY_CHANCE) makeCity(sim);
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
     const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
     for (let k = 0; k < C.DEPOTS; k++) {
@@ -564,6 +577,47 @@ const Sim = (() => {
       sim.depots.push({ id: k, name: (town ? town.name : DEPOT_NAMES[C.DEPOTS === 3 ? k : k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
     }
   }
+  // (Brian 12-10) "Randomly make large cities on some maps." Where the railway crosses a road nearest the middle of
+  // the map, the junction town grows into a city: a grid of streets and blocks CITY_RADIUS across, swallowing any
+  // town too close to it. It is held, sees and pays like a town, only over a wider ring and for more points.
+  // Rivers and streams are laid later and may run straight through it.
+  const CITY_NAMES = ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'];
+  function makeCity(sim) {
+    const middleOf = town => Math.abs(town.y - C.H / 2);
+    const site = sim.towns.filter(town => town.junction && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
+    if (!site) return;
+    sim.towns = sim.towns.filter(town => town === site || dist(town.x, town.y, site.x, site.y) > C.CITY_RADIUS + 320);
+    site.city = true; site.name = CITY_NAMES[Math.floor(sim.rand() * CITY_NAMES.length)];
+  }
+  // (Brian 12-10) "More roads leading in and out": side roads fan out from the square in every direction but along the
+  // main road (which already runs through), each to a main road, side road or town out in the country where one is
+  // near its far end, else to a crossroads of its own. They are ordinary side roads: quick to march on, they carry
+  // supply, and engineers can break them.
+  function makeCityRoads(sim) {
+    const city = sim.towns.find(town => town.city); if (!city) return;
+    const mainAngle = Math.atan2(roadY(nearestRoad(sim, city), city.x + 20) - roadY(nearestRoad(sim, city), city.x - 20), 40);
+    const count = C.CITY_ROADS + Math.floor(sim.rand() * 3), turn = sim.rand() * 6.28;
+    for (let k = 0; k < count; k++) {
+      let angle = turn + k * 6.283 / count + (sim.rand() - 0.5) * 0.4;
+      // Not back along the main road.
+      const offRoad = Math.abs(Math.sin(angle - mainAngle));
+      if (offRoad < 0.45) angle += (Math.sin(angle - mainAngle) >= 0 ? 1 : -1) * (0.5 - offRoad);
+      const reach = C.CITY_RADIUS + C.CITY_ROAD_REACH * (1 + sim.rand());
+      let toX = clamp(city.x + Math.cos(angle) * reach, 60, C.W - 60), toY = clamp(city.y + Math.sin(angle) * reach, 40, C.H - 40), joins = false;
+      // Bend the end onto a road or a town close by.
+      let best = null, bestDist = 260;
+      for (const road of sim.roads) for (let x = 0; x <= C.W; x += 20) { const y = roadY(road, x), d = dist(x, y, toX, toY); if (d < bestDist && dist(x, y, city.x, city.y) > C.CITY_RADIUS) { bestDist = d; best = { x, y }; } }
+      for (const lane of sim.lanes) for (const point of lane.pts) { const d = dist(point.x, point.y, toX, toY); if (d < bestDist && dist(point.x, point.y, city.x, city.y) > C.CITY_RADIUS) { bestDist = d; best = point; } }
+      for (const town of sim.towns) if (town !== city) { const d = dist(town.x, town.y, toX, toY); if (d < bestDist + 60) { bestDist = d; best = { x: town.x, y: roadY(nearestRoad(sim, town), town.x) }; } }
+      if (best) { toX = best.x; toY = best.y; joins = true; }
+      addLane(sim, 'lane', -1, layLane(sim, city.x, city.y, toX, toY), joins);
+    }
+  }
+  const nearestRoad = (sim, place) => sim.roads.reduce((best, road) => Math.abs(roadY(road, place.x) - place.y) < Math.abs(roadY(best, place.x) - place.y) ? road : best, sim.roads[0]);
+  // How close an army must come to a town (or the city, or a depot) to hold it, and how far a held one sees.
+  const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : C.TOWN_HOLD;
+  const townSight = place => place.city ? C.VIS_CITY : C.VIS_TOWN;
+  const townPoints = place => place.city ? C.CITY_POINTS : C.TOWN_POINTS;
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
   // and shells, so losing one costs a third, not everything. A depot pays only while it is whole: not wrecked by
@@ -573,6 +627,7 @@ const Sim = (() => {
   // and stays theirs until it is taken.
   // Why a depot pays its holder nothing just now, or '' if it pays.
   function depotWhy(sim, depot) {
+    if (depot.contested) return 'contested';
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
@@ -593,30 +648,58 @@ const Sim = (() => {
     for (const side of [0, 1]) sim.rail.held[side] = paying[side] ? { depots: paying[side] } : null;
     sim.rail.owner = newOwner;
     if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
-    // Towns change hands when one side has an army there and the other has none.
-    for (const place of sim.towns) {
-      const sideNear = [false, false];
-      for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.TOWN_HOLD) { sideNear[army.side] = true; break; }
-      const newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
-      if (newHolder !== place.owner) {
-        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: 'town of ' + place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
-        place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the town of ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
+    // Towns change hands when one side has an army there and the other has none. (Brian 12-10) When both sides have
+    // an army inside the ring it is contested and belongs to neither: no points, no depot pay, no sight from it.
+    // (Playtest 17) Only while the weaker side has at least CONTEST_SHARE as many men inside; otherwise the stronger
+    // side holds it. Going into or out of a contest takes CONTEST_DELAY seconds, so a line tip brushing the ring
+    // does not flip it back and forth. Once only one side is left it is theirs; if both leave, it goes back to the
+    // side that held it before.
+    const menNear = (place, radius) => {
+      const men = [0, 0];
+      for (const army of sim.armies) {
+        if (!army.alive || !army.body.some(point => dist(point.x, point.y, place.x, place.y) < radius)) continue;
+        for (const dot of army.dots) if (dist(dot.x, dot.y, place.x, place.y) < radius) men[army.side]++;
+        if (!men[army.side]) men[army.side] = 1;          // its line reaches in, even if no dot is quite inside
       }
-    }
+      return men;
+    };
+    const settle = (place, men, name) => {
+      const stronger = men[0] >= men[1] ? 0 : 1, weaker = 1 - stronger;
+      const contestNow = men[weaker] > 0 && men[weaker] >= men[stronger] * C.CONTEST_SHARE;
+      // What the place should become: contested, held by a side, or (nobody there) left as it is.
+      const target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      const current = place.contested ? 'contested' : place.owner;
+      if (target === null || target === current) { place.pendingTarget = null; return; }
+      // A plain capture with no contest either side of it happens at once; into or out of a contest waits.
+      if (target === 'contested' || place.contested) {
+        if (place.pendingTarget !== target) { place.pendingTarget = target; place.pendingSince = sim.time; }
+        if (sim.time - place.pendingSince < C.CONTEST_DELAY) return;
+      }
+      place.pendingTarget = null;
+      if (target === 'contested') {
+        place.contested = true;
+        if (sim.time - (place.contestToldAt == null ? -1e9 : place.contestToldAt) >= C.CONTEST_TELL) {
+          place.contestToldAt = sim.time;
+          sim.events.push({ t: sim.time, side: 0, plain: true, text: 'the ' + name + ' is contested: both sides have troops there', big: place.owner === 0, x: place.x, y: place.y, town: place.id });   // one message, not "your" or "enemy"
+        }
+        return;
+      }
+      place.contested = false;
+      if (target !== place.owner) {
+        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
+        place.owner = target;
+        sim.events.push({ t: sim.time, side: target, text: 'troops have taken the ' + name, big: true, x: place.x, y: place.y, town: place.id });
+      }
+    };
+    for (const place of sim.towns) settle(place, menNear(place, holdRadius(place)), (place.city ? 'city of ' : 'town of ') + place.name);
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
-      const sideNear = [false, false];
-      if (place.town == null) for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.DEPOT_HOLD) { sideNear[army.side] = true; break; }
-      let newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
-      if (place.town != null) { newHolder = sim.towns.find(town => town.id === place.town).owner; if (newHolder !== place.owner) { place.owner = newHolder; } continue; }
-      if (newHolder !== place.owner) {
-        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
-        place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
-      }
+      if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }
+      settle(place, menNear(place, C.DEPOT_HOLD), place.name);
     }
   }
+  // Who a town, the city or a depot belongs to just now: nobody (-1) while it is contested.
+  const holderOf = place => place.contested ? -1 : place.owner;
   // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
   const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 
@@ -675,7 +758,7 @@ const Sim = (() => {
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
-      for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 130) return true;
+      for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + (place.city ? C.CITY_RADIUS + 40 : 130)) return true;
       for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 40) return true;
       return false;
     };
@@ -964,12 +1047,20 @@ const Sim = (() => {
   }
   // "Altmuhl bridge" for the bridge nearest a town on the river; the rest by where they are: "North bridge", "South railway bridge".
   function nameBridges(sim) {
-    const used = new Set();
+    // Names already given (this runs again once the side roads have their bridges) are not given twice.
+    const used = new Set(sim.bridges.filter(bridge => bridge.name).map(bridge => bridge.name));
+    // (12-10) Every bridge in a city is named after it: "Mardeville bridge", "Mardeville rail bridge", then numbered.
+    const city = (sim.towns || []).find(place => place.city);
+    if (city) for (const bridge of sim.bridges.filter(bridge => !bridge.name && dist(city.x, city.y, bridge.x, bridge.y) < C.CITY_RADIUS * 1.1).sort((first, second) => dist(city.x, city.y, first.x, first.y) - dist(city.x, city.y, second.x, second.y))) {
+      const base = city.name + (bridge.kind === 'rail' ? ' rail bridge' : ' bridge');
+      let name = base, k = 2; while (used.has(name)) name = base + ' ' + k++;
+      used.add(name); bridge.name = name;
+    }
     const byTown = sim.bridges.filter(bridge => bridge.kind === 'road').map(bridge => {
       const town = (sim.towns || []).map(place => ({ place, d: dist(place.x, place.y, bridge.x, bridge.y) })).filter(entry => entry.d < 300).sort((first, second) => first.d - second.d)[0];
       return { bridge, town: town ? town.place : null, d: town ? town.d : Infinity };
     }).sort((first, second) => first.d - second.d);
-    for (const entry of byTown) if (entry.town && !used.has(entry.town.name)) { used.add(entry.town.name); entry.bridge.name = entry.town.name + ' bridge'; }
+    for (const entry of byTown) if (entry.town && !entry.bridge.name && !used.has(entry.town.name + ' bridge')) { used.add(entry.town.name + ' bridge'); entry.bridge.name = entry.town.name + ' bridge'; }
     for (const bridge of sim.bridges) if (!bridge.name) {
       const where = bridge.y < C.H * 0.3 ? 'North' : bridge.y > C.H * 0.7 ? 'South' : bridge.x < C.W * 0.45 ? 'West' : bridge.x > C.W * 0.55 ? 'East' : 'Centre';
       let name = where + (bridge.kind === 'rail' ? ' railway bridge' : ' bridge'), k = 2;
@@ -1375,8 +1466,7 @@ const Sim = (() => {
       total += arriving;
     }
     // Towns pay their holder with every convoy.
-    const townsHeld = sim.towns.filter(t => t.owner === side).length;
-    sim.points[side] += townsHeld * C.TOWN_POINTS;
+    for (const town of sim.towns) if (holderOf(town) === side) sim.points[side] += townPoints(town);
     const bonus = railBonus(sim, side);
     if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }
@@ -4585,8 +4675,8 @@ const Sim = (() => {
     }
     for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
     for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
-    for (const place of sim.towns || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
-    for (const place of sim.depots || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
+    for (const place of sim.towns || []) if (holderOf(place) === side) stamp(place.x, place.y, townSight(place));
+    for (const place of sim.depots || []) if (holderOf(place) === side) stamp(place.x, place.y, C.VIS_TOWN);
     for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
     sim.roadSight = sim.roadSight || [[], []];
     sim.roadSight[side] = sim.roads.map(road => {
@@ -4698,7 +4788,7 @@ const Sim = (() => {
 
   return { C, forestAt, forestCover, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, trainCars, trainById, trainDist, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };
