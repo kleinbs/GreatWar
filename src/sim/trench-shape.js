@@ -7,13 +7,15 @@
     return Math.hypot(x - start.x - dx * along, y - start.y - dy * along);
   }
   // Distance from a point to the nearest enemy formation (its centre line, not just its dots).
-  function enemyClear(sim, side, x, y, ignoreChargers) {
+  // With `ignorePlanned`, a trench the enemy is only on its way to dig does not count: the player cannot see it,
+  // so it must not block a trench they shape by hand. (The enemy's trench gives way when it gets there.)
+  function enemyClear(sim, side, x, y, ignoreChargers, ignorePlanned) {
     let best = Infinity;
     for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !(ignoreChargers && enemy.charge)) {
       const body = enemy.body;
       for (let i = 0; i < body.length; i++) { const gap = distToSegment(x, y, body[i], body[Math.min(i + 1, body.length - 1)]); if (gap < best) best = gap; }
       // A trench the enemy is on its way to dig counts as already there.
-      if (enemy.digAt && enemy.laidBody) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
+      if (enemy.digAt && enemy.laidBody && !ignorePlanned) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
     }
     return best;
   }
@@ -57,7 +59,7 @@
     clear = clear || army.clear || C.CLEAR;
     const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), pointCount = bend.length;
     // (A trench the player shaped by hand is held back by the enemy and the map edge only.)
-    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y) < clear ||
+    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y, false, !!army.clear) < clear ||
       (!army.clear && k > 0 && k < pointCount - 1 && friendTrenchDist(sim, army, x, y) < 45);
     for (let k = 0; k < pointCount; k++) {
       const lateral = (k / (pointCount - 1) - 0.5) * army.width, baseX = army.x - frontY * lateral, baseY = army.y + frontX * lateral;
@@ -253,7 +255,7 @@
     const steps = Math.max(8, Math.ceil(candidate.width / 25));
     for (let k = 0; k <= steps; k++) {
       const lateral = (k / steps - 0.5) * candidate.width, bendOffset = bendAt(candidate, lateral), x = candidate.x + rightX * lateral + frontX * bendOffset, y = candidate.y + rightY * lateral + frontY * bendOffset;
-      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y) < C.SHAPE_CLEAR - 8) return null;
+      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y, false, true) < C.SHAPE_CLEAR - 8) return null;
     }
     // The men walk from the old trench to the new one: that walk may not pass through an enemy formation,
     // so a trench can never be redrawn on the far side of the enemy's line.
@@ -261,8 +263,8 @@
       const oldLateral = (k / 8 - 0.5) * army.width, oldOffset = bendAt(army, oldLateral), newLateral = (k / 8 - 0.5) * candidate.width, newOffset = bendAt(candidate, newLateral);
       const x0 = army.x - Math.sin(army.facing) * oldLateral + Math.cos(army.facing) * oldOffset, y0 = army.y + Math.cos(army.facing) * oldLateral + Math.sin(army.facing) * oldOffset;
       const x1 = candidate.x + rightX * newLateral + frontX * newOffset, y1 = candidate.y + rightY * newLateral + frontY * newOffset, walkLength = dist(x0, y0, x1, y1);
-      const startClear = enemyClear(sim, army.side, x0, y0, true);                    // (already that close: it may still pull away)
-      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true) < Math.min(40, startClear - 1)) return null;
+      const startClear = enemyClear(sim, army.side, x0, y0, true, true);                    // (already that close: it may still pull away)
+      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true, true) < Math.min(40, startClear - 1)) return null;
     }
     const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend };
     if (dry) return result;

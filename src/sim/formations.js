@@ -49,7 +49,7 @@
     return { x: army.x - geom.fy * lateral + geom.fx * forward, y: army.y + geom.fx * lateral + geom.fy * forward };
   }
 
-  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; }
+  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; army.captureWidth = null; }
 
   // Earthworks outlast the men: a trench an army leaves stays on the map, with its wear, wire and bunkers,
   // and either side can move into it later.
