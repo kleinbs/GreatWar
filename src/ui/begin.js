@@ -11,8 +11,9 @@
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
-  // A battle's map comes from its seed: ?seed=123 in the address replays that map (handy for testing and sharing a map).
-  let sim, ai, seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6) + 1;
+  // A battle's map comes from its seed: the same seed always makes the same map. ?seed=123 in the address opens
+  // the new-battle screen on that map (handy for testing and sharing a map); new-game.js picks and saves seeds.
+  let sim, ai, mapSeed = 0;
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -29,8 +30,9 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  function newGame() {
-    sim = Sim.create(seed++);
+  function newGame(seed) {
+    mapSeed = seed;
+    sim = Sim.create(mapSeed);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
     vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); rubbleCursor = 0; workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
@@ -38,6 +40,6 @@
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
-    fit(); refreshPanel(); refreshBar();
+    fit(); refreshPanel(); refreshBar(); refreshMapSeed();
   }
 

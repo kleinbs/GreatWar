@@ -12,7 +12,26 @@ A real-time strategy game of trench warfare on the Western Front, played in the 
 
 **[Play it in your browser](https://kleinbs.github.io/GreatWar/)**: no install, nothing to download. The live page updates on its own whenever a change is merged to `main`.
 
-Or open `index.html` from this repository in a browser. It is one self-contained page with no dependencies. Every battle starts paused so you can look over the field; press `Space` to begin and `?` for every key. You win by destroying the enemy's armies.
+Or open `index.html` from this repository in a browser. It is one self-contained page with no dependencies. Every battle starts paused so you can look over the field; choose a map on the new-battle screen, then press `Space` to begin and `?` for every key. You win by destroying the enemy's armies.
+
+### Maps and seeds
+
+Every map grows from a **seed**, a whole number from 1 to 999,999,999. The same seed always makes the same hills, rivers, roads, towns and forests, so a seed is a map you can come back to or share.
+
+The game opens on the **new-battle screen**, with the map you are about to fight on showing behind it:
+
+- **Fight on this map** starts the battle (or press `Space`). The first battle after the page opens shows the quick start first.
+- **Random map** rolls a new map. Roll as often as you like.
+- **Type a seed** and press **Show map** (or `Enter`) to load that map.
+- **Save this map**, with a name if you like, adds it to **Saved maps**. Tap a saved map to load it, or its ✕ to delete it. Saved maps are kept in your browser's storage (`localStorage`) on this device, so they are still there next time but do not follow you to another browser or device.
+
+In a battle, the current map's seed is shown at the bottom of the map and on the **Map** button in the header (under **More** on a phone). That button opens a card to save the map, rename or delete it, or copy a link to it. **New battle** in the header and on the end card goes back to the new-battle screen; **Same map again** on the end card replays the map you just fought on. A link with `?seed=123` opens the new-battle screen on map 123, and starting a battle puts its seed in the address, so the address is always a link to the map.
+
+![The new-battle screen with three saved maps, the chosen map showing behind it](docs/screenshots/30-new-battle-screen.jpg)
+
+![The Map card in a battle: save the map with a name, or copy a link to it](docs/screenshots/31-save-this-map.jpg)
+
+<img src="docs/screenshots/phone-new-battle.png" alt="The new-battle screen on a phone" width="300">
 
 ### Version
 
@@ -185,7 +204,7 @@ Every unit on the map carries a badge beside its label, in the style of an old s
 
 ### On a phone
 
-The game plays on a phone or tablet. Tap one of your units to select it; with units selected, a tap on the map is an order: on open ground it marches there, on an enemy it attacks (or shells it, with guns deployed), on an old trench it occupies it. Pinch to zoom and drag to pan. The **Units** button opens your forces and aircraft over the map: tap one to select it and jump to it, or tap a plane that is off the map to launch it. The **Queue** button does what `Shift` does with a mouse: while it is on, taps add stops to a march, queue engineer jobs, and add units to the selection. **More** holds game speed, stats, the rules and a new battle.
+The game plays on a phone or tablet. Tap one of your units to select it; with units selected, a tap on the map is an order: on open ground it marches there, on an enemy it attacks (or shells it, with guns deployed), on an old trench it occupies it. Pinch to zoom and drag to pan. The **Units** button opens your forces and aircraft over the map: tap one to select it and jump to it, or tap a plane that is off the map to launch it. The **Queue** button does what `Shift` does with a mouse: while it is on, taps add stops to a march, queue engineer jobs, and add units to the selection. **More** holds game speed, stats, the rules, the map's seed (tap it to save the map) and a new battle.
 
 <img src="docs/screenshots/phone-units.png" alt="The Units drawer on a phone, listing armies, batteries and aircraft" width="300"> <img src="docs/screenshots/phone-queue.png" alt="A march with numbered stops queued on a phone using the Queue button" width="300">
 
@@ -212,7 +231,7 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/test.js`: headless matches.
 - `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
 - `src/checks6/`: engineers and roads. `flank.js` cuts off a flanking army, builds an engineer road to it and breaks the road again; `eng.js` runs computer-against-computer matches and logs every engineer job; `bal.js src aivai|turtle <seed> <seconds>` plays one match for balance counts.
-- `src/checks10/`: rivers, streams and bridges. `rivers.js` checks the map mix, bridges on every road, marching over a bridge, stopping at a river with the bridges down, supply cut by a blown bridge, engineers blowing, repairing and floating a pontoon, wading pace and lines stopping at the bank; `bridges.js src aivai|idle <seconds> <seeds...>` plays river matches and counts who holds the bridges. Add `?seed=123` to the game's address to play a given map.
+- `src/checks10/`: rivers, streams and bridges. `rivers.js` checks the map mix, bridges on every road, marching over a bridge, stopping at a river with the bridges down, supply cut by a blown bridge, engineers blowing, repairing and floating a pontoon, wading pace and lines stopping at the bank; `bridges.js src aivai|idle <seconds> <seeds...>` plays river matches and counts who holds the bridges. Add `?seed=123` to the game's address, or type the seed on the new-battle screen, to play a given map.
 - `src/checks11/`: engineer roads joining bridges. `road-snap.js . <seeds...>` drags roads to beside road bridges and pontoons and checks they snap on and join the network across, and that a road dragged onto open river stops at the bank; `road-snap-shot.js <abs path to index.html> <out dir> [seed]` takes the phone screenshots.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 

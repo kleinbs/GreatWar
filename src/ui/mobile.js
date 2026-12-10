@@ -24,7 +24,7 @@
   $('queueBtn').addEventListener('click', () => toggleQueue());
   $('menuBtn').addEventListener('click', () => toggleMenu());
   // A choice from the More menu closes it, so the map gets its room back.
-  document.querySelectorAll('header .more button').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
+  document.querySelectorAll('header .more button, header button.more').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
   // Touch screens: the side panel's hints say tap, not click.
   if (matchMedia('(pointer: coarse)').matches) document.querySelectorAll('.sideHead span').forEach(span => { span.textContent = span.textContent.replace('double click', 'double tap').replace('click', 'tap'); });
   if (phoneLayout()) { const hint = document.querySelector('.sideHead span'); if (hint) hint.textContent = 'tap to select and find'; }

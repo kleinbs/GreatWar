@@ -62,6 +62,7 @@
   "ui/pointer.js",
   "ui/mobile.js",
   "ui/stats.js",
+  "ui/new-game.js",
   "ui/keys.js",
   "ui/main-loop.js"
  ]
