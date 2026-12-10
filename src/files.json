@@ -5,6 +5,7 @@
   "sim/setup.js",
   "sim/stats.js",
   "sim/rail-towns.js",
+  "sim/buildings.js",
   "sim/hills.js",
   "sim/forests.js",
   "sim/rivers.js",

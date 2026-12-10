@@ -248,33 +248,6 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .card p, .card ul { margin: 0; max-width: 65ch; }
 .card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-/* New-battle screen: the card sits to one side and the shade is light, so the map it will make shows behind it. */
-#newgame { background: rgba(15,19,16,0.28); justify-content: flex-start; align-items: flex-start; padding: 24px; }
-#newgame .card { width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.55); }
-.seedNow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.seedNow span { color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
-.seedNow b { font: 400 30px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--brass); }
-.seedNow i { color: var(--paper); font-style: normal; }
-.seedForm input { flex: 1 1 140px; min-width: 0; font: inherit; color: var(--paper); background: rgba(0,0,0,0.25); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 9px; }
-.seedForm input:focus { outline: 2px solid var(--brass); outline-offset: 0; }
-.card .err { color: #e0857a; min-height: 0; }
-.card .err:empty { display: none; }
-.savedMaps { list-style: none; padding: 0 !important; margin: 0; gap: 6px !important; max-height: 240px; overflow-y: auto; }
-.savedMaps li { display: flex; gap: 6px; }
-.savedMaps .pick { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; min-width: 0; }
-.savedMaps .pick b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.savedMaps .pick span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.savedMaps li.on .pick { border-color: var(--brass); box-shadow: inset 3px 0 0 var(--brass); }
-.savedMaps .forget { color: var(--muted); padding: 5px 11px; }
-.savedMaps .forget:hover { color: #e0857a; border-color: #e0857a; }
-#saveMap .card { width: min(440px, 100%); }
-@media (max-width: 720px) {
-  #newgame { padding: 10px; align-items: flex-end; justify-content: center; }
-  #newgame .card { padding: 14px 16px; gap: 9px; max-height: 78%; }
-  #ngAbout { display: none; }
-  .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
-  .seedForm input { padding: 9px 10px; font-size: 16px; }
-}
 kbd { font: 600 12px var(--body); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
 label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
 .badgeKey{vertical-align:middle;margin:0 2px}
@@ -303,8 +276,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     </div>
     <button id="fit" class="more" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
     <label class="check more" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
-    <button id="restart" class="more" type="button" data-tip="Start a fresh battle: a random map, a seed you type, or a map you saved.">New battle</button>
-    <button id="seedBtn" class="more" type="button" data-tip="This map's seed. The same seed always makes the same map. Save it to pick it again on the new-battle screen, or copy a link to it.">Map</button>
+    <button id="restart" class="more" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
     <button id="statsBtn" class="more" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
     <button id="keysBtn" class="more" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
     <button id="help" class="more" type="button" data-tip="Quick start and the full rules.">How to play</button>
@@ -329,7 +301,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
     <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
   </div>
-  <div id="buildTag" title="Version, build and map seed">v0.6.0-alpha · build ac85ca3 2026-12-10 · <span class="mapSeedText"></span></div>
+  <div id="buildTag" title="Version and build">v0.5.0-alpha · build d642141 2026-12-10</div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -362,8 +334,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
-      <tr><th>Version</th><td>v0.6.0-alpha · build ac85ca3 2026-12-10 (also at the bottom of the map)</td></tr>
-      <tr><th>Map</th><td><span class="mapSeedText"></span>: the Map button in the header saves it or copies a link to it</td></tr>
+      <tr><th>Version</th><td>v0.5.0-alpha · build d642141 2026-12-10 (also at the bottom of the map)</td></tr>
       <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
@@ -373,9 +344,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </div>
   </div>
 
-  <div class="overlay" id="intro" hidden>
+  <div class="overlay" id="intro">
     <div class="card">
-      <p class="ver">Empire of the Infantry · v0.6.0-alpha · build ac85ca3 2026-12-10 · <span class="mapSeedText"></span></p>
+      <p class="ver">Empire of the Infantry · v0.5.0-alpha · build d642141 2026-12-10</p>
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
@@ -403,7 +374,6 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Over the top</b> with <kbd>T</kbd>. Half the army leaves the line and charges the nearest enemy. The other half stays put, so your trench stays held. The chargers take heavy losses crossing open ground, and only so many of them can get at a trench at once, so numbers alone will not carry it. Every charge that reaches a trench knocks a quarter off it, win or lose, down to 40%. A wrecked trench is cheaper to cross to and gives its defenders less of an edge hand to hand, but it still shelters them from ordinary fire. Repairs start 45 seconds after the last charge and take up to three minutes. The bar under the chargers is their morale. At 30% casualties it hits zero and they fall back and rejoin. Defenders who lose about a fifth of their men while chargers are in their trench are driven out of it: they run for the end of their nearest road (or their fall-back line), taking no orders for 30 seconds, and your whole army moves up and holds the trench. A lone charge on a whole trench at even numbers will fail. What gives a charge a chance is a trench already wrecked, clearly better numbers, two armies going in together, and above all a barrage: shell bursts pin a trench down (its label says so) and its men fire far less for a few seconds, so shell it with every gun you have and go over the top while the shells are still falling. An army needs a minute to reorganise between charges. Press <kbd>T</kbd> again to call a charge off.</li>
         <li><b>Charging in the open</b> (<kbd>T</kbd> with an army that is not dug in). The whole army rushes the nearest enemy within 450, troops or a battery, faster than men crossing no man's land. Troops caught in the open that lose about a fifth of their men in the fight break and run (more if they outnumber the chargers). Chargers that lose a quarter of theirs fall back to where they set off. Infantry that reaches a battery overruns it. An army in line with an enemy battery in rifle range and no enemy troops close rushes the guns on its own, and a battery under rifle fire shoots at half its pace. The computer charges in the open too, and rushes guns it catches unprotected.</li>
         <li>Every battle starts paused so you can look over the field. <kbd>Space</kbd> pauses, <kbd>-</kbd> and <kbd>+</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
-        <li><b>Maps.</b> Every map grows from a seed number, and the same seed always makes the same map. <b>New battle</b> opens the new-battle screen: a random map, a seed you type, or one of the maps you saved. The <b>Map</b> button in the header shows this map's seed and saves it (in this browser, on this device) or copies a link to it.</li>
       </ul>
       <h3>Artillery</h3>
       <ul>
@@ -506,6 +476,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li>A trench line is very hard to beat from the front. Expect stalemates. Losses from raids and failed charges come back with the reinforcements. Flanks, cut roads and several charges in a row on the same trench are the ways in for now.</li>
         <li><b>Hills.</b> The brown contour lines are hills, as on a staff map: the closer and darker the rings, the higher the ground. An army standing higher than its enemy shoots further (up to 30% more range) and loses fewer men (up to 40% fewer). Dug in on the height, both bonuses grow by a further 60%. Two armies at the same height get nothing from it. A ▲ on a label marks an army on high ground. Roads wind round the foot of the hills.</li>
         <li><b>Woods.</b> The dark green patches of trees are woods. Marching through them is slow (about 40% speed in the thick of one), but men among the trees take about half the losses from rifle fire and shells, and an army dug in there is very hard to shift (its trench losses roughly halved again). Shellfire slowly strips a wood to stumps, and the cover goes with the trees. Roads, the railway and towns are always clear. A ♣ on a label marks an army in the woods; the computer likes to dig in among trees too. Thick woods also hide what is in them: an army or battery sees into them only from about 250 away, an aircraft overhead from about 400 (woods you can't see into stay lightly shaded). Troops or guns that open fire from the woods give themselves away at normal sight range.</li>
+        <li><b>Ruins.</b> Shellfire brings town buildings down. Standing buildings give no cover, but a line among the rubble takes about a third less rifle fire and fewer shell losses, and more again if it digs in there: a flattened town is a strongpoint.</li>
         <li><b>Marching.</b> An army marches by the quickest route, not the straightest. A column on a road moves 60% faster. Climbing a hill is slow, the steeper the slower. Open ground and downhill are normal speed. The dashed gold line shows the route it will take.</li>
         <li><b>Fire from behind is devastating.</b> An army hit from the rear takes three times the losses, its trench gives no cover at all, and it shoots back at a quarter strength. A trench cannot turn round, so never let the enemy get behind one. Fire from the flank is still costly, but less so.</li>
         <li>The computer goes for the high ground. At the start its armies march to free hills and dig in on top, taking first the ones you could reach yourself. It does not give a hill up lightly.</li>
@@ -524,39 +495,12 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <div id="statsBody"></div>
     </div>
   </div>
-  <div class="overlay" id="newgame" hidden>
-    <div class="card" role="dialog" aria-labelledby="ngTitle">
-      <p class="ver">Empire of the Infantry · v0.6.0-alpha</p>
-      <h2 id="ngTitle">New battle</h2>
-      <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
-      <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
-      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button></div>
-      <h3>Type a seed</h3>
-      <form id="ngForm" class="row seedForm"><input id="ngInput" type="text" inputmode="numeric" maxlength="11" placeholder="e.g. 482913" autocomplete="off" aria-label="Map seed"><button type="submit">Show map</button></form>
-      <p id="ngError" class="small err" role="alert"></p>
-      <h3>Save this map</h3>
-      <form id="ngSaveForm" class="row seedForm"><input id="ngSaveName" type="text" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Name for this map"><button type="submit" id="ngSave">Save</button></form>
-      <h3>Saved maps</h3>
-      <ul id="ngSaved" class="savedMaps"></ul>
-      <p id="ngSavedNone" class="small">None yet. Saved maps are kept in this browser on this device.</p>
-    </div>
-  </div>
-  <div class="overlay" id="saveMap" hidden>
-    <div class="card" role="dialog" aria-labelledby="smTitle">
-      <h2 id="smTitle">Map <span id="smSeed"></span></h2>
-      <p class="small">The same seed always makes this map. Save it and it is listed on the new-battle screen, in this browser on this device.</p>
-      <form id="smForm" class="row seedForm"><input id="smName" type="text" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Name for this map"><button class="primary" type="submit">Save</button></form>
-      <h3>Link to this map</h3>
-      <div class="row seedForm"><input id="smLink" type="text" readonly aria-label="Link to this map"><button id="smCopy" type="button">Copy link</button></div>
-      <div class="row"><button id="smCancel" type="button">Close</button><button id="smForget" type="button" hidden>Delete from saved maps</button></div>
-    </div>
-  </div>
   <div class="overlay" id="end" hidden>
     <div class="card">
       <h2 id="endTitle">Victory</h2>
       <p id="endBody"></p>
       <div id="endStats"></div>
-      <div class="row"><button class="primary" id="again" type="button">New battle</button><button id="endSame" type="button" data-tip="Fight again on the same map, from the start.">Same map again</button><button id="endSave" type="button" data-tip="Save this map's seed so you can pick it again on the new-battle screen.">Save this map</button><span class="small mapSeedText"></span></div>
+      <div class="row"><button class="primary" id="again" type="button">Fight again</button></div>
     </div>
   </div>
 </main>
@@ -601,7 +545,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div id="hint">Left click selects · right click marches or attacks · Shift + right click adds a stop · right drag pans · ? shows keys</div>
 </footer>
 <script>
-window.GAME_VERSION = "0.6.0-alpha"; window.GAME_BUILD = "ac85ca3 2026-12-10";
+window.GAME_VERSION = "0.5.0-alpha"; window.GAME_BUILD = "d642141 2026-12-10";
 /* GENERATED by build.sh from sim/*.js in the order listed in files.json. Edit those files, not this one. */
 // FILE sim/begin.js : opens the Sim module. Every sim/*.js file shares this one scope, so any function can call any other.
 /* ============================================================
@@ -971,6 +915,13 @@ const Sim = (() => {
     // (Brian 12-09) Shellfire knocks town buildings down to rubble. Looks only: towns give no cover. Guesses.
     RUBBLE_NEAR: 18,           // a shell landing this close to a building (not on it) counts as one hit
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
+    // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
+    RUIN_ST: 20,               // size of the squares the rubble is kept in
+    RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
+    RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)
+    RUIN_COVER: 0.35,          // a line standing in full rubble takes this much less rifle fire
+    RUIN_DUG: 0.5,             // ... dug in there, this much less on top of the trench
+    RUIN_SHELL_COVER: 0.3,     // shells kill this much less among full rubble
 
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
@@ -1074,6 +1025,7 @@ const Sim = (() => {
     sim.makingMap = true; makeLanes(sim); makeCityRoads(sim); sim.makingMap = false;
     if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
     makeForests(sim);
+    makeBuildings(sim);                   // every town's buildings, so shellfire can bring them down and their ruins give cover
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
       const own = sim.armies.filter(army => army.side === side), perRoad = sim.roads.map(() => 0);
@@ -1307,6 +1259,250 @@ const Sim = (() => {
   // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
   const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 
+  // FILE sim/buildings.js : the buildings of every town and city, shellfire bringing them down, and the cover their ruins give.
+  /* ---------- buildings ---------- */
+  // (Brian 12-09) Buildings live in the rules, not just the drawing: shellfire brings them down, and (Brian 12-10)
+  // troops in the ruins take cover there. The layout is worked out once per map, when it is made.
+  // Each town's plan is worked out once: a main street along its road, a few side streets, houses
+  // fronting them, thinning out towards the edges; at a junction a street and a station along the track.
+  function townLayout(sim, town) {
+    if (sim.townPlans[town.id]) return sim.townPlans[town.id];
+    let seed = (town.id + 1) * 7919 + Math.round(town.x) * 31 + Math.round(town.y);
+    const nextRandom = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    let road = sim.roads[0];
+    for (const candidate of sim.roads) if (Math.abs(roadY(candidate, town.x) - town.y) < Math.abs(roadY(road, town.x) - town.y)) road = candidate;
+    const mainAngle = Math.atan2(roadY(road, town.x + 20) - roadY(road, town.x - 20), 40);
+    const ROOFS = ['#8a5a44', '#7b6252', '#94705a', '#6f5546', '#857565'];
+    const houseGap = town.city ? 8 : 13;              // city buildings stand shoulder to shoulder
+    const streets = [], houses = [], reserved = [];      // reserved: spots kept for a big building, {x, y, r}
+    const dryAround = (x, y) => { for (let k = 0; k < 8; k++) if (waterAt(sim, x + Math.cos(k * 0.785) * 11, y + Math.sin(k * 0.785) * 11)) return false; return !waterAt(sim, x, y); };
+    // (12-10) Side roads too: lanes laid with the map (to depots, out of a city) run through some towns.
+    const lanePoints = []; for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.hypot(point.x - town.x, point.y - town.y) < (town.city ? C.CITY_RADIUS * 1.6 : 320)) lanePoints.push(point);
+    const nearRoad = (x, y, gap) => sim.roads.some(road => Math.abs(y - roadY(road, x)) < gap) || lanePoints.some(point => Math.hypot(point.x - x, point.y - y) < gap + 4);
+    const clear = (x, y) => dryAround(x, y) && !nearRoad(x, y, 9) && Math.abs(x - railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < houseGap) && !reserved.some(spot => Math.hypot(spot.x - x, spot.y - y) < spot.r);
+    // Houses down both sides of a street from (x, y) along angle a for len; `keep` thins them out.
+    const row = (x, y, angle, length, keep, drawn) => {
+      const dirX = Math.cos(angle), dirY = Math.sin(angle);
+      if (drawn) streets.push([x, y, x + dirX * length, y + dirY * length]);
+      for (let along = 8; along < length; ) {
+        const width = 11 + nextRandom() * 10;
+        for (const side of [-1, 1]) {
+          if (nextRandom() > keep * (1 - 0.55 * along / length)) continue;
+          const depth = 8 + nextRandom() * 6, offset = side * (6 + depth / 2 + nextRandom() * 2.5);
+          const houseX = x + dirX * (along + width / 2) - dirY * offset, houseY = y + dirY * (along + width / 2) + dirX * offset;
+          if (clear(houseX, houseY)) houses.push({ x: houseX, y: houseY, w: width, d: depth, a: angle + (nextRandom() - 0.5) * 0.08, c: ROOFS[Math.floor(nextRandom() * ROOFS.length)] });
+        }
+        along += width + 2 + nextRandom() * 5;
+      }
+    };
+    const at = along => ({ x: town.x + along, y: roadY(road, town.x + along) });
+    const city = town.city ? cityLayout(sim, town, road, mainAngle, nextRandom, row, clear, streets, houses, reserved, ROOFS, nearRoad) : null;
+    if (!town.city) {
+    // The main street is the road itself, built up for a different distance each way.
+    const east = 85 + nextRandom() * 75, west = 85 + nextRandom() * 75;
+    row(town.x, town.y, mainAngle, east, 0.95, false); row(town.x, town.y, mainAngle + Math.PI, west, 0.95, false);
+    // Side streets leave the road at uneven intervals, to one side or the other, at slightly different angles.
+    const sideStreetCount = 3 + Math.floor(nextRandom() * 3);
+    for (let k = 0; k < sideStreetCount; k++) {
+      const point = at(-west * 0.8 + (east + west) * 0.8 * (k + 0.2 + nextRandom() * 0.6) / sideStreetCount);
+      row(point.x, point.y, mainAngle + (nextRandom() < 0.5 ? 1 : -1) * (Math.PI / 2 + (nextRandom() - 0.5) * 0.5), 40 + nextRandom() * 75, 0.85, true);
+    }
+    if (town.junction) {
+      // Station road beside the track, and the station building itself.
+      const railAngle = Math.atan2(40, railX(sim, town.y + 20) - railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
+      const stationX = railX(sim, town.y + stationSide * 24) + 30, stationY = town.y + stationSide * 24;
+      row(stationX, stationY, railAngle * 1 + (stationSide < 0 ? Math.PI : 0), 70 + nextRandom() * 50, 0.8, true);
+      const buildingY = town.y + stationSide * 46;
+      houses.push({ x: railX(sim, buildingY) - 19, y: buildingY, w: 34, d: 11, a: railAngle, c: '#5d5348' });
+    }
+    // A church a little back from the main street.
+    let churchPoint = at((nextRandom() - 0.5) * 50); const churchSide = nextRandom() < 0.5 ? 1 : -1;
+    if (Math.abs(churchPoint.x - railX(sim, churchPoint.y)) < 45) churchPoint = at(churchPoint.x - town.x + (nextRandom() < 0.5 ? 60 : -60));     // not on the track
+    const churchX = churchPoint.x - Math.sin(mainAngle) * churchSide * 34, churchY = churchPoint.y + Math.cos(mainAngle) * churchSide * 34;
+    for (let i = houses.length - 1; i >= 0; i--) if (Math.hypot(houses[i].x - churchX, houses[i].y - churchY) < 20) houses.splice(i, 1);
+    houses.push({ x: churchX, y: churchY, w: 24, d: 11, a: mainAngle, c: '#6a6a66' }, { x: churchX + Math.cos(mainAngle) * 14, y: churchY + Math.sin(mainAngle) * 14, w: 9, d: 9, a: mainAngle, c: '#4f4f4c' });
+    }
+    // (12-08) Rivers and streams through the town: no building stands in the water, and a street stops at the bank.
+    for (let i = houses.length - 1; i >= 0; i--) if (!dryAround(houses[i].x, houses[i].y)) houses.splice(i, 1);
+    for (const street of streets) {
+      const length = Math.hypot(street[2] - street[0], street[3] - street[1]);
+      for (let along = 0; along <= length; along += 4) { const x = street[0] + (street[2] - street[0]) * along / length, y = street[1] + (street[3] - street[1]) * along / length; if (waterAt(sim, x, y)) { street[2] = x; street[3] = y; break; } }
+    }
+    for (const house of houses) { house.hits = 0; house.ruined = false; }
+    const plan = { streets, houses, square: city ? city.square : null, landmarks: city ? city.landmarks : [], parks: city ? city.parks : [], boulevards: city ? city.boulevards : [], outline: city ? city.outline : null };
+    sim.townPlans[town.id] = plan; return plan;
+  }
+  // (Brian 12-10) A large city: a grid of streets squared to the main road, packed with buildings at the centre and
+  // thinning out to a ragged edge; two wide boulevards; side roads fanning out from the square (laid by the sim, so
+  // they are real roads); and the big buildings that make it a city (Brian, later on 12-10): a cathedral facing the
+  // square, the town hall with its belfry, a prefecture round a courtyard, domed law courts, barracks round a parade
+  // ground, a market hall, a second church, a park, a big station on the railway and works beside the track.
+  // Each big building is a few rectangles, so shellfire brings it down piece by piece like any other.
+  function cityLayout(sim, town, road, mainAngle, nextRandom, row, clear, streets, houses, reserved, ROOFS, nearRoad) {
+    const radius = C.CITY_RADIUS, cos = Math.cos(mainAngle), sin = Math.sin(mainAngle);
+    const toWorld = (u, v) => ({ x: town.x + cos * u - sin * v, y: town.y + sin * u + cos * v });   // u along the main road, v across it
+    const wobble = [nextRandom() * 6.28, nextRandom() * 6.28, nextRandom() * 6.28];
+    const edgeAt = angle => radius * (0.84 + 0.1 * Math.sin(3 * angle + wobble[0]) + 0.07 * Math.sin(5 * angle + wobble[1]) + 0.04 * Math.sin(2 * angle + wobble[2]));
+    const reach = (u, v) => Math.hypot(u, v) / edgeAt(Math.atan2(v, u));        // 0 at the centre, 1 at the edge
+    const SQUARE = 46, inSquare = (u, v) => Math.abs(u) < SQUARE + 4 && Math.abs(v) < SQUARE + 4;
+    const STONE = '#8d887c', SLATE = '#5d6168', COPPER = '#6f9a88', BRICK = '#7a4f3e';
+    const landmarks = [], parks = [], boulevards = [];
+    // The street grid: long streets with the main road every LANE across it, cross streets at uneven gaps along it.
+    // One of each, a block or two off the square, is a boulevard.
+    const LANE = 46, laneCount = Math.floor(radius / LANE), boulevardLane = (nextRandom() < 0.5 ? 1 : -1) * 2;
+    const crossings = []; for (let u = -radius * 1.2 + nextRandom() * 40; u < radius * 1.2; u += 85 + nextRandom() * 50) crossings.push(u);
+    const boulevardCross = crossings.reduce((best, u) => Math.abs(Math.abs(u) - 120) < Math.abs(Math.abs(best) - 120) ? u : best, crossings[0]);
+    // Does a building of this size, at (u, v) and turned by `turn` from the street grid, fit: on dry ground, off the
+    // roads and the railway, and clear of the other big buildings?
+    const fits = (u, v, width, depth, turn) => {
+      const along = Math.cos(turn), across = Math.sin(turn);
+      for (const [p, q] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0, -0.5], [0, 0.5], [-0.5, 0], [0.5, 0]]) {
+        const pu = u + p * width * along - q * depth * across, pv = v + p * width * across + q * depth * along, spot = toWorld(pu, pv);
+        if (waterAt(sim, spot.x, spot.y) || nearRoad(spot.x, spot.y, 10) || Math.abs(pv - boulevardLane * LANE) < 8 || Math.abs(pu - boulevardCross) < 8 || Math.abs(spot.x - railX(sim, spot.y)) < 16 || reach(pu, pv) > 0.95) return false;
+        if (reserved.some(other => Math.hypot(other.x - spot.x, other.y - spot.y) < other.r)) return false;
+      }
+      return true;
+    };
+    // A building made of parts, each [u, v, width, depth, colour, dome] measured from its own centre and turned with it.
+    const place = (u, v, turn, parts, name, size) => {
+      const along = Math.cos(turn), across = Math.sin(turn);
+      for (const [pu, pv, width, depth, colour, dome] of parts) {
+        const spot = toWorld(u + pu * along - pv * across, v + pu * across + pv * along);
+        houses.push({ x: spot.x, y: spot.y, w: width, d: depth, a: mainAngle + turn, c: colour, dome: !!dome });
+      }
+      const centre = toWorld(u, v); reserved.push({ x: centre.x, y: centre.y, r: size / 2 + 10 });
+      if (name) landmarks.push({ x: centre.x, y: centre.y, name });
+    };
+    // Try spots from `near` outwards until the building fits.
+    const site = (nearU, nearV, width, depth, turn, spread) => {
+      for (let tryNo = 0; tryNo < 80; tryNo++) {
+        const angle = nextRandom() * 6.28, out = spread * 1.8 * Math.sqrt(tryNo / 80), u = nearU + Math.cos(angle) * out, v = nearV + Math.sin(angle) * out;
+        if (fits(u, v, width, depth, turn)) return { u, v };
+      }
+      return null;
+    };
+    // The square, and round it the cathedral and the town hall, on whichever sides are clear.
+    const square = toWorld(0, 0);
+    reserved.push({ x: square.x, y: square.y, r: SQUARE * 1.25 });
+    const cathedral = [[0, 0, 60, 18, SLATE], [8, 0, 14, 42, SLATE], [33, 0, 10, 13, SLATE], [-33, -7, 11, 11, STONE], [-33, 7, 11, 11, STONE]];
+    const townHall = [[0, 0, 52, 18, STONE], [0, -12, 11, 9, SLATE], [-22, 10, 9, 10, STONE], [22, 10, 9, 10, STONE]];
+    const sides = [[0, -(SQUARE + 30)], [0, SQUARE + 30], [-(SQUARE + 40), 0], [SQUARE + 40, 0]].sort(() => nextRandom() - 0.5);
+    const fronting = (parts, width, depth, name) => { for (const [u, v] of sides) { const turn = u ? Math.PI / 2 : 0; if (fits(u, v, width, depth, turn)) { sides.splice(sides.findIndex(spot => spot[0] === u && spot[1] === v), 1); place(u, v, turn, parts, name, Math.max(width, depth)); return true; } } return false; };
+    if (!fronting(cathedral, 78, 42, 'Cathedral')) { const spot = site(0, 0, 78, 42, 0, radius * 0.5); if (spot) place(spot.u, spot.v, 0, cathedral, 'Cathedral', 80); }
+    if (!fronting(townHall, 54, 30, 'Town hall')) { const spot = site(0, 0, 54, 30, 0, radius * 0.5); if (spot) place(spot.u, spot.v, 0, townHall, 'Town hall', 56); }
+    // The government quarter, a little way off the square: a prefecture round its courtyard, and the domed law courts.
+    const quarter = (nextRandom() < 0.5 ? 1 : -1) * radius * 0.38, quarterSide = (nextRandom() < 0.5 ? 1 : -1) * radius * 0.3;
+    const prefecture = [[0, -24, 76, 12, STONE], [0, 24, 76, 12, STONE], [-32, 0, 12, 36, STONE], [32, 0, 12, 36, STONE], [0, -24, 16, 14, SLATE, true]];
+    let spot = site(quarter, quarterSide, 80, 62, 0, radius * 0.3); if (spot) place(spot.u, spot.v, 0, prefecture, 'Prefecture', 80);
+    const courts = [[0, 0, 46, 30, STONE], [0, 0, 18, 18, COPPER, true], [-27, 0, 6, 26, STONE]];
+    spot = site(quarter * 0.9, -quarterSide * 0.6, 52, 34, 0, radius * 0.35); if (spot) place(spot.u, spot.v, 0, courts, 'Law courts', 54);
+    // A park beside the government quarter: open grass with trees.
+    spot = site(-quarter * 0.5, quarterSide, 70, 50, 0, radius * 0.4);
+    if (spot) { const centre = toWorld(spot.u, spot.v), trees = []; for (let k = 0; k < 14; k++) trees.push({ x: (nextRandom() - 0.5) * 60, y: (nextRandom() - 0.5) * 40, r: 3.5 + nextRandom() * 3 }); parks.push({ x: centre.x, y: centre.y, a: mainAngle, w: 70, d: 50, trees }); reserved.push({ x: centre.x, y: centre.y, r: 42 }); landmarks.push({ x: centre.x, y: centre.y, name: 'Park' }); }
+    // Barracks: three long blocks round a parade ground, out towards the edge.
+    const barracks = [[0, -26, 64, 11, BRICK], [0, 26, 64, 11, BRICK], [-34, 0, 11, 40, BRICK]];
+    spot = site(-quarter * 1.4, -quarterSide * 1.3, 76, 66, 0, radius * 0.3); if (spot) place(spot.u, spot.v, 0, barracks, 'Barracks', 76);
+    // A market hall, and a second church with its tower.
+    spot = site((nextRandom() - 0.5) * radius * 0.6, (nextRandom() - 0.5) * radius * 0.6, 44, 26, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[0, 0, 42, 24, '#7d6a58'], [0, 0, 42, 4, '#5f5043']], 'Market hall', 46);
+    spot = site((nextRandom() - 0.5) * radius * 1.0, (nextRandom() - 0.5) * radius * 1.0, 40, 14, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[3, 0, 30, 13, SLATE], [-17, 0, 10, 10, STONE]], 'Church', 40);
+    // The station, long and grey, beside the track, with its canopy over the platforms; works and their yards out by the railway.
+    const railAngle = Math.atan2(40, railX(sim, town.y + 20) - railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
+    const stationY = town.y + stationSide * (SQUARE + 60), stationX = railX(sim, stationY) - 26;
+    houses.push({ x: stationX, y: stationY, w: 80, d: 16, a: railAngle, c: '#5d5348' }, { x: stationX - 12, y: stationY, w: 26, d: 20, a: railAngle, c: SLATE });
+    reserved.push({ x: stationX, y: stationY, r: 46 }); landmarks.push({ x: stationX, y: stationY, name: 'Station' });
+    const worksCount = 3 + Math.floor(nextRandom() * 3);
+    for (let k = 0; k < worksCount; k++) {
+      const y = town.y + (k % 2 ? 1 : -1) * radius * (0.5 + nextRandom() * 0.4), side = nextRandom() < 0.5 ? 1 : -1;
+      const x = railX(sim, y) + side * (40 + nextRandom() * 40), width = 34 + nextRandom() * 18, depth = 20 + nextRandom() * 10;
+      if (!clear(x, y)) continue;
+      houses.push({ x, y, w: width, d: depth, a: railAngle + (nextRandom() - 0.5) * 0.1, c: '#5f5a55' }); reserved.push({ x, y, r: Math.max(width, depth) / 2 + 6 });
+    }
+    // Lay a street from one end of the city to the other along a line, broken where it leaves the city or meets water,
+    // with a terrace of buildings down each side: unbroken at the centre, gappy towards the edge.
+    const STEP = 6;
+    const street = (fromU, fromV, alongU, alongV, length, angle, wide, withHouses) => {
+      let start = null;
+      const finish = (u, v) => { if (start && Math.hypot(u - start.u, v - start.v) > 20) { const a = toWorld(start.u, start.v), b = toWorld(u, v); (wide ? boulevards : streets).push([a.x, a.y, b.x, b.y]); } start = null; };
+      for (let along = 0; along <= length; along += STEP) {
+        const u = fromU + alongU * along, v = fromV + alongV * along, spot = toWorld(u, v);
+        const open = reach(u, v) < 1 && !inSquare(u, v) && !waterAt(sim, spot.x, spot.y);
+        if (open && !start) start = { u, v }; else if (!open && start) finish(u - alongU * STEP, v - alongV * STEP);
+      }
+      finish(fromU + alongU * length, fromV + alongV * length);
+      // The buildings: fronting the street on both sides, set back further from a boulevard, the terrace broken
+      // where a cross street comes through.
+      if (withHouses) for (let along = 4; along < length; ) {
+        const width = 15 + nextRandom() * 10;
+        for (const side of [-1, 1]) {
+          const depth = 14 + nextRandom() * 4, offset = side * ((wide ? 8 : 4) + depth / 2 + nextRandom() * 1);
+          const u = fromU + alongU * (along + width / 2) - alongV * offset, v = fromV + alongV * (along + width / 2) + alongU * offset;
+          const howFar = reach(u, v);
+          if (howFar >= 1 || inSquare(u, v) || crossings.some(cross => Math.abs(cross - u) < width / 2 + (cross === boulevardCross ? 7 : 3)) || nextRandom() > 1 - 1.5 * Math.max(0, howFar - 0.65)) continue;
+          const spot = toWorld(u, v);
+          if (clear(spot.x, spot.y)) houses.push({ x: spot.x, y: spot.y, w: width, d: depth, a: angle + (nextRandom() - 0.5) * 0.06, c: ROOFS[Math.floor(nextRandom() * ROOFS.length)] });
+        }
+        along += width + 0.8 + nextRandom() * 1.2;
+      }
+    };
+    for (let lane = -laneCount; lane <= laneCount; lane++) street(-radius * 1.2, lane * LANE + (lane && lane !== boulevardLane ? (nextRandom() - 0.5) * 6 : 0), 1, 0, radius * 2.4, mainAngle, lane === boulevardLane, true);
+    for (const u of crossings) street(u, -radius * 1.2, 0, 1, radius * 2.4, mainAngle + Math.PI / 2, u === boulevardCross, false);
+    // Beyond the edge, houses strung out along the main road each way.
+    for (const direction of [1, -1]) {
+      let along = 0; while (along < radius * 1.3 && reach(along * direction, 0) < 1) along += 10;
+      const x = town.x + direction * along;
+      row(x, roadY(road, x), mainAngle + (direction < 0 ? Math.PI : 0), 90 + nextRandom() * 80, 0.8, false);
+    }
+    const outline = []; for (let k = 0; k < 48; k++) { const angle = k * 6.283 / 48, out = edgeAt(angle) * 1.02; outline.push(toWorld(Math.cos(angle) * out, Math.sin(angle) * out)); }
+    return { square: { x: square.x, y: square.y, a: mainAngle, half: SQUARE }, landmarks, parks, boulevards, outline };
+  }
+  function makeBuildings(sim) {
+    sim.townPlans = {};
+    for (const town of sim.towns) townLayout(sim, town);
+    const cols = Math.ceil(C.W / C.RUIN_ST), rows = Math.ceil(C.H / C.RUIN_ST);
+    sim.ruins = { st: C.RUIN_ST, nx: cols, ny: rows, d: new Float32Array(cols * rows) };   // how much rubble covers each square, 0 to 1
+  }
+  // A shell (or a crashing aircraft) lands at x, y. One landing on a building brings it down at once; one landing
+  // within RUBBLE_NEAR counts as a hit, and RUBBLE_HITS hits bring it down.
+  function shellBuildings(sim, x, y) {
+    for (const town of sim.towns) {
+      if (Math.hypot(town.x - x, town.y - y) > (town.city ? C.CITY_RADIUS * 1.5 + 60 : 360)) continue;
+      for (const house of townLayout(sim, town).houses) {
+        if (house.ruined) continue;
+        const dx = x - house.x, dy = y - house.y, cos = Math.cos(house.a), sin = Math.sin(house.a);
+        const along = Math.abs(dx * cos + dy * sin) - house.w / 2, across = Math.abs(dy * cos - dx * sin) - house.d / 2;
+        const gap = Math.hypot(Math.max(0, along), Math.max(0, across));
+        if (gap <= 0 || (gap < C.RUBBLE_NEAR && ++house.hits >= C.RUBBLE_HITS)) { house.ruined = true; house.fellAt = sim.time; markRuin(sim, house); }
+      }
+    }
+  }
+  // A fallen building covers the squares under it and just round it with rubble that men can shelter in.
+  function markRuin(sim, house) {
+    const ruins = sim.ruins, reach = Math.max(house.w, house.d) / 2 + C.RUIN_REACH, area = house.w * house.d;
+    const i0 = Math.max(0, Math.floor((house.x - reach) / ruins.st)), i1 = Math.min(ruins.nx - 1, Math.floor((house.x + reach) / ruins.st));
+    const j0 = Math.max(0, Math.floor((house.y - reach) / ruins.st)), j1 = Math.min(ruins.ny - 1, Math.floor((house.y + reach) / ruins.st));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (dist(house.x, house.y, (i + 0.5) * ruins.st, (j + 0.5) * ruins.st) > reach) continue;
+      const cell = j * ruins.nx + i; ruins.d[cell] = Math.min(1, ruins.d[cell] + area / C.RUIN_FULL);
+    }
+  }
+  function ruinsAt(sim, x, y) {
+    const ruins = sim.ruins; if (!ruins) return 0;
+    const i = Math.floor(x / ruins.st), j = Math.floor(y / ruins.st);
+    return i >= 0 && j >= 0 && i < ruins.nx && j < ruins.ny ? ruins.d[j * ruins.nx + i] : 0;
+  }
+  // How much of an army's line stands in rubble: the average along its line, 0 to 1.
+  function armyRuins(sim, army) {
+    if (!army.body.length || !sim.ruins) return 0;
+    const body = army.body; if (body.length === 1) return ruinsAt(sim, body[0].x, body[0].y);
+    let total = 0, count = 0;                                  // four samples a stretch: a line is wide, a ruined house is small
+    for (let i = 0; i + 1 < body.length; i++) for (let k = 0; k < 4; k++) { const f = (k + 0.5) / 4; total += ruinsAt(sim, body[i].x + (body[i + 1].x - body[i].x) * f, body[i].y + (body[i + 1].y - body[i].y) * f); count++; }
+    return total / count;
+  }
+  // Rifle losses are multiplied by this: rubble shelters men in a line, more when they dig into it (cellars, walls).
+  function ruinCover(sim, army) {
+    const rubble = army.rubble || 0; if (!rubble || army.mode !== 'line') return 1;
+    return 1 - (army.entrenched ? C.RUIN_DUG : C.RUIN_COVER) * rubble;
+  }
   // FILE sim/hills.js : hills: height at a point, an army's height, and the high-ground bonus to defence and range.
   /* ---------- hills ---------- */
 
@@ -3824,7 +4020,7 @@ const Sim = (() => {
       exposure = defence;
     }
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
-    if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy);   // trees: cover from fire, not from men in the trench or behind
+    if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy) * ruinCover(sim, enemy);   // trees and ruins: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));
     if (enemy.entrenched && enemy.stream) exposure *= 1 + C.STREAM_TRENCH * enemy.stream;   // (Brian 12-08) a trench across a stream is weaker
     if (enemy.underCover) exposure *= C.ENG_COVER;                      // engineers at work in a trench's cover   // shooting uphill: the height shelters them, more so in a trench
@@ -4030,6 +4226,7 @@ const Sim = (() => {
   function burst(sim, shell) {
     sim.impacts.push({ x: shell.x, y: shell.y, t: sim.time, r: C.GUN_BLAST });
     shellForest(sim, shell.x, shell.y, C.GUN_BLAST);   // shellfire slowly turns a wood to stumps
+    shellBuildings(sim, shell.x, shell.y);             // ... and town buildings to rubble
     // A shell bursting by a rail depot shuts it for a while.
     for (const depot of sim.depots || []) if (depot.owner !== shell.side && dist(depot.x, depot.y, shell.x, shell.y) < C.DEPOT_SHELL) depot.shutUntil = sim.time + C.DEPOT_SHUT;
     shellTrains(sim, shell);
@@ -4044,6 +4241,7 @@ const Sim = (() => {
       else if (army.digging && !army.digAt) killChance = C.GUN_KILL_OPEN - (C.GUN_KILL_OPEN - C.GUN_KILL_DUG) * army.dig * 0.5;
       else killChance = C.GUN_KILL_OPEN;
       killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);
+      killChance *= 1 - C.RUIN_SHELL_COVER * (army.rubble || 0);   // men in the ruins shelter in cellars and behind walls
       if (army.underCover) killChance *= C.ENG_COVER;   // trees take some of the blast, while they stand
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
@@ -5253,7 +5451,7 @@ const Sim = (() => {
       plane.alive = false; plane.hp = 0; tallyLoss(sim, plane.side, 'planes');
       const killer = plane.shotBy != null && sim.planes.find(other => other.id === plane.shotBy); if (killer) credit(sim, killer, 'plane', 'planes');
       sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has been shot down', big: true });
-      sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true });
+      sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true }); shellBuildings(sim, plane.x, plane.y);
     }
   }
 
@@ -5328,7 +5526,7 @@ const Sim = (() => {
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
     for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
-    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.stream = armyStream(sim, army); }
+    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.rubble = armyRuins(sim, army); army.stream = armyStream(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
       // The nearest enemy battery, too: infantry fights guns it runs into like any other enemy.
@@ -5390,7 +5588,7 @@ const Sim = (() => {
   // FILE sim/end.js : closes the Sim module and lists the functions the AI and UI may call.
   const strength = (sim, side) => sim.armies.reduce((total, army) => total + (army.alive && army.side === side ? army.dots.length : 0), 0);
 
-  return { C, forestAt, forestCover, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
+  return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
@@ -6244,9 +6442,8 @@ const AI = (() => {
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
-  // A battle's map comes from its seed: the same seed always makes the same map. ?seed=123 in the address opens
-  // the new-battle screen on that map (handy for testing and sharing a map); new-game.js picks and saves seeds.
-  let sim, ai, mapSeed = 0;
+  // A battle's map comes from its seed: ?seed=123 in the address replays that map (handy for testing and sharing a map).
+  let sim, ai, seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6) + 1;
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -6263,17 +6460,16 @@ const AI = (() => {
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  function newGame(seed) {
-    mapSeed = seed;
-    sim = Sim.create(mapSeed);
+  function newGame() {
+    sim = Sim.create(seed++);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); rubbleCursor = 0; workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); ruinsSeen.clear(); townPaths.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
-    fit(); refreshPanel(); refreshBar(); refreshMapSeed();
+    fit(); refreshPanel(); refreshBar();
   }
 
   // FILE ui/terrain.js : the topographic map sheet, drawn once per battle.
@@ -6996,225 +7192,15 @@ const AI = (() => {
     }
   }
   const townSeen = new Map();          // who you last saw holding each town
-  // Each town's plan is worked out once: a main street along its road, a few side streets, houses
-  // fronting them, thinning out towards the edges; at a junction a street and a station along the track.
-  const townPlans = new Map();
-  function townLayout(town) {
-    if (townPlans.has(town.id)) return townPlans.get(town.id);
-    let seed = (town.id + 1) * 7919 + Math.round(town.x) * 31 + Math.round(town.y);
-    const nextRandom = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-    let road = sim.roads[0];
-    for (const candidate of sim.roads) if (Math.abs(Sim.roadY(candidate, town.x) - town.y) < Math.abs(Sim.roadY(road, town.x) - town.y)) road = candidate;
-    const mainAngle = Math.atan2(Sim.roadY(road, town.x + 20) - Sim.roadY(road, town.x - 20), 40);
-    const ROOFS = ['#8a5a44', '#7b6252', '#94705a', '#6f5546', '#857565'];
-    const houseGap = town.city ? 8 : 13;              // city buildings stand shoulder to shoulder
-    const streets = [], houses = [], reserved = [];      // reserved: spots kept for a big building, {x, y, r}
-    const dryAround = (x, y) => { for (let k = 0; k < 8; k++) if (Sim.waterAt(sim, x + Math.cos(k * 0.785) * 11, y + Math.sin(k * 0.785) * 11)) return false; return !Sim.waterAt(sim, x, y); };
-    // (12-10) Side roads too: lanes laid with the map (to depots, out of a city) run through some towns.
-    const lanePoints = []; for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.hypot(point.x - town.x, point.y - town.y) < (town.city ? C.CITY_RADIUS * 1.6 : 320)) lanePoints.push(point);
-    const nearRoad = (x, y, gap) => sim.roads.some(road => Math.abs(y - Sim.roadY(road, x)) < gap) || lanePoints.some(point => Math.hypot(point.x - x, point.y - y) < gap + 4);
-    const clear = (x, y) => dryAround(x, y) && !nearRoad(x, y, 9) && Math.abs(x - Sim.railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < houseGap) && !reserved.some(spot => Math.hypot(spot.x - x, spot.y - y) < spot.r);
-    // Houses down both sides of a street from (x, y) along angle a for len; `keep` thins them out.
-    const row = (x, y, angle, length, keep, drawn) => {
-      const dirX = Math.cos(angle), dirY = Math.sin(angle);
-      if (drawn) streets.push([x, y, x + dirX * length, y + dirY * length]);
-      for (let along = 8; along < length; ) {
-        const width = 11 + nextRandom() * 10;
-        for (const side of [-1, 1]) {
-          if (nextRandom() > keep * (1 - 0.55 * along / length)) continue;
-          const depth = 8 + nextRandom() * 6, offset = side * (6 + depth / 2 + nextRandom() * 2.5);
-          const houseX = x + dirX * (along + width / 2) - dirY * offset, houseY = y + dirY * (along + width / 2) + dirX * offset;
-          if (clear(houseX, houseY)) houses.push({ x: houseX, y: houseY, w: width, d: depth, a: angle + (nextRandom() - 0.5) * 0.08, c: ROOFS[Math.floor(nextRandom() * ROOFS.length)] });
-        }
-        along += width + 2 + nextRandom() * 5;
-      }
-    };
-    const at = along => ({ x: town.x + along, y: Sim.roadY(road, town.x + along) });
-    const city = town.city ? cityLayout(town, road, mainAngle, nextRandom, row, clear, streets, houses, reserved, ROOFS, nearRoad) : null;
-    if (!town.city) {
-    // The main street is the road itself, built up for a different distance each way.
-    const east = 85 + nextRandom() * 75, west = 85 + nextRandom() * 75;
-    row(town.x, town.y, mainAngle, east, 0.95, false); row(town.x, town.y, mainAngle + Math.PI, west, 0.95, false);
-    // Side streets leave the road at uneven intervals, to one side or the other, at slightly different angles.
-    const sideStreetCount = 3 + Math.floor(nextRandom() * 3);
-    for (let k = 0; k < sideStreetCount; k++) {
-      const point = at(-west * 0.8 + (east + west) * 0.8 * (k + 0.2 + nextRandom() * 0.6) / sideStreetCount);
-      row(point.x, point.y, mainAngle + (nextRandom() < 0.5 ? 1 : -1) * (Math.PI / 2 + (nextRandom() - 0.5) * 0.5), 40 + nextRandom() * 75, 0.85, true);
-    }
-    if (town.junction) {
-      // Station road beside the track, and the station building itself.
-      const railAngle = Math.atan2(40, Sim.railX(sim, town.y + 20) - Sim.railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
-      const stationX = Sim.railX(sim, town.y + stationSide * 24) + 30, stationY = town.y + stationSide * 24;
-      row(stationX, stationY, railAngle * 1 + (stationSide < 0 ? Math.PI : 0), 70 + nextRandom() * 50, 0.8, true);
-      const buildingY = town.y + stationSide * 46;
-      houses.push({ x: Sim.railX(sim, buildingY) - 19, y: buildingY, w: 34, d: 11, a: railAngle, c: '#5d5348' });
-    }
-    // A church a little back from the main street.
-    let churchPoint = at((nextRandom() - 0.5) * 50); const churchSide = nextRandom() < 0.5 ? 1 : -1;
-    if (Math.abs(churchPoint.x - Sim.railX(sim, churchPoint.y)) < 45) churchPoint = at(churchPoint.x - town.x + (nextRandom() < 0.5 ? 60 : -60));     // not on the track
-    const churchX = churchPoint.x - Math.sin(mainAngle) * churchSide * 34, churchY = churchPoint.y + Math.cos(mainAngle) * churchSide * 34;
-    for (let i = houses.length - 1; i >= 0; i--) if (Math.hypot(houses[i].x - churchX, houses[i].y - churchY) < 20) houses.splice(i, 1);
-    houses.push({ x: churchX, y: churchY, w: 24, d: 11, a: mainAngle, c: '#6a6a66' }, { x: churchX + Math.cos(mainAngle) * 14, y: churchY + Math.sin(mainAngle) * 14, w: 9, d: 9, a: mainAngle, c: '#4f4f4c' });
-    }
-    // (12-08) Rivers and streams through the town: no building stands in the water, and a street stops at the bank.
-    for (let i = houses.length - 1; i >= 0; i--) if (!dryAround(houses[i].x, houses[i].y)) houses.splice(i, 1);
-    for (const street of streets) {
-      const length = Math.hypot(street[2] - street[0], street[3] - street[1]);
-      for (let along = 0; along <= length; along += 4) { const x = street[0] + (street[2] - street[0]) * along / length, y = street[1] + (street[3] - street[1]) * along / length; if (Sim.waterAt(sim, x, y)) { street[2] = x; street[3] = y; break; } }
-    }
-    for (const house of houses) { house.hits = 0; house.ruined = false; house.ruinSeen = false; }
-    const plan = { streets, houses, square: city ? city.square : null, landmarks: city ? city.landmarks : [], parks: city ? city.parks : [], boulevards: city ? city.boulevards : [], outline: city ? city.outline : null };
-    townPlans.set(town.id, plan); return plan;
-  }
-  // (Brian 12-10) A large city: a grid of streets squared to the main road, packed with buildings at the centre and
-  // thinning out to a ragged edge; two wide boulevards; side roads fanning out from the square (laid by the sim, so
-  // they are real roads); and the big buildings that make it a city (Brian, later on 12-10): a cathedral facing the
-  // square, the town hall with its belfry, a prefecture round a courtyard, domed law courts, barracks round a parade
-  // ground, a market hall, a second church, a park, a big station on the railway and works beside the track.
-  // Each big building is a few rectangles, so shellfire brings it down piece by piece like any other.
-  function cityLayout(town, road, mainAngle, nextRandom, row, clear, streets, houses, reserved, ROOFS, nearRoad) {
-    const radius = C.CITY_RADIUS, cos = Math.cos(mainAngle), sin = Math.sin(mainAngle);
-    const toWorld = (u, v) => ({ x: town.x + cos * u - sin * v, y: town.y + sin * u + cos * v });   // u along the main road, v across it
-    const wobble = [nextRandom() * 6.28, nextRandom() * 6.28, nextRandom() * 6.28];
-    const edgeAt = angle => radius * (0.84 + 0.1 * Math.sin(3 * angle + wobble[0]) + 0.07 * Math.sin(5 * angle + wobble[1]) + 0.04 * Math.sin(2 * angle + wobble[2]));
-    const reach = (u, v) => Math.hypot(u, v) / edgeAt(Math.atan2(v, u));        // 0 at the centre, 1 at the edge
-    const SQUARE = 46, inSquare = (u, v) => Math.abs(u) < SQUARE + 4 && Math.abs(v) < SQUARE + 4;
-    const STONE = '#8d887c', SLATE = '#5d6168', COPPER = '#6f9a88', BRICK = '#7a4f3e';
-    const landmarks = [], parks = [], boulevards = [];
-    // The street grid: long streets with the main road every LANE across it, cross streets at uneven gaps along it.
-    // One of each, a block or two off the square, is a boulevard.
-    const LANE = 46, laneCount = Math.floor(radius / LANE), boulevardLane = (nextRandom() < 0.5 ? 1 : -1) * 2;
-    const crossings = []; for (let u = -radius * 1.2 + nextRandom() * 40; u < radius * 1.2; u += 85 + nextRandom() * 50) crossings.push(u);
-    const boulevardCross = crossings.reduce((best, u) => Math.abs(Math.abs(u) - 120) < Math.abs(Math.abs(best) - 120) ? u : best, crossings[0]);
-    // Does a building of this size, at (u, v) and turned by `turn` from the street grid, fit: on dry ground, off the
-    // roads and the railway, and clear of the other big buildings?
-    const fits = (u, v, width, depth, turn) => {
-      const along = Math.cos(turn), across = Math.sin(turn);
-      for (const [p, q] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0, -0.5], [0, 0.5], [-0.5, 0], [0.5, 0]]) {
-        const pu = u + p * width * along - q * depth * across, pv = v + p * width * across + q * depth * along, spot = toWorld(pu, pv);
-        if (Sim.waterAt(sim, spot.x, spot.y) || nearRoad(spot.x, spot.y, 10) || Math.abs(pv - boulevardLane * LANE) < 8 || Math.abs(pu - boulevardCross) < 8 || Math.abs(spot.x - Sim.railX(sim, spot.y)) < 16 || reach(pu, pv) > 0.95) return false;
-        if (reserved.some(other => Math.hypot(other.x - spot.x, other.y - spot.y) < other.r)) return false;
-      }
-      return true;
-    };
-    // A building made of parts, each [u, v, width, depth, colour, dome] measured from its own centre and turned with it.
-    const place = (u, v, turn, parts, name, size) => {
-      const along = Math.cos(turn), across = Math.sin(turn);
-      for (const [pu, pv, width, depth, colour, dome] of parts) {
-        const spot = toWorld(u + pu * along - pv * across, v + pu * across + pv * along);
-        houses.push({ x: spot.x, y: spot.y, w: width, d: depth, a: mainAngle + turn, c: colour, dome: !!dome });
-      }
-      const centre = toWorld(u, v); reserved.push({ x: centre.x, y: centre.y, r: size / 2 + 10 });
-      if (name) landmarks.push({ x: centre.x, y: centre.y, name });
-    };
-    // Try spots from `near` outwards until the building fits.
-    const site = (nearU, nearV, width, depth, turn, spread) => {
-      for (let tryNo = 0; tryNo < 80; tryNo++) {
-        const angle = nextRandom() * 6.28, out = spread * 1.8 * Math.sqrt(tryNo / 80), u = nearU + Math.cos(angle) * out, v = nearV + Math.sin(angle) * out;
-        if (fits(u, v, width, depth, turn)) return { u, v };
-      }
-      return null;
-    };
-    // The square, and round it the cathedral and the town hall, on whichever sides are clear.
-    const square = toWorld(0, 0);
-    reserved.push({ x: square.x, y: square.y, r: SQUARE * 1.25 });
-    const cathedral = [[0, 0, 60, 18, SLATE], [8, 0, 14, 42, SLATE], [33, 0, 10, 13, SLATE], [-33, -7, 11, 11, STONE], [-33, 7, 11, 11, STONE]];
-    const townHall = [[0, 0, 52, 18, STONE], [0, -12, 11, 9, SLATE], [-22, 10, 9, 10, STONE], [22, 10, 9, 10, STONE]];
-    const sides = [[0, -(SQUARE + 30)], [0, SQUARE + 30], [-(SQUARE + 40), 0], [SQUARE + 40, 0]].sort(() => nextRandom() - 0.5);
-    const fronting = (parts, width, depth, name) => { for (const [u, v] of sides) { const turn = u ? Math.PI / 2 : 0; if (fits(u, v, width, depth, turn)) { sides.splice(sides.findIndex(spot => spot[0] === u && spot[1] === v), 1); place(u, v, turn, parts, name, Math.max(width, depth)); return true; } } return false; };
-    if (!fronting(cathedral, 78, 42, 'Cathedral')) { const spot = site(0, 0, 78, 42, 0, radius * 0.5); if (spot) place(spot.u, spot.v, 0, cathedral, 'Cathedral', 80); }
-    if (!fronting(townHall, 54, 30, 'Town hall')) { const spot = site(0, 0, 54, 30, 0, radius * 0.5); if (spot) place(spot.u, spot.v, 0, townHall, 'Town hall', 56); }
-    // The government quarter, a little way off the square: a prefecture round its courtyard, and the domed law courts.
-    const quarter = (nextRandom() < 0.5 ? 1 : -1) * radius * 0.38, quarterSide = (nextRandom() < 0.5 ? 1 : -1) * radius * 0.3;
-    const prefecture = [[0, -24, 76, 12, STONE], [0, 24, 76, 12, STONE], [-32, 0, 12, 36, STONE], [32, 0, 12, 36, STONE], [0, -24, 16, 14, SLATE, true]];
-    let spot = site(quarter, quarterSide, 80, 62, 0, radius * 0.3); if (spot) place(spot.u, spot.v, 0, prefecture, 'Prefecture', 80);
-    const courts = [[0, 0, 46, 30, STONE], [0, 0, 18, 18, COPPER, true], [-27, 0, 6, 26, STONE]];
-    spot = site(quarter * 0.9, -quarterSide * 0.6, 52, 34, 0, radius * 0.35); if (spot) place(spot.u, spot.v, 0, courts, 'Law courts', 54);
-    // A park beside the government quarter: open grass with trees.
-    spot = site(-quarter * 0.5, quarterSide, 70, 50, 0, radius * 0.4);
-    if (spot) { const centre = toWorld(spot.u, spot.v), trees = []; for (let k = 0; k < 14; k++) trees.push({ x: (nextRandom() - 0.5) * 60, y: (nextRandom() - 0.5) * 40, r: 3.5 + nextRandom() * 3 }); parks.push({ x: centre.x, y: centre.y, a: mainAngle, w: 70, d: 50, trees }); reserved.push({ x: centre.x, y: centre.y, r: 42 }); landmarks.push({ x: centre.x, y: centre.y, name: 'Park' }); }
-    // Barracks: three long blocks round a parade ground, out towards the edge.
-    const barracks = [[0, -26, 64, 11, BRICK], [0, 26, 64, 11, BRICK], [-34, 0, 11, 40, BRICK]];
-    spot = site(-quarter * 1.4, -quarterSide * 1.3, 76, 66, 0, radius * 0.3); if (spot) place(spot.u, spot.v, 0, barracks, 'Barracks', 76);
-    // A market hall, and a second church with its tower.
-    spot = site((nextRandom() - 0.5) * radius * 0.6, (nextRandom() - 0.5) * radius * 0.6, 44, 26, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[0, 0, 42, 24, '#7d6a58'], [0, 0, 42, 4, '#5f5043']], 'Market hall', 46);
-    spot = site((nextRandom() - 0.5) * radius * 1.0, (nextRandom() - 0.5) * radius * 1.0, 40, 14, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[3, 0, 30, 13, SLATE], [-17, 0, 10, 10, STONE]], 'Church', 40);
-    // The station, long and grey, beside the track, with its canopy over the platforms; works and their yards out by the railway.
-    const railAngle = Math.atan2(40, Sim.railX(sim, town.y + 20) - Sim.railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
-    const stationY = town.y + stationSide * (SQUARE + 60), stationX = Sim.railX(sim, stationY) - 26;
-    houses.push({ x: stationX, y: stationY, w: 80, d: 16, a: railAngle, c: '#5d5348' }, { x: stationX - 12, y: stationY, w: 26, d: 20, a: railAngle, c: SLATE });
-    reserved.push({ x: stationX, y: stationY, r: 46 }); landmarks.push({ x: stationX, y: stationY, name: 'Station' });
-    const worksCount = 3 + Math.floor(nextRandom() * 3);
-    for (let k = 0; k < worksCount; k++) {
-      const y = town.y + (k % 2 ? 1 : -1) * radius * (0.5 + nextRandom() * 0.4), side = nextRandom() < 0.5 ? 1 : -1;
-      const x = Sim.railX(sim, y) + side * (40 + nextRandom() * 40), width = 34 + nextRandom() * 18, depth = 20 + nextRandom() * 10;
-      if (!clear(x, y)) continue;
-      houses.push({ x, y, w: width, d: depth, a: railAngle + (nextRandom() - 0.5) * 0.1, c: '#5f5a55' }); reserved.push({ x, y, r: Math.max(width, depth) / 2 + 6 });
-    }
-    // Lay a street from one end of the city to the other along a line, broken where it leaves the city or meets water,
-    // with a terrace of buildings down each side: unbroken at the centre, gappy towards the edge.
-    const STEP = 6;
-    const street = (fromU, fromV, alongU, alongV, length, angle, wide, withHouses) => {
-      let start = null;
-      const finish = (u, v) => { if (start && Math.hypot(u - start.u, v - start.v) > 20) { const a = toWorld(start.u, start.v), b = toWorld(u, v); (wide ? boulevards : streets).push([a.x, a.y, b.x, b.y]); } start = null; };
-      for (let along = 0; along <= length; along += STEP) {
-        const u = fromU + alongU * along, v = fromV + alongV * along, spot = toWorld(u, v);
-        const open = reach(u, v) < 1 && !inSquare(u, v) && !Sim.waterAt(sim, spot.x, spot.y);
-        if (open && !start) start = { u, v }; else if (!open && start) finish(u - alongU * STEP, v - alongV * STEP);
-      }
-      finish(fromU + alongU * length, fromV + alongV * length);
-      // The buildings: fronting the street on both sides, set back further from a boulevard, the terrace broken
-      // where a cross street comes through.
-      if (withHouses) for (let along = 4; along < length; ) {
-        const width = 15 + nextRandom() * 10;
-        for (const side of [-1, 1]) {
-          const depth = 14 + nextRandom() * 4, offset = side * ((wide ? 8 : 4) + depth / 2 + nextRandom() * 1);
-          const u = fromU + alongU * (along + width / 2) - alongV * offset, v = fromV + alongV * (along + width / 2) + alongU * offset;
-          const howFar = reach(u, v);
-          if (howFar >= 1 || inSquare(u, v) || crossings.some(cross => Math.abs(cross - u) < width / 2 + (cross === boulevardCross ? 7 : 3)) || nextRandom() > 1 - 1.5 * Math.max(0, howFar - 0.65)) continue;
-          const spot = toWorld(u, v);
-          if (clear(spot.x, spot.y)) houses.push({ x: spot.x, y: spot.y, w: width, d: depth, a: angle + (nextRandom() - 0.5) * 0.06, c: ROOFS[Math.floor(nextRandom() * ROOFS.length)] });
-        }
-        along += width + 0.8 + nextRandom() * 1.2;
-      }
-    };
-    for (let lane = -laneCount; lane <= laneCount; lane++) street(-radius * 1.2, lane * LANE + (lane && lane !== boulevardLane ? (nextRandom() - 0.5) * 6 : 0), 1, 0, radius * 2.4, mainAngle, lane === boulevardLane, true);
-    for (const u of crossings) street(u, -radius * 1.2, 0, 1, radius * 2.4, mainAngle + Math.PI / 2, u === boulevardCross, false);
-    // Beyond the edge, houses strung out along the main road each way.
-    for (const direction of [1, -1]) {
-      let along = 0; while (along < radius * 1.3 && reach(along * direction, 0) < 1) along += 10;
-      const x = town.x + direction * along;
-      row(x, Sim.roadY(road, x), mainAngle + (direction < 0 ? Math.PI : 0), 90 + nextRandom() * 80, 0.8, false);
-    }
-    const outline = []; for (let k = 0; k < 48; k++) { const angle = k * 6.283 / 48, out = edgeAt(angle) * 1.02; outline.push(toWorld(Math.cos(angle) * out, Math.sin(angle) * out)); }
-    return { square: { x: square.x, y: square.y, a: mainAngle, half: SQUARE }, landmarks, parks, boulevards, outline };
-  }
-  // (Brian 12-09) Shellfire knocks buildings down. A shell landing near a building counts as one hit and RUBBLE_HITS
-  // hits bring it down; a shell landing on the building brings it down at once. The rubble keeps the building's own
-  // footprint and stays for the rest of the battle. You see the ruin only once you have eyes on it: till then the
-  // building stands as you last saw it.
-  let rubbleCursor = 0;
-  function noteRubble() {
-    const impacts = sim.impacts || [];
-    while (rubbleCursor < impacts.length) {
-      const impact = impacts[rubbleCursor++];
-      for (const town of sim.towns) {
-        if (Math.hypot(town.x - impact.x, town.y - impact.y) > (town.city ? C.CITY_RADIUS * 1.5 + 60 : 360)) continue;
-        for (const house of townLayout(town).houses) {
-          if (house.ruined) continue;
-          const dx = impact.x - house.x, dy = impact.y - house.y, cos = Math.cos(house.a), sin = Math.sin(house.a);
-          const along = Math.abs(dx * cos + dy * sin) - house.w / 2, across = Math.abs(dy * cos - dx * sin) - house.d / 2;
-          const gap = Math.hypot(Math.max(0, along), Math.max(0, across));
-          if (gap <= 0) house.ruined = true;
-          else if (gap < C.RUBBLE_NEAR && ++house.hits >= C.RUBBLE_HITS) house.ruined = true;
-        }
-      }
-    }
-  }
+  // (Brian 12-09) Shellfire knocks buildings down (the rules keep the buildings: sim/buildings.js). You see a ruin
+  // only once you have eyes on it: till then the building stands as you last saw it.
+  const ruinsSeen = new Set();          // fallen buildings you have seen
+  const townPaths = new Map();          // town id -> the drawing paths of its standing buildings
+  const rubbleShapes = new WeakMap();   // building -> the heap, broken roof and wall stumps it is drawn with
   // A fallen building, drawn in its own footprint (already moved and turned to it): a heap of dusty stone,
   // broken bits of its roof, and the stumps of its walls round the edge.
   function drawRubble(house) {
-    if (!house.rubble) {
+    if (!rubbleShapes.has(house)) {
       let randomState = (Math.abs(house.x * 91.3 + house.y * 17.9) | 0) + 1;
       const nextRandom = () => (randomState = (randomState * 16807) % 2147483647) / 2147483647;
       const halfWidth = house.w / 2, halfDepth = house.d / 2, pieces = [], walls = [];
@@ -7233,34 +7219,34 @@ const AI = (() => {
           along = end + 1 + nextRandom() * 4;
         }
       }
-      house.rubble = { pieces, walls };
+      rubbleShapes.set(house, { pieces, walls });
     }
     const halfWidth = house.w / 2, halfDepth = house.d / 2;
     ctx.fillStyle = '#6b6359'; ctx.fillRect(-halfWidth, -halfDepth, house.w, house.d);                  // the heap
     ctx.fillStyle = 'rgba(40,34,28,0.35)'; ctx.fillRect(-halfWidth * 0.55, -halfDepth * 0.5, house.w * 0.55, house.d * 0.5);   // the burnt-out middle
-    for (const piece of house.rubble.pieces) {
+    const rubble = rubbleShapes.get(house);
+    for (const piece of rubble.pieces) {
       ctx.save(); ctx.translate(piece.x, piece.y); ctx.rotate(piece.a);
       ctx.globalAlpha = Math.min(1, piece.shade); ctx.fillStyle = piece.roof ? house.c : '#a59d90'; ctx.fillRect(-piece.w / 2, -piece.h / 2, piece.w, piece.h);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
     ctx.strokeStyle = '#3f3a34'; ctx.lineWidth = 1.6; ctx.lineCap = 'butt'; ctx.beginPath();
-    for (const wall of house.rubble.walls) { ctx.moveTo(wall[0], wall[1]); ctx.lineTo(wall[2], wall[3]); }
+    for (const wall of rubble.walls) { ctx.moveTo(wall[0], wall[1]); ctx.lineTo(wall[2], wall[3]); }
     ctx.stroke();
   }
   // Drawn in two goes: the buildings with the ground, under the troops; the flag and name over them.
   function drawTowns(ground) {
     const onePixel = 1 / cam.scale;
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
-    if (ground) noteRubble();
     for (const town of [...sim.towns, ...loneDepots]) {
       // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
       if (town.owner === 0 || townSeen.get(town.id) === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
-      const layout = ground ? townLayout(town) : null;
+      const layout = ground && !town.isDepot ? Sim.townLayout(sim, town) : null;
       if (ground) {
-      for (const house of layout.houses) if (house.ruined && !house.ruinSeen && canSee(house.x, house.y)) house.ruinSeen = true;
+      for (const house of layout.houses) if (house.ruined && !ruinsSeen.has(house) && canSee(house.x, house.y)) ruinsSeen.add(house);
       if (layout.outline) { ctx.beginPath(); layout.outline.forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.closePath(); ctx.fillStyle = 'rgba(176,164,132,0.28)'; ctx.fill(); }
       if (layout.square) { const square = layout.square; ctx.save(); ctx.translate(square.x, square.y); ctx.rotate(square.a); ctx.fillStyle = 'rgba(214,204,172,0.75)'; ctx.fillRect(-square.half, -square.half, square.half * 2, square.half * 2); ctx.restore(); }
       for (const park of layout.parks) {
@@ -7286,23 +7272,24 @@ const AI = (() => {
         path.moveTo(corners[0][0], corners[0][1]); for (let k = 1; k < 4; k++) path.lineTo(corners[k][0], corners[k][1]); path.closePath();
       };
       // The paths are kept and made again only when another building is seen to have fallen.
-      const ruinsSeen = layout.houses.reduce((count, house) => count + (house.ruinSeen ? 1 : 0), 0);
-      if (!layout.paths || layout.paths.ruins !== ruinsSeen) {
-        const standing = layout.houses.filter(house => !house.ruinSeen), byColour = new Map(), shadow = new Path2D(), lit = new Path2D();
+      const ruinCount = layout.houses.reduce((count, house) => count + (ruinsSeen.has(house) ? 1 : 0), 0);
+      if (!townPaths.has(town.id) || townPaths.get(town.id).ruins !== ruinCount) {
+        const standing = layout.houses.filter(house => !ruinsSeen.has(house)), byColour = new Map(), shadow = new Path2D(), lit = new Path2D();
         for (const house of standing) { outline(shadow, house, 1.8, 1.8, false); outline(lit, house, 0, 0, true); if (!byColour.has(house.c)) byColour.set(house.c, new Path2D()); outline(byColour.get(house.c), house, 0, 0, false); }
-        layout.paths = { ruins: ruinsSeen, shadow, lit, byColour, standing };
+        townPaths.set(town.id, { ruins: ruinCount, shadow, lit, byColour, standing });
       }
-      ctx.fillStyle = 'rgba(30,24,18,0.35)'; ctx.fill(layout.paths.shadow);
-      for (const [colour, path] of layout.paths.byColour) { ctx.fillStyle = colour; ctx.fill(path); }
-      ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fill(layout.paths.lit);
-      const standing = layout.paths.standing;
+      const paths = townPaths.get(town.id);
+      ctx.fillStyle = 'rgba(30,24,18,0.35)'; ctx.fill(paths.shadow);
+      for (const [colour, path] of paths.byColour) { ctx.fillStyle = colour; ctx.fill(path); }
+      ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fill(paths.lit);
+      const standing = paths.standing;
       for (const house of standing) if (house.dome) {
         const radius = Math.min(house.w, house.d) * 0.42;
         ctx.fillStyle = 'rgba(30,24,18,0.3)'; ctx.beginPath(); ctx.arc(house.x + 1.5, house.y + 1.5, radius, 0, 7); ctx.fill();
         ctx.fillStyle = house.c === '#6f9a88' ? '#7fb19c' : '#9a958a'; ctx.beginPath(); ctx.arc(house.x, house.y, radius, 0, 7); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.arc(house.x - radius * 0.3, house.y - radius * 0.3, radius * 0.45, 0, 7); ctx.fill();
       }
-      for (const house of layout.houses) if (house.ruinSeen) { ctx.save(); ctx.translate(house.x, house.y); ctx.rotate(house.a); drawRubble(house); ctx.restore(); }
+      for (const house of layout.houses) if (ruinsSeen.has(house)) { ctx.save(); ctx.translate(house.x, house.y); ctx.rotate(house.a); drawRubble(house); ctx.restore(); }
       continue; }
       // A city's big buildings are named once you are close enough to tell them apart.
       if (town.city && cam.scale > 0.9) {
@@ -7310,7 +7297,7 @@ const AI = (() => {
         ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif';
         const nameHalf = ctx.measureText(town.name + ' · city · rail depot · contested').width / 2 + 30, nameTop = town.y + 44 - 14, nameBottom = town.y + 44 + Math.max(15, 15 * onePixel) + 14;
         ctx.font = 'italic 500 ' + Math.max(9, 10 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(28,24,18,0.85)';
-        for (const landmark of townLayout(town).landmarks) if (!(Math.abs(landmark.x - town.x) < nameHalf && landmark.y > nameTop && landmark.y < nameBottom)) ctx.fillText(landmark.name, landmark.x, landmark.y + 4);
+        for (const landmark of Sim.townLayout(sim, town).landmarks) if (!(Math.abs(landmark.x - town.x) < nameHalf && landmark.y > nameTop && landmark.y < nameBottom)) ctx.fillText(landmark.name, landmark.x, landmark.y + 4);
         ctx.textAlign = 'start';
       }
       // With an army selected, a faint ring shows how close it must come to hold the town.
@@ -7917,6 +7904,7 @@ const AI = (() => {
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
       if (army.hillHeight > 0.25) text += (text ? ' · ' : '') + '▲';
       if (army.wood > 0.3) text += (text ? ' · ' : '') + '♣';
+      if (army.rubble > 0.25 && army.mode === 'line') text += (text ? ' · ' : '') + 'in ruins';
       if (army.stream > 0.15 && army.mode === 'line') text += (text ? ' · ' : '') + 'in a stream';
       if (army.rear) text += (text ? ' · ' : '') + 'hit from the rear';
       else if (army.flanked) text += (text ? ' · ' : '') + 'flanked';
@@ -8188,7 +8176,7 @@ const AI = (() => {
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
         amount = men(total); fraction = total / Sim.capOf(unit);
-        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '');
+        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '') + (unit.rubble > 0.25 && unit.mode === 'line' ? ' · in ruins' : '');
         const stops = queue.get(unit.id); if (stops && stops.length) status += ' · ' + stops.length + (stops.length === 1 ? ' stop' : ' stops') + ' to go';
       }
       const warnings = warningsOf(unit), warningHtml = warnings.map(warning => '<span class="' + (warning[2] === 'bad' ? '' : 'mild') + '">' + warning[1] + '</span>').join('');
@@ -8549,7 +8537,7 @@ const AI = (() => {
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
     else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
-    else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
+    else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html; el.className = cls;
   }
@@ -9169,7 +9157,7 @@ const AI = (() => {
   $('queueBtn').addEventListener('click', () => toggleQueue());
   $('menuBtn').addEventListener('click', () => toggleMenu());
   // A choice from the More menu closes it, so the map gets its room back.
-  document.querySelectorAll('header .more button, header button.more').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
+  document.querySelectorAll('header .more button').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
   // Touch screens: the side panel's hints say tap, not click.
   if (matchMedia('(pointer: coarse)').matches) document.querySelectorAll('.sideHead span').forEach(span => { span.textContent = span.textContent.replace('double click', 'double tap').replace('click', 'tap'); });
   if (phoneLayout()) { const hint = document.querySelector('.sideHead span'); if (hint) hint.textContent = 'tap to select and find'; }
@@ -9221,140 +9209,6 @@ const AI = (() => {
   }
   $('statsBtn').addEventListener('click', () => toggleStats());
   $('statsClose').addEventListener('click', () => toggleStats(false));
-  // FILE ui/new-game.js : the new-battle screen (a random map or a typed seed), the current map's seed shown in
-  // the game, and the maps the player saved. Saved maps live in this browser's localStorage, on this device only.
-  const SAVED_MAPS_KEY = 'empireOfTheInfantry.savedMaps';
-  const MAX_SEED = 999999999;
-  const MAX_SAVED_MAPS = 50;
-  let introSeen = false;        // the quick start shows before the first battle after the page opens, not every time
-
-  function randomSeed() { return Math.floor(Math.random() * 1e6) + 1; }
-  // A seed is a whole number from 1 to 999,999,999; anything else is refused (null).
-  function readSeed(text) {
-    const trimmed = String(text == null ? '' : text).trim().replace(/[\s,]/g, '');
-    if (!/^\d{1,9}$/.test(trimmed)) return null;
-    const number = Number(trimmed);
-    return number >= 1 && number <= MAX_SEED ? number : null;
-  }
-  const seedFromAddress = readSeed(new URLSearchParams(location.search).get('seed'));
-
-  function loadSavedMaps() {
-    try {
-      const list = JSON.parse(localStorage.getItem(SAVED_MAPS_KEY) || '[]');
-      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0 })) : [];
-    } catch (err) { return []; }
-  }
-  function storeSavedMaps(list) {
-    try { localStorage.setItem(SAVED_MAPS_KEY, JSON.stringify(list.slice(0, MAX_SAVED_MAPS))); return true; } catch (err) { return false; }
-  }
-  // Saving a map that is already saved renames it and moves it to the top.
-  function saveMap(seed, name) {
-    const list = loadSavedMaps().filter(entry => entry.seed !== seed);
-    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now() });
-    return storeSavedMaps(list);
-  }
-  function forgetMap(seed) { return storeSavedMaps(loadSavedMaps().filter(entry => entry.seed !== seed)); }
-  function savedMap(seed) { return loadSavedMaps().find(entry => entry.seed === seed) || null; }
-  function mapName(seed) { const saved = savedMap(seed); return saved && saved.name ? saved.name : ''; }
-  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); url.hash = ''; return url.href; }
-
-  // Everywhere the current map's seed is shown: the map's version tag, the More menu, the quick start and the end card.
-  function refreshMapSeed() {
-    const name = mapName(mapSeed), saved = !!savedMap(mapSeed);
-    document.querySelectorAll('.mapSeedText').forEach(el => { el.textContent = 'map ' + mapSeed + (name ? ' "' + name + '"' : ''); });
-    if ($('seedBtn')) { $('seedBtn').textContent = 'Map ' + mapSeed + (saved ? ' · saved' : ' · Save'); }
-    if ($('ngSeed')) $('ngSeed').textContent = mapSeed;
-    if ($('ngName')) $('ngName').textContent = name ? '"' + name + '"' : '';
-    if ($('ngSave')) $('ngSave').textContent = saved ? 'Rename' : 'Save';
-    if ($('ngSaveName') && document.activeElement !== $('ngSaveName')) $('ngSaveName').value = name;
-    if ($('endSave')) $('endSave').textContent = saved ? 'Map saved' : 'Save this map';
-    refreshSavedList();
-  }
-
-  function refreshSavedList() {
-    const el = $('ngSaved'); if (!el) return;
-    const list = loadSavedMaps();
-    $('ngSavedNone').hidden = list.length > 0;
-    el.innerHTML = list.map(entry => '<li data-seed="' + entry.seed + '"' + (entry.seed === mapSeed ? ' class="on"' : '') + '>' +
-      '<button type="button" class="pick" data-tip="Show this map behind the card. Fight on this map starts it.">' +
-      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + '</span></button>' +
-      '<button type="button" class="forget" aria-label="Delete saved map ' + entry.seed + '" data-tip="Delete this saved map. The map itself is not lost: its seed still makes it.">✕</button></li>').join('');
-  }
-
-  // Shows a map behind the card. Making a map takes a moment, so the card says so first.
-  function showMap(seed) {
-    if (seed === mapSeed && sim) { refreshMapSeed(); return; }
-    $('ngError').textContent = '';
-    newGame(seed); setPaused(true);
-  }
-
-  function openNewGame(seed) {
-    setPaused(true);
-    toggleStats(false); toggleKeys(false); toggleStore(false);
-    $('end').hidden = true; $('intro').hidden = true; $('saveMap').hidden = true;
-    $('newgame').hidden = false;
-    $('ngInput').value = ''; $('ngError').textContent = '';
-    if (seed) showMap(seed); else refreshMapSeed();
-    refreshBanner();
-  }
-
-  // Fight on the map behind the card. The first battle after the page opens shows the quick start first,
-  // unless the player went straight in with Space.
-  function playShownMap(skipIntro) {
-    $('newgame').hidden = true;
-    try { history.replaceState(null, '', mapLink(mapSeed)); } catch (err) { /* a page opened from a file may refuse; the seed still shows in the game */ }
-    if (!introSeen && !skipIntro) { introSeen = true; $('intro').hidden = false; $('start').textContent = 'Begin'; refreshBanner(); return; }
-    introSeen = true; started = true; $('intro').hidden = true; setPaused(true); canvas.focus();
-  }
-
-  function useTypedSeed() {
-    const seed = readSeed($('ngInput').value);
-    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; return; }
-    showMap(seed); $('ngInput').blur();
-  }
-
-  function saveShownMap(name, quiet) {
-    if (!saveMap(mapSeed, name)) { toast('This browser would not save the map (private browsing or storage switched off). Note the seed: ' + mapSeed + '.', 'red'); return false; }
-    refreshMapSeed();
-    if (!quiet) toast('Saved map ' + mapSeed + (name ? ' as "' + name.trim() + '"' : '') + '. Pick it on the new-battle screen.', 'blue');
-    return true;
-  }
-
-  // The in-game save card, opened from the More menu or the end card.
-  function openSaveCard() {
-    const el = $('saveMap');
-    $('smSeed').textContent = mapSeed;
-    $('smName').value = mapName(mapSeed);
-    $('smLink').value = mapLink(mapSeed);
-    $('smForget').hidden = !savedMap(mapSeed);
-    el.hidden = false;
-    if (!matchMedia('(pointer: coarse)').matches) $('smName').focus();
-  }
-  function closeSaveCard() { $('saveMap').hidden = true; canvas.focus(); }
-
-  $('ngPlay').addEventListener('click', () => playShownMap(false));
-  $('ngRandom').addEventListener('click', () => showMap(randomSeed()));
-  $('ngForm').addEventListener('submit', e => { e.preventDefault(); useTypedSeed(); });
-  $('ngSaveForm').addEventListener('submit', e => { e.preventDefault(); saveShownMap($('ngSaveName').value); $('ngSaveName').blur(); });
-  $('ngSaved').addEventListener('click', e => {
-    const row = e.target.closest('li[data-seed]'); if (!row) return;
-    const seed = Number(row.dataset.seed);
-    if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
-    if (e.target.closest('.pick')) showMap(seed);
-  });
-  $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
-  $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });
-  $('smForget').addEventListener('click', () => { forgetMap(mapSeed); refreshMapSeed(); toast('Deleted saved map ' + mapSeed + '.', 'blue'); closeSaveCard(); });
-  $('smCancel').addEventListener('click', closeSaveCard);
-  $('smCopy').addEventListener('click', () => {
-    const link = mapLink(mapSeed);
-    const copied = () => toast('Link to map ' + mapSeed + ' copied.', 'blue');
-    const fallback = () => { $('smLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
-  });
-  $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
-  $('endSame').addEventListener('click', () => { $('end').hidden = true; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
-  $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });
   // FILE ui/keys.js : hover tips, the key card, speed and pause, and keyboard shortcuts.
   /* ---------- buttons and keys ---------- */
   document.addEventListener('click', e => {
@@ -9413,9 +9267,9 @@ const AI = (() => {
   function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
   function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
-  function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
+  function start() { const firstTime = !started; started = true; $('intro').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
-  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started) setPaused(!paused); });
+  $('pause').addEventListener('click', () => { if (started) setPaused(!paused); });
   document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
@@ -9434,7 +9288,7 @@ const AI = (() => {
   $('engBunker').addEventListener('click', () => arm('engbunker'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
-  $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
+  $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
   $('aHome').addEventListener('click', cmdHome);
@@ -9460,16 +9314,14 @@ const AI = (() => {
   });
   $('fit').addEventListener('click', fit);
   $('help').addEventListener('click', () => { $('intro').hidden = false; $('start').textContent = started ? 'Back to the battle' : 'Begin'; setPaused(true); });
-  $('again').addEventListener('click', () => openNewGame(randomSeed()));
-  $('restart').addEventListener('click', () => openNewGame(randomSeed()));
+  $('again').addEventListener('click', () => { newGame(); setPaused(true); });
+  $('restart').addEventListener('click', () => { newGame(); setPaused(true); });
   $('enemyNumbers').addEventListener('change', e => { showEnemyNumbers = e.target.checked; });
 
   const heldKeys = new Set();
   window.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
     const k = e.key.toLowerCase();
-    if (!$('saveMap').hidden) { if (k === 'escape') closeSaveCard(); return; }
-    if (!$('newgame').hidden) { if (k === ' ') { e.preventDefault(); playShownMap(true); } return; }   // Space fights on the map shown
     if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;
@@ -9580,9 +9432,9 @@ const AI = (() => {
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
-  resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
+  resize(); newGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();
 
 </script>

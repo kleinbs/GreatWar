@@ -261,6 +261,7 @@
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
       if (army.hillHeight > 0.25) text += (text ? ' · ' : '') + '▲';
       if (army.wood > 0.3) text += (text ? ' · ' : '') + '♣';
+      if (army.rubble > 0.25 && army.mode === 'line') text += (text ? ' · ' : '') + 'in ruins';
       if (army.stream > 0.15 && army.mode === 'line') text += (text ? ' · ' : '') + 'in a stream';
       if (army.rear) text += (text ? ' · ' : '') + 'hit from the rear';
       else if (army.flanked) text += (text ? ' · ' : '') + 'flanked';
