@@ -124,7 +124,7 @@ An engineering company is 500 men. It fights and can hold a short trench, but ne
 - blow a bridge (30 seconds) before the enemy can cross it, or repair a blown one (60 seconds). A bridge repair goes on under fire, at a quarter of the pace;
 - float a pontoon bridge anywhere along a river (150 seconds), with a track from each bank to the nearest road, so troops and supply can cross where there was no bridge.
 
-![On a phone: dragging a new road from the main road to a pontoon bridge; the dashed route bends round the hill and the end snaps onto the pontoon with a green ring and "Joins the pontoon bridge"](docs/screenshots/27-road-snaps-to-pontoon.jpg)
+![On a phone: dragging a new road from the main road to a pontoon bridge; the dashed route bends round the hill and the end snaps onto the pontoon with a green ring and "Joins the pontoon bridge"](docs/screenshots/29-road-snaps-to-pontoon.jpg)
 
 Bridge jobs are on the same key as roads: press `J`, then click a bridge to blow or repair it, or click open river to float a pontoon. The map shows what a click would do before you make it.
 
