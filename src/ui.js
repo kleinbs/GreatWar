@@ -934,8 +934,8 @@
     const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
     ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
     for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
-    ctx.strokeStyle = 'rgba(214,48,38,' + (0.10 + 0.22 * pulse).toFixed(3) + ')'; ctx.lineWidth = 13; ctx.stroke();
-    ctx.strokeStyle = 'rgba(232,70,56,' + (0.16 + 0.26 * pulse).toFixed(3) + ')'; ctx.lineWidth = 4.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(214,48,38,' + (0.05 + 0.13 * pulse).toFixed(3) + ')'; ctx.lineWidth = 13; ctx.stroke();
+    ctx.strokeStyle = 'rgba(232,70,56,' + (0.08 + 0.17 * pulse).toFixed(3) + ')'; ctx.lineWidth = 4.5; ctx.stroke();
     ctx.restore();
   }
   // Broken stretches: torn-up road, craters and spoil, once you have seen them.
