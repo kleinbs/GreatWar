@@ -38,7 +38,7 @@ When columns meet the enemy, both sides shake out into firing lines and start sh
 
 ![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
 
-Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops. A trench curves forward or back by at most about 60% of its width, so a short trench can't stretch into a long spike. A trench stops at a river bank, and a line or trench dug across a stream is weaker where it stands in the water (its label says "in a stream").
+Trenches join up into one line that can run the width of the map. You can drag a trench's handles, draw a new shape (`R`), curve it to face the enemy (`C`) or join two trenches (`L`). A reshaped trench can go anywhere except within about 70 paces of the enemy's troops; a trench the enemy is still marching to dig doesn't block you (their trench gives way when they get there). An army that storms a trench moves in and spreads along it: if the beaten defenders are still in the way when it arrives, it takes a short stretch first and spreads out to its full frontage as they clear off. A trench is only as strong as the men holding it: spread an army thin and it shelters them less. Hills give height, range and cover; woods give cover and hide troops. A trench curves forward or back by at most about 60% of its width, so a short trench can't stretch into a long spike. A trench stops at a river bank, and a line or trench dug across a stream is weaker where it stands in the water (its label says "in a stream").
 
 Trenches stay on the map after an army leaves. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 
@@ -116,13 +116,15 @@ Scouts see far and spot for the guns: shells land far closer to the mark while a
 ### Engineers
 
 An engineering company is 500 men. It fights and can hold a short trench, but never charges. Its jobs:
-- build roads, which wind round hills and can supply an army out on a wide flank;
+- build roads, which wind round hills and can supply an army out on a wide flank. While you drag, the map shows the road's route; let go near a bridge, a pontoon or another road and the new road snaps onto it, with a green ring and "Joins the pontoon bridge" (or the bridge's name, or "Joins the road") so you know it will connect. A road dragged onto open river with no bridge near stops at the bank;
 - break enemy roads, and repair broken ones;
 - dig empty reserve trenches;
 - wire trenches against charges and build bunkers against shells, working in the trench's cover: under fire they keep at it at a quarter of the pace and lose very few men;
 - wreck a rail depot before the enemy takes it, or repair one;
 - blow a bridge (30 seconds) before the enemy can cross it, or repair a blown one (60 seconds). A bridge repair goes on under fire, at a quarter of the pace;
 - float a pontoon bridge anywhere along a river (150 seconds), with a track from each bank to the nearest road, so troops and supply can cross where there was no bridge.
+
+![On a phone: dragging a new road from the main road to a pontoon bridge; the dashed route bends round the hill and the end snaps onto the pontoon with a green ring and "Joins the pontoon bridge"](docs/screenshots/29-road-snaps-to-pontoon.jpg)
 
 Bridge jobs are on the same key as roads: press `J`, then click a bridge to blow or repair it, or click open river to float a pontoon. The map shows what a click would do before you make it.
 
@@ -146,7 +148,10 @@ Every 10 enemy men killed earns a point, and towns and armoured trains earn more
 
 ### Fog of war and the computer
 
-You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops. On a river map it goes for the bridges first: it marches armies to every crossing it does not hold and digs in at the end of the bridge, keeps them there while the enemy is about, prefers to attack a trench that holds a bridge, plans assaults over a bridge onto an enemy bridgehead (never across open river), digs in facing a bridge the enemy holds in strength, blows a bridge it is about to lose (a railway bridge only when it has no paying rail depot), waits until the enemy has gone and a few minutes have passed before repairing a bridge it blew, repairs the ones it needs and floats a pontoon to an army cut off behind a river.
+You see only near your own units, along roads your armies touch, and what your aircraft fly over. Enemies you have lost sight of show as fading ghosts. Damage done out of sight (shell craters, shot-up woods, ruined buildings) shows only once you can see the spot again; till then the ground looks as you last saw it. The computer plays by the same rules and under the same fog. It digs in, shells, charges, plans offensives, fires storms of steel, sends engineers and aircraft, and shops. On a river map it goes for the bridges first: it marches armies to every crossing it does not hold and digs in at the end of the bridge, keeps them there while the enemy is about, prefers to attack a trench that holds a bridge, plans assaults over a bridge onto an enemy bridgehead (never across open river), digs in facing a bridge the enemy holds in strength, blows a bridge it is about to lose (a railway bridge only when it has no paying rail depot), waits until the enemy has gone and a few minutes have passed before repairing a bridge it blew, repairs the ones it needs and floats a pontoon to an army cut off behind a river.
+
+![A town shelled while out of sight: no craters show in the fog](docs/screenshots/27-craters-hidden-in-fog.jpg)
+![The same town once your troops can see it: the craters appear](docs/screenshots/28-craters-seen.jpg)
 
 ### Stats
 
@@ -200,6 +205,7 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
 - `src/checks6/`: engineers and roads. `flank.js` cuts off a flanking army, builds an engineer road to it and breaks the road again; `eng.js` runs computer-against-computer matches and logs every engineer job; `bal.js src aivai|turtle <seed> <seconds>` plays one match for balance counts.
 - `src/checks10/`: rivers, streams and bridges. `rivers.js` checks the map mix, bridges on every road, marching over a bridge, stopping at a river with the bridges down, supply cut by a blown bridge, engineers blowing, repairing and floating a pontoon, wading pace and lines stopping at the bank; `bridges.js src aivai|idle <seconds> <seeds...>` plays river matches and counts who holds the bridges. Add `?seed=123` to the game's address to play a given map.
+- `src/checks11/`: engineer roads joining bridges. `road-snap.js . <seeds...>` drags roads to beside road bridges and pontoons and checks they snap on and join the network across, and that a road dragged onto open river stops at the bank; `road-snap-shot.js <abs path to index.html> <out dir> [seed]` takes the phone screenshots.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh

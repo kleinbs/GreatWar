@@ -4,7 +4,7 @@
   let marks = null;
   function resetMarks() {
     const craterCanvas = document.createElement('canvas'); craterCanvas.width = Math.round(C.W * MARK_SCALE); craterCanvas.height = Math.round(C.H * MARK_SCALE);
-    marks = { scars: [], keys: new Set(), last: new Map(), cv: craterCanvas, g: craterCanvas.getContext('2d'), cursor: 0 };
+    marks = { scars: [], keys: new Set(), last: new Map(), cv: craterCanvas, g: craterCanvas.getContext('2d'), cursor: 0, unseen: [], checkedAt: -1 };
   }
   // Note every trench line as it is dug or reshaped; once noted it stays, even after the army leaves it.
   function noteMarks() {
@@ -23,8 +23,14 @@
       points.forEach((point, k) => k ? path.lineTo(point.x, point.y) : path.moveTo(point.x, point.y));
       marks.scars.push(path);
     }
+    // (Brian 12-09) A crater goes on the map only once you can see where it is, like rubble: a shell that
+    // lands in the fog waits until you have eyes on the spot. Your own shells too: you know where you aimed, not what they hit.
     const impacts = sim.impacts || [];
-    while (marks.cursor < impacts.length) bakeCrater(impacts[marks.cursor++]);
+    while (marks.cursor < impacts.length) { const impact = impacts[marks.cursor++]; if (canSee(impact.x, impact.y)) bakeCrater(impact); else marks.unseen.push(impact); }
+    if (marks.unseen.length && marks.checkedAt !== visionAt) {
+      marks.checkedAt = visionAt;
+      marks.unseen = marks.unseen.filter(impact => { if (!canSee(impact.x, impact.y)) return true; bakeCrater(impact); return false; });
+    }
   }
   // A shell hole: thrown-up grey spoil, a dark pit, and clods scattered round it.
   function bakeCrater(impact) {
