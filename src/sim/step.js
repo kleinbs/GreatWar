@@ -3,7 +3,7 @@
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
     for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
-    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.stream = armyStream(sim, army); }
+    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.rubble = armyRuins(sim, army); army.stream = armyStream(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
       // The nearest enemy battery, too: infantry fights guns it runs into like any other enemy.

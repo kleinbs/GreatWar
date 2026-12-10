@@ -33,7 +33,7 @@
     sim = Sim.create(seed++);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); townPlans.clear(); rubbleCursor = 0; workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); ruinsSeen.clear(); townPaths.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;

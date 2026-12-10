@@ -101,11 +101,13 @@ Batteries are bought in the store. They must deploy (`E`) before they fire and l
 
 ![Batteries behind the line and shell craters around a rail depot](docs/screenshots/5-artillery-and-craters.jpg)
 
-Shells knock down buildings. A shell landing on a building brings it down at once, and three landing close by do the same. A fallen building becomes a heap of rubble in the same shape and size, and stays that way for the rest of the battle. You see a building fall only if you can see it; until then it stands as you last saw it. Rubble is for looks only: towns give no cover, standing or ruined.
+Shells knock down buildings. A shell landing on a building brings it down at once, and three landing close by do the same. A fallen building becomes a heap of rubble in the same shape and size, and stays that way for the rest of the battle. You see a building fall only if you can see it; until then it stands as you last saw it. Ruins are a strongpoint. Standing buildings give no cover, but men in a line among the rubble take about a third less rifle fire, or half as much if they dig in there (on top of the trench's own cover), and shells kill about a third fewer of them. The cover grows with how much of the line stands in rubble, so a big army stretched past the edge of a village gets only part of it. An army in the ruins says "in ruins" on its label and its card.
 
 ![A town on a road before shelling](docs/screenshots/25-town-before-shelling.jpg)
 
 ![The same town after two minutes of shelling: the middle is rubble, the outlying houses still stand](docs/screenshots/26-town-shelled-to-rubble.jpg)
+
+![An army dug in among the ruins of a shelled town; its card and label say "in ruins"](docs/screenshots/30-ruins-strongpoint.jpg)
 
 A battery fires every 3 seconds and holds 80 shells, which come up by wagon along the roads. The gold meter beside each of your batteries shows its stock. **Storm of steel** (`M`) makes a battery fire four times as fast for 30 seconds, a little less accurately, burning through its stock. After a storm the crews need 90 seconds before they can do it again, so stockpile shells before an attack.
 

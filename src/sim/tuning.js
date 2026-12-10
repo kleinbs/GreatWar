@@ -359,6 +359,13 @@
     // (Brian 12-09) Shellfire knocks town buildings down to rubble. Looks only: towns give no cover. Guesses.
     RUBBLE_NEAR: 18,           // a shell landing this close to a building (not on it) counts as one hit
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
+    // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
+    RUIN_ST: 20,               // size of the squares the rubble is kept in
+    RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
+    RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)
+    RUIN_COVER: 0.35,          // a line standing in full rubble takes this much less rifle fire
+    RUIN_DUG: 0.5,             // ... dug in there, this much less on top of the trench
+    RUIN_SHELL_COVER: 0.3,     // shells kill this much less among full rubble
 
     BREAK_FRAC: 0.12,          // an army breaks when it falls to this share of its starting strength
     LINE_TURN: 0.2,            // radians per second a deployed line can wheel
