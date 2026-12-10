@@ -116,13 +116,15 @@ Scouts see far and spot for the guns: shells land far closer to the mark while a
 ### Engineers
 
 An engineering company is 500 men. It fights and can hold a short trench, but never charges. Its jobs:
-- build roads, which wind round hills and can supply an army out on a wide flank;
+- build roads, which wind round hills and can supply an army out on a wide flank. While you drag, the map shows the road's route; let go near a bridge, a pontoon or another road and the new road snaps onto it, with a green ring and "Joins the pontoon bridge" (or the bridge's name, or "Joins the road") so you know it will connect. A road dragged onto open river with no bridge near stops at the bank;
 - break enemy roads, and repair broken ones;
 - dig empty reserve trenches;
 - wire trenches against charges and build bunkers against shells, working in the trench's cover: under fire they keep at it at a quarter of the pace and lose very few men;
 - wreck a rail depot before the enemy takes it, or repair one;
 - blow a bridge (30 seconds) before the enemy can cross it, or repair a blown one (60 seconds). A bridge repair goes on under fire, at a quarter of the pace;
 - float a pontoon bridge anywhere along a river (150 seconds), with a track from each bank to the nearest road, so troops and supply can cross where there was no bridge.
+
+![On a phone: dragging a new road from the main road to a pontoon bridge; the dashed route bends round the hill and the end snaps onto the pontoon with a green ring and "Joins the pontoon bridge"](docs/screenshots/27-road-snaps-to-pontoon.jpg)
 
 Bridge jobs are on the same key as roads: press `J`, then click a bridge to blow or repair it, or click open river to float a pontoon. The map shows what a click would do before you make it.
 
@@ -200,6 +202,7 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
 - `src/checks6/`: engineers and roads. `flank.js` cuts off a flanking army, builds an engineer road to it and breaks the road again; `eng.js` runs computer-against-computer matches and logs every engineer job; `bal.js src aivai|turtle <seed> <seconds>` plays one match for balance counts.
 - `src/checks10/`: rivers, streams and bridges. `rivers.js` checks the map mix, bridges on every road, marching over a bridge, stopping at a river with the bridges down, supply cut by a blown bridge, engineers blowing, repairing and floating a pontoon, wading pace and lines stopping at the bank; `bridges.js src aivai|idle <seconds> <seeds...>` plays river matches and counts who holds the bridges. Add `?seed=123` to the game's address to play a given map.
+- `src/checks11/`: engineer roads joining bridges. `road-snap.js . <seeds...>` drags roads to beside road bridges and pontoons and checks they snap on and join the network across, and that a road dragged onto open river stops at the bank; `road-snap-shot.js <abs path to index.html> <out dir> [seed]` takes the phone screenshots.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh

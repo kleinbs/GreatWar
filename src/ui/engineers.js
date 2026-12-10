@@ -120,15 +120,53 @@
   }
   const JOB_ICON = { blowBridge: '✖', fixBridge: '⚒', pontoon: '≈', road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
   // While picking a job: what would happen at the spot under the mouse.
+  // The road a drag would lay, worked out again only when the drag moves to another spot (laying it routes round hills).
+  let roadPreview = null;
+  function plannedRoad(engineer, from, to) {
+    const key = engineer.id + ':' + Math.round(from.x) + ',' + Math.round(from.y) + ':' + Math.round(to.x / 4) + ',' + Math.round(to.y / 4) + ':' + (sim.net ? sim.net.xs.length : 0);
+    if (!roadPreview || roadPreview.key !== key) roadPreview = { key, plan: Sim.planJob(sim, engineer, 'road', from.x, from.y, to.x, to.y) };
+    return roadPreview.plan;
+  }
+  function previewLabel(text, x, y, colour) {
+    const size = 1 / cam.scale;
+    ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(22,27,23,0.85)';
+    // Keep it on screen: on a phone the end of the road is often near the edge.
+    const half = ctx.measureText(text).width / 2 + 8 * size, left = cam.x - viewWidth / 2 * size, right = cam.x + viewWidth / 2 * size;
+    if (right - left > half * 2) x = Math.max(left + half, Math.min(right - half, x));
+    ctx.strokeText(text, x, y); ctx.fillStyle = colour; ctx.fillText(text, x, y); ctx.textAlign = 'start';
+  }
   function drawJobPreview() {
-    if (!ENG_MODES[armed] || !hover) return;
+    // On a phone there is no hover: while dragging, the finger's spot stands in for it.
+    const dragging = drag && drag.engFrom ? toWorld(drag.cx, drag.cy) : null;
+    if (!ENG_MODES[armed] || !(hover || dragging)) return;
     const engineer = jobEngineer(), size = 1 / cam.scale; if (!engineer) return;
-    const from = drag && drag.engFrom, to = hover;
+    const from = drag && drag.engFrom, to = dragging || hover;
     if (armed === 'road') {
       const at = from || to, pending = (shiftHeld || queueMode) ? Sim.pendingRoadEnds(sim, queueEngineer(at)).find(point => Sim.dist(point.x, point.y, at.x, at.y) < C.ENG_SNAP) : null;
       const start = pending || Sim.roadPointNear(sim, at.x, at.y, C.ENG_SNAP);
       if (start) { ctx.fillStyle = COLOURS.sel; ctx.beginPath(); ctx.arc(start.x, start.y, 7 * size, 0, 7); ctx.fill(); }
-      if (from && start) { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]); }
+      if (!from || !start || !drag.moved) return;
+      // (Brian 12-10) Show the road as it will be laid, and where its end snaps onto a bridge or another road.
+      const plan = pending ? null : plannedRoad(engineer, from, to);
+      const lift = drag.touch ? 46 * size : 24 * size;                // above the finger on a phone
+      if (plan && plan.job) {
+        const points = plan.job.points, end = points[points.length - 1];
+        ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath();
+        points.forEach((point, i) => i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke(); ctx.setLineDash([]);
+        if (plan.job.snap) {
+          ctx.strokeStyle = '#7fe07a'; ctx.lineWidth = 3 * size; ctx.beginPath(); ctx.arc(end.x, end.y, 13 * size, 0, 7); ctx.stroke();
+          ctx.fillStyle = '#7fe07a'; ctx.beginPath(); ctx.arc(end.x, end.y, 5 * size, 0, 7); ctx.fill();
+          const bridge = plan.job.snap.bridgeId != null ? sim.bridges.find(other => other.id === plan.job.snap.bridgeId) : null;
+          previewLabel(bridge ? 'Joins ' + Sim.bridgeName(sim, bridge).replace(/^The /, 'the ') : 'Joins the road', end.x, end.y - lift, '#c8f5c0');
+        } else if (plan.job.short) {
+          ctx.strokeStyle = '#e0a03a'; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(end.x, end.y, 11 * size, 0, 7); ctx.stroke();
+          previewLabel('Stops at the river: no bridge here', end.x, end.y - lift, '#ffd59a');
+        }
+      } else {
+        const refused = plan && plan.why && !/^Drag/.test(plan.why);
+        ctx.strokeStyle = refused ? '#e0453a' : COLOURS.sel; ctx.lineWidth = 3 * size; ctx.setLineDash([9 * size, 6 * size]); ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]);
+        if (refused) previewLabel(plan.why.split(':')[0], to.x, to.y - lift, '#ffb4ad');
+      }
       return;
     }
     if (armed === 'trench') {
@@ -174,8 +212,11 @@
     if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
     Sim.engineerJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
     queue.delete(engineer.id);
-    addMarker('dig', (to || from).x, (to || from).y);
-    toast(engineer.name + ': ' + Sim.jobName(engineer.job) + '.', 'blue');
+    const job = engineer.job, lane = job && job.kind === 'road' ? sim.lanes.find(other => other.id === job.laneId) : null, end = lane ? lane.pts[lane.pts.length - 1] : (to || from);
+    addMarker('dig', end.x, end.y);
+    const bridge = job && job.snap && job.snap.bridgeId != null ? sim.bridges.find(other => other.id === job.snap.bridgeId) : null;
+    const joins = job && job.snap ? (bridge ? ', joining ' + Sim.bridgeName(sim, bridge).replace(/^The /, 'the ') : ', joining the road there') : job && job.short ? ', as far as the river' : '';
+    toast(engineer.name + ': ' + Sim.jobName(engineer.job) + joins + '.', 'blue');
     refreshPanel(); refreshBar();
   }
   function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }

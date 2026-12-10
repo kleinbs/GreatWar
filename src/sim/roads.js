@@ -32,7 +32,17 @@
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
-    const cells = []; for (let square = goalCell; square >= 0; square = prev[square]) cells.push(square);
+    // A goal across a river with no bridge (or in the river) can't be reached: the road goes as near as it can.
+    let end = goalCell;
+    if (cost[goalCell] === Infinity) {
+      const goalCol = goalCell % cols, goalRow = (goalCell / cols) | 0; let bestGap = Infinity;
+      for (let square = 0; square < cellCount; square++) if (cost[square] < Infinity) {
+        const gap = Math.hypot(square % cols - goalCol, ((square / cols) | 0) - goalRow);
+        if (gap < bestGap) { bestGap = gap; end = square; }
+      }
+    }
+    const cells = []; for (let square = end; square >= 0; square = prev[square]) cells.push(square);
+    cells.reached = end === goalCell;
     return cells.reverse();
   }
   // A new road from (x0, y0) to (x1, y1) that winds round the hills, as points LANE_STEP apart.
@@ -40,8 +50,17 @@
     const { st: cellSize, nx: cols, ny: rows } = sim.nav;
     const cellOf = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const cells = cheapestCells(sim, cellOf(x0, y0), cellOf(x1, y1));
+    const reached = cells.reached !== false;
     let points = cells.map(square => ({ x: (square % cols + 0.5) * cellSize, y: (((square / cols) | 0) + 0.5) * cellSize }));
-    points[0] = { x: x0, y: y0 }; if (points.length > 1) points[points.length - 1] = { x: x1, y: y1 }; else points.push({ x: x1, y: y1 });
+    points[0] = { x: x0, y: y0 };
+    if (reached) { if (points.length > 1) points[points.length - 1] = { x: x1, y: y1 }; else points.push({ x: x1, y: y1 }); }
+    else {
+      // The goal's square has a scrap of river in it (a bridge end on the bank): go on to the goal if dry ground leads there.
+      const last = points[points.length - 1];
+      let dry = dist(last.x, last.y, x1, y1) < cellSize * 1.6;
+      for (let t = 0; dry && t <= 1; t += 0.1) if (waterBlocked(sim, last.x + (x1 - last.x) * t, last.y + (y1 - last.y) * t)) dry = false;
+      if (dry) points.push({ x: x1, y: y1 });
+    }
     for (let pass = 0; pass < 5; pass++) points = points.map((point, i) => i === 0 || i === points.length - 1 ? point : { x: point.x * 0.5 + (points[i - 1].x + points[i + 1].x) * 0.25, y: point.y * 0.5 + (points[i - 1].y + points[i + 1].y) * 0.25 });
     // Even spacing along the way.
     const even = [points[0]]; let carry = 0;
