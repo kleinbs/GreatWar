@@ -158,6 +158,7 @@
     if (enemy) { const point = aimPoint(army, enemy); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
     else army.facing = army.heading;
     army.width = desiredWidth(army, enemy && army.nearDist < C.RELEASE ? enemy : null);
+    deployClear(sim, army);
     const rally = army.routed != null && sim.time - army.routed < 90 && army.order && army.order.entrench;
     army.order = null; army.withdraw = false; army.trail.length = 0; army.entering = false;
     if (occupy) {
@@ -168,6 +169,21 @@
     if (rally) entrench(sim, army);               // a beaten army caught on its way back digs in where it stands
   }
 
+  // (Playtest 16) A column that meets the enemy right against the curve of a trench must not fan out into a line
+  // that cuts through it: the line deploys narrower, and if even a narrow line would cut it, a little further back.
+  function deployClear(sim, army) {
+    const enemyLines = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.mode === 'line' && !enemy.charge && !enemy.rout && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 600);
+    if (!enemyLines.length) return;
+    const oldBody = army.body.slice(), restore = () => { army.body.length = 0; for (const point of oldBody) army.body.push(point); };   // the rest of this tick still sees last tick's body
+    const cuts = () => { computeBody(army); return enemyLines.some(enemy => linesCross(army.body, enemy.body)); };
+    const minWidth = Math.min(army.width, naturalWidth(army.dots.length) * 0.4), backX = -Math.cos(army.facing), backY = -Math.sin(army.facing);
+    for (let back = 0; back <= 120; back += 30) {
+      if (back) { army.x += backX * 30; army.y += backY * 30; }
+      for (let width = army.width; width >= minWidth; width *= 0.85) { army.width = width; if (!cuts()) { restore(); return; } }
+      army.width = Math.max(minWidth, army.width);
+    }
+    restore();                                           // nothing clear within reach: deploy as narrow as it can, where it ended
+  }
   function toColumn(army) {
     const centerX = army.x, centerY = army.y;
     army.dots.sort((first, second) => ((first.x - centerX) ** 2 + (first.y - centerY) ** 2) - ((second.x - centerX) ** 2 + (second.y - centerY) ** 2));

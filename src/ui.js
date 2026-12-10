@@ -90,7 +90,7 @@
   let marks = null;
   function resetMarks() {
     const craterCanvas = document.createElement('canvas'); craterCanvas.width = Math.round(C.W * MARK_SCALE); craterCanvas.height = Math.round(C.H * MARK_SCALE);
-    marks = { scars: [], keys: new Set(), last: new Map(), cv: craterCanvas, g: craterCanvas.getContext('2d'), cursor: 0 };
+    marks = { scars: [], keys: new Set(), last: new Map(), cv: craterCanvas, g: craterCanvas.getContext('2d'), cursor: 0, unseen: [], checkedAt: -1 };
   }
   // Note every trench line as it is dug or reshaped; once noted it stays, even after the army leaves it.
   function noteMarks() {
@@ -109,8 +109,14 @@
       points.forEach((point, k) => k ? path.lineTo(point.x, point.y) : path.moveTo(point.x, point.y));
       marks.scars.push(path);
     }
+    // (Brian 12-09) A crater goes on the map only once you can see where it is, like rubble: a shell that
+    // lands in the fog waits until you have eyes on the spot. Your own shells too: you know where you aimed, not what they hit.
     const impacts = sim.impacts || [];
-    while (marks.cursor < impacts.length) bakeCrater(impacts[marks.cursor++]);
+    while (marks.cursor < impacts.length) { const impact = impacts[marks.cursor++]; if (canSee(impact.x, impact.y)) bakeCrater(impact); else marks.unseen.push(impact); }
+    if (marks.unseen.length && marks.checkedAt !== visionAt) {
+      marks.checkedAt = visionAt;
+      marks.unseen = marks.unseen.filter(impact => { if (!canSee(impact.x, impact.y)) return true; bakeCrater(impact); return false; });
+    }
   }
   // A shell hole: thrown-up grey spoil, a dark pit, and clods scattered round it.
   function bakeCrater(impact) {
@@ -149,8 +155,19 @@
   function drawForest() {
     const forest = sim.forest; if (!forest) return;
     const now = performance.now();
-    if (!forestSheet || forestSheet.f !== forest) { const sheetCanvas = document.createElement('canvas'); sheetCanvas.width = Math.round(C.W * FOREST_SCALE); sheetCanvas.height = Math.round(C.H * FOREST_SCALE); forestSheet = { f: forest, cv: sheetCanvas, g: sheetCanvas.getContext('2d'), ver: -1, at: 0 }; }
-    if (forestSheet.ver !== forest.ver && now - forestSheet.at > 400) { paintForest(); forestSheet.ver = forest.ver; forestSheet.at = now; }
+    if (!forestSheet || forestSheet.f !== forest) { const sheetCanvas = document.createElement('canvas'); sheetCanvas.width = Math.round(C.W * FOREST_SCALE); sheetCanvas.height = Math.round(C.H * FOREST_SCALE); forestSheet = { f: forest, cv: sheetCanvas, g: sheetCanvas.getContext('2d'), ver: -1, at: 0, seen: Float32Array.from(forest.startDensity), dirty: true }; }
+    // (Brian 12-09) You see a wood stripped by shellfire only once you can see it: till then it stands as you last saw it.
+    if (now - forestSheet.at > 400 && (forestSheet.ver !== forest.ver || forestSheet.dirty)) {
+      const seen = forestSheet.seen, cellSize = forest.st; let changed = forestSheet.dirty;
+      for (let j = 0; j < forest.ny; j++) for (let i = 0; i < forest.nx; i++) {
+        const index = j * forest.nx + i;
+        if (seen[index] !== forest.d[index] && canSee((i + 0.5) * cellSize, (j + 0.5) * cellSize)) { seen[index] = forest.d[index]; changed = true; }
+      }
+      if (changed) paintForest();
+      // Some damage still unseen: look again next time, even if no new shell lands.
+      forestSheet.dirty = false; forestSheet.ver = forest.ver; forestSheet.at = now;
+      for (let index = 0; index < seen.length; index++) if (seen[index] !== forest.d[index]) { forestSheet.ver = -1; break; }
+    }
     ctx.drawImage(forestSheet.cv, 0, 0, C.W, C.H);
   }
   function paintForest() {
@@ -160,7 +177,7 @@
     // The forest floor: dark green where it stands, churned brown where it has been shot away.
     for (let j = 0; j < forest.ny; j++) for (let i = 0; i < forest.nx; i++) {
       const grownDensity = forest.startDensity[j * forest.nx + i]; if (!grownDensity) continue;
-      const density = forest.d[j * forest.nx + i], gone = grownDensity - density;
+      const density = forestSheet.seen[j * forest.nx + i], gone = grownDensity - density;
       sheet.fillStyle = 'rgba(58,92,42,' + (0.28 * density).toFixed(3) + ')'; sheet.fillRect(i * cellSize, j * cellSize, cellSize + 0.5, cellSize + 0.5);
       if (gone > 0.05) { sheet.fillStyle = 'rgba(104,84,56,' + (0.35 * gone).toFixed(3) + ')'; sheet.fillRect(i * cellSize, j * cellSize, cellSize + 0.5, cellSize + 0.5); }
     }
@@ -168,7 +185,7 @@
     const stumps = [], shade = [], crown = [], light = [];
     for (let j = 0; j < forest.ny; j++) for (let i = 0; i < forest.nx; i++) {
       const grownDensity = forest.startDensity[j * forest.nx + i]; if (!grownDensity) continue;
-      const density = forest.d[j * forest.nx + i], treeCount = Math.max(1, Math.round(grownDensity * 2.2));
+      const density = forestSheet.seen[j * forest.nx + i], treeCount = Math.max(1, Math.round(grownDensity * 2.2));
       for (let tree = 0; tree < treeCount; tree++) {
         const x = (i + hash(i, j, tree * 3)) * cellSize, y = (j + hash(i, j, tree * 3 + 1)) * cellSize, radius = 6 + hash(i, j, tree * 3 + 2) * 5;
         if (hash(j, i, tree + 7) < density / grownDensity) { shade.push(x + 2, y + 2.5, radius); crown.push(x, y, radius); light.push(x - radius * 0.3, y - radius * 0.3, radius * 0.45); }

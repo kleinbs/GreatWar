@@ -88,13 +88,34 @@
     const along = ((bStart.x - aStart.x) * (bEnd.y - bStart.y) - (bStart.y - aStart.y) * (bEnd.x - bStart.x)) / denom, alongOther = ((bStart.x - aStart.x) * (aEnd.y - aStart.y) - (bStart.y - aStart.y) * (aEnd.x - aStart.x)) / denom;
     return along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1 ? along : null;
   }
+  // (Playtest 16) An enemy line is a wall. A deployed line that wheels, widens or steps this tick so that it would cut
+  // through an enemy line it was not already crossing keeps last tick's place, facing and width instead. Chargers and
+  // routed men are left alone: they are meant to close with the enemy or run past them.
+  function linesCross(lineA, lineB) {
+    for (let i = 0; i + 1 < lineA.length; i++) for (let j = 0; j + 1 < lineB.length; j++) if (crossingAt(lineA[i], lineA[i + 1], lineB[j], lineB[j + 1]) !== null) return true;
+    return false;
+  }
+  function holdShortOfEnemy(sim, army, oldX, oldY, oldFacing, oldWidth) {
+    if (army.mode !== 'line' || army.entrenched || army.charge || army.rout || !army.near || army.nearDist > C.MIN_GAP + 200) return;
+    if (army.x === oldX && army.y === oldY && army.facing === oldFacing && army.width === oldWidth) return;
+    const oldBody = army.body.map(point => ({ x: point.x, y: point.y }));
+    computeBody(army);
+    const newBody = army.body.map(point => ({ x: point.x, y: point.y }));
+    army.body.length = 0; for (const point of oldBody) army.body.push(point);         // the rest of this tick still sees last tick's body
+    for (const enemy of sim.armies) {
+      if (!enemy.alive || enemy.side === army.side || enemy.mode !== 'line' || enemy.charge || enemy.rout || enemy.body.length < 2) continue;
+      if (linesCross(newBody, enemy.body) && !linesCross(oldBody, enemy.body)) { army.x = oldX; army.y = oldY; army.facing = oldFacing; army.width = oldWidth; return; }
+    }
+  }
   // Keep the stretch of trench between two points along it, and give up the rest.
   // (Playtest 15) A line or trench bends forward or back at most a share of its own width, so a short army's trench
   // cannot stretch into a long thin spike (which once reached across a river).
   function capBend(army) {
     if (!army.bend || army.mode !== 'line') return;
     const limit = Math.max(C.TRENCH_BEND_MIN, C.TRENCH_BEND_SHARE * army.width);
-    if (army.bend.some(forward => Math.abs(forward) > limit)) army.bend = army.bend.map(forward => clamp(forward, -limit, limit));
+    // Only forward bends are capped: pulling a point back never pushes it into the enemy, but flattening a
+    // backward bend would (cross.js went from 6 to 57 crossing ticks when both ways were capped).
+    if (army.bend.some(forward => forward > limit)) army.bend = army.bend.map(forward => Math.min(forward, limit));
   }
   function cutTrench(army, from, to) {
     if (to - from < 60) { const middle = (from + to) / 2; from = middle - 30; to = middle + 30; }

@@ -15,9 +15,10 @@
       }
     }
     for (const army of living) if (army.alive) {
-      const oldX = army.x, oldY = army.y;
+      const oldX = army.x, oldY = army.y, oldFacing = army.facing, oldWidth = army.width, oldMode = army.mode;
       updateState(sim, army, dt);
       keepOutOfRivers(sim, army, oldX, oldY);          // no army walks into a river, and no line stands in one
+      if (oldMode === 'line') holdShortOfEnemy(sim, army, oldX, oldY, oldFacing, oldWidth);
     }
     for (const army of living) if (army.alive) updateDots(army, dt);
     interceptReinforcements(sim);
