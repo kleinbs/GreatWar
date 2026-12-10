@@ -35,6 +35,8 @@
     TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
     LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
     STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
+    TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
     CLEAR: 100,                // trenches and lines keep at least this far from any enemy formation
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed

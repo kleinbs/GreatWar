@@ -153,10 +153,9 @@
     if (guns.length) $('pBody').innerHTML += ' · with ' + guns.length + (guns.length === 1 ? ' battery' : ' batteries');
     const allIn = armies.every(army => army.entrenched), anyDig = armies.some(army => army.digging);
     $('marchDig').hidden = armies.every(army => army.entrenched || army.charge);
-    $('bend').hidden = !armies.some(army => army.bend && army.leaving <= 0);
     $('pTip').hidden = !handleArmy();
     $('hint').hidden = !armed;
-    $('connect').hidden = $('drawShape').hidden = !handleArmy();
+    $('drawShape').hidden = !handleArmy();
     const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
     const inOpen = armies.some(army => !army.entrenched && !army.digging && !army.engineer);
     const canGo = armies.some(army => army.leaving <= 0 && !army.parent && (army.entrenched || army.digging ? army.mode === 'line' && army.near && army.nearDist < C.CHARGE_RANGE : (army.near && army.nearDist < C.OPEN_CHARGE_RANGE) || (army.gunNear && army.gunDist < C.OPEN_CHARGE_RANGE)));

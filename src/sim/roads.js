@@ -144,6 +144,22 @@
       const startJoin = nearestOther(xs[ids[0]], ys[ids[0]], keys[ids[0]], C.LANE_JOIN); if (startJoin >= 0) link(ids[0], startJoin);
       if (lane.joinEnd && ids.length === lane.pts.length) { const last = ids[ids.length - 1], endJoin = nearestOther(xs[last], ys[last], keys[last], C.LANE_JOIN); if (endJoin >= 0) link(last, endJoin); }
     }
+    // (Brian 12-10) A side road that crosses another road meets it where they cross.
+    for (const lane of sim.lanes) {
+      const ids = laneNodes.get(lane.id); if (!ids) continue;
+      for (let k = 1; k < ids.length; k++) {
+        const from = ids[k - 1], to = ids[k], fromPoint = { x: xs[from], y: ys[from] }, toPoint = { x: xs[to], y: ys[to] };
+        for (const other of nodesNear(net, xs[to], ys[to], C.LANE_STEP + C.NET_STEP + 10)) {
+          if (keys[other] === keys[to]) continue;
+          for (const next of links[other]) {
+            if (keys[next] !== keys[other] || crossingAt(fromPoint, toPoint, { x: xs[other], y: ys[other] }, { x: xs[next], y: ys[next] }) === null) continue;
+            let pair = null, pairDist = Infinity;
+            for (const mine of [from, to]) for (const theirs of [other, next]) { const gap = dist(xs[mine], ys[mine], xs[theirs], ys[theirs]); if (gap < pairDist) { pairDist = gap; pair = [mine, theirs]; } }
+            link(pair[0], pair[1]);
+          }
+        }
+      }
+    }
     // Rivers: a link over a river is a bridge, and carries supply only while the bridge stands. A link over a
     // river with no bridge (a side road ending on the far bank) is no link at all.
     net.bridgeLinks = new Map();

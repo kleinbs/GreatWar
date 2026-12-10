@@ -121,7 +121,10 @@
       const stronger = men[0] >= men[1] ? 0 : 1, weaker = 1 - stronger;
       const contestNow = men[weaker] > 0 && men[weaker] >= men[stronger] * C.CONTEST_SHARE;
       // What the place should become: contested, held by a side, or (nobody there) left as it is.
-      const target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      let target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      // (Playtest 18) A contest that both sides have walked away from ends after CONTEST_DELAY: the place goes back to
+      // the side that held it before (it used to stay contested, paying nobody, for ever).
+      if (target === null && place.contested) target = place.owner;
       const current = place.contested ? 'contested' : place.owner;
       if (target === null || target === current) { place.pendingTarget = null; return; }
       // A plain capture with no contest either side of it happens at once; into or out of a contest waits.

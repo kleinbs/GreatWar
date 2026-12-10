@@ -63,7 +63,6 @@
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
   $('marchDig').addEventListener('click', () => arm('dig'));
-  $('connect').addEventListener('click', () => arm('connect'));
   $('drawShape').addEventListener('click', () => arm('draw'));
   $('charge').addEventListener('click', cmdCharge);
   $('retreat').addEventListener('click', cmdRetreat);
@@ -87,7 +86,6 @@
   $('gStorm').addEventListener('click', () => cmdStorm());
   $('gFree').addEventListener('click', cmdFreeFire);
   $('gHalt').addEventListener('click', cmdHalt);
-  $('bend').addEventListener('click', cmdBend);
   $('planBtn').addEventListener('click', () => planStart());
   $('planPanel').addEventListener('click', e => {
     const b = e.target.closest('[data-barrage]'); if (b) { planBarrage(b.dataset.barrage); return; }
@@ -154,7 +152,6 @@
     else if (k === 'e') cmdEntrench();
     else if (k === 'h') cmdHalt();
     else if (k === 'g') arm('dig');
-    else if (k === 'l') { if (handleArmy()) arm('connect'); }
     else if (k === 'r') { if (handleArmy()) arm('draw'); }
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
@@ -167,7 +164,6 @@
     else if (k === 'j') arm('roadwork');
     else if (k === 'u') arm('trench');
     else if (k === 'y') arm('depot');
-    else if (k === 'c') cmdBend();
     else if (k === 'f') fit();
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {

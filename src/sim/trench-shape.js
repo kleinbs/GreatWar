@@ -124,6 +124,12 @@
     army.x += -Math.sin(army.facing) * (from + to) / 2; army.y += Math.cos(army.facing) * (from + to) / 2;
     army.width = to - from; if (army.bend) army.bend = newBend; army.pin = null;
   }
+  // (Brian 12-10) Two trenches that meet end to end, tip to tip, are joined, not crossing: neither gives anything up.
+  function endToEnd(body, friendBody, i, along) {
+    const x = body[i].x + (body[i + 1].x - body[i].x) * along, y = body[i].y + (body[i + 1].y - body[i].y) * along;
+    const nearTip = line => Math.min(dist(x, y, line[0].x, line[0].y), dist(x, y, line[line.length - 1].x, line[line.length - 1].y)) < C.TRENCH_JOIN_TIP;
+    return nearTip(body) && nearTip(friendBody);
+  }
   // Two friendly trenches never run through each other: this one gives up the shorter part beyond the crossing.
   function trimFriendly(sim, army) {
     for (let pass = 0; pass < 3; pass++) {
@@ -133,7 +139,7 @@
         const friendBody = friend.digAt && friend.laidBody ? friend.laidBody : friend.body;
         for (let i = 0; i + 1 < pointCount && cut === null; i++) for (let j = 0; j + 1 < friendBody.length; j++) {
           const along = crossingAt(body[i], body[i + 1], friendBody[j], friendBody[j + 1]);
-          if (along !== null) { cut = ((i + along) / (pointCount - 1) - 0.5) * army.width; break; }
+          if (along !== null && !endToEnd(body, friendBody, i, along)) { cut = ((i + along) / (pointCount - 1) - 0.5) * army.width; break; }
         }
         if (cut !== null) break;
       }
@@ -256,6 +262,15 @@
   // so it can never touch or cross their line. With `dry` nothing changes and the outcome is only returned.
   function shapeTo(sim, army, points, dry) {
     if (!army.alive || army.leaving > 0 || army.charge || !(army.entrenched || army.digging) || army.digAt || !points || points.length < 2) return null;
+    // (Brian 12-10) An end moved close to the open end of another of your trenches snaps onto it, so the two join.
+    // An end left where it was stays put, so dragging the middle of a trench never makes an end jump.
+    const joins = []; points = points.slice();
+    for (const index of [0, points.length - 1]) {
+      const point = points[index];
+      if ([-1, 1].some(endSign => { const end = endPoint(army, endSign); return dist(end.x, end.y, point.x, point.y) < 3; })) continue;
+      const snap = trenchEndSnap(sim, army, point.x, point.y);
+      if (snap) { points[index] = { x: snap.x, y: snap.y }; joins.push(Object.assign({ endSign: index === 0 ? -1 : 1 }, snap)); }
+    }
     const first = points[0], last = points[points.length - 1], length = dist(first.x, first.y, last.x, last.y);
     if (length < 20) return null;
     const rightX = (last.x - first.x) / length, rightY = (last.y - first.y) / length, frontX = rightY, frontY = -rightX, facing = Math.atan2(frontY, frontX);
@@ -272,7 +287,14 @@
     }
     const candidate = { id: army.id, side: army.side, x: centerX, y: centerY, facing, width: newWidth, depth: army.depth, bend: bend, pin: null, mode: 'line', body: [], alive: true, clear: C.SHAPE_CLEAR, entrenched: army.entrenched, digging: army.digging, leaving: 0, charge: null };
     candidate.bend = limitBend(sim, candidate, bend);
+    // A trench too long for the army is dug shorter: keep it on the end that joins another trench.
+    if (joins.length) {
+      const end = endPoint(candidate, joins[0].endSign);
+      candidate.x += joins[0].x - end.x; candidate.y += joins[0].y - end.y;
+      for (let k = joins.length - 1; k >= 0; k--) { const reached = endPoint(candidate, joins[k].endSign); if (dist(reached.x, reached.y, joins[k].x, joins[k].y) > C.TRENCH_JOIN_TIP / 2) joins.splice(k, 1); }
+    }
     trimFriendly(sim, candidate);
+    for (let k = joins.length - 1; k >= 0; k--) { const reached = endPoint(candidate, joins[k].endSign); if (dist(reached.x, reached.y, joins[k].x, joins[k].y) > C.TRENCH_JOIN_TIP / 2) joins.splice(k, 1); }
     const steps = Math.max(8, Math.ceil(candidate.width / 25));
     for (let k = 0; k <= steps; k++) {
       const lateral = (k / steps - 0.5) * candidate.width, bendOffset = bendAt(candidate, lateral), x = candidate.x + rightX * lateral + frontX * bendOffset, y = candidate.y + rightY * lateral + frontY * bendOffset;
@@ -287,7 +309,7 @@
       const startClear = enemyClear(sim, army.side, x0, y0, true, true);                    // (already that close: it may still pull away)
       for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true, true) < Math.min(40, startClear - 1)) return null;
     }
-    const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend };
+    const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend, joins: joins.map(join => ({ x: join.x, y: join.y, name: join.name })) };
     if (dry) return result;
     army.x = candidate.x; army.y = candidate.y; army.facing = facing; army.width = candidate.width; army.bend = candidate.bend; army.pin = null; army.clear = C.SHAPE_CLEAR;
     redig(army); computeBody(army);
@@ -306,6 +328,20 @@
     return { x: army.x - Math.sin(army.facing) * endSign * army.width / 2 + Math.cos(army.facing) * offset, y: army.y + Math.cos(army.facing) * endSign * army.width / 2 + Math.sin(army.facing) * offset };
   }
 
+  // (Brian 12-10) The open end of another of your trenches (a dug-in army, or an empty old or reserve trench) close
+  // to (x, y), for a trench end to snap onto: { x, y, name } or null. An end that already meets another trench is
+  // not open. Charge parties and the army's own trench are left out.
+  function trenchEndSnap(sim, army, x, y) {
+    const trenches = friendTrenches(sim, army).filter(friend => !friend.parent).concat(sim.works.filter(work => work.side === army.side || work.side == null));
+    let best = null, bestDist = C.TRENCH_END_SNAP;
+    for (const other of trenches) for (const endSign of [-1, 1]) {
+      const end = endPoint(other, endSign), gap = dist(end.x, end.y, x, y);
+      if (gap >= bestDist) continue;
+      if (trenches.some(third => third !== other && (() => { const point = closestOnLine(third, end.x, end.y); return dist(point.x, point.y, end.x, end.y) < C.TRENCH_JOIN_TIP; })())) continue;
+      bestDist = gap; best = { x: end.x, y: end.y, name: other.name ? other.name : other.reserve ? 'the reserve trench' : 'the old trench' };
+    }
+    return best;
+  }
   // Stretch and bend the nearest end of trench `a` until it meets the nearest end of trench `b`.
   function connect(sim, army, partner) {
     const usable = trench => trench && trench.alive && trench.mode === 'line' && (trench.entrenched || trench.digging) && trench.leaving <= 0 && !trench.charge;

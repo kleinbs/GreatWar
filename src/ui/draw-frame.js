@@ -223,6 +223,10 @@
     if (drag && drag.stroke) {
       ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 / cam.scale; ctx.lineJoin = 'round'; ctx.beginPath();
       drag.stroke.forEach((point, i) => i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke();
+      // Where an end of the stroke will snap onto another of your trenches (the stroke is drawn a little in front of the line).
+      const front = drag.army.depth / 2 + 7, back = point => ({ x: point.x - Math.cos(drag.army.facing) * front, y: point.y - Math.sin(drag.army.facing) * front });
+      const joins = [drag.stroke[0], drag.stroke[drag.stroke.length - 1]].map(point => { const end = back(point); return Sim.trenchEndSnap(sim, drag.army, end.x, end.y); }).filter(Boolean);
+      drawJoins(joins, drag.touch);
     }
     drawPlan(now);
     // Handles for reshaping the selected trench.
@@ -232,7 +236,7 @@
       const b = trenchArmy.bend;
       if (dragging && drag.moved) {
         // The trench as it would be dug: gold if it can go there, a red line through the handles if the enemy is too close.
-        if (drag.geom) { const h = Sim.trenchHold(drag.geom, drag.army.dots.length); drawTrench(drag.geom, 1, 0.95, holdColour(h)); holdTag(drag.geom, h); }
+        if (drag.geom) { const h = Sim.trenchHold(drag.geom, drag.army.dots.length); drawTrench(drag.geom, 1, 0.95, holdColour(h)); holdTag(drag.geom, h); drawJoins(drag.geom.joins, drag.touch); }
         else {
           ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2.5 / cam.scale; ctx.setLineDash([7 / cam.scale, 5 / cam.scale]); ctx.beginPath();
           drag.pts.forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
@@ -305,6 +309,15 @@
   function handleArmy() {
     const list = selectedArmies();
     return list.length === 1 && list[0].bend && list[0].mode === 'line' && list[0].leaving <= 0 ? list[0] : null;
+  }
+  // (Brian 12-10) A green ring where a trench end will snap onto another of your trenches, with a label saying which.
+  function drawJoins(joins, touch) {
+    const size = 1 / cam.scale, lift = touch ? 46 * size : 24 * size;
+    for (const join of joins || []) {
+      ctx.strokeStyle = '#7fe07a'; ctx.lineWidth = 3 * size; ctx.beginPath(); ctx.arc(join.x, join.y, 13 * size, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#7fe07a'; ctx.beginPath(); ctx.arc(join.x, join.y, 5 * size, 0, 7); ctx.fill();
+      previewLabel('Joins ' + (join.name.startsWith('the ') ? join.name : join.name + '\'s trench'), join.x, join.y - lift, '#c8f5c0');
+    }
   }
   function handlePos(army, handleIndex, bends) {
     const faceX = Math.cos(army.facing), faceY = Math.sin(army.facing);

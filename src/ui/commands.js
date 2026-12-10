@@ -124,16 +124,14 @@
     }
     refreshPanel();
   }
-  function cmdBend() { selectedArmies().forEach(army => Sim.bendToEnemy(sim, army)); refreshPanel(); }
   const ARM_HINT = {
     dig: 'Click the map where the army should march and dig in · the gold line shows where the trench will go · click an old trench to move into it · Esc cancels',
     fallback: 'Click an old trench, or any spot, for this army to fall back to and dig in when it is driven out or told to retreat · click the army itself to clear it · Esc cancels',
-    connect: 'Click the friendly trench to connect this one to · Esc cancels',
     draw: 'Drag along the map to draw the shape of the trench · Esc cancels',
     fire: 'Click an enemy army, an enemy battery or a spot on the map for the guns to shell · Esc cancels',
     plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels'
   };
-  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', connect: 'CONNECT', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
+  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
@@ -154,7 +152,7 @@
     $('planBtn').setAttribute('aria-pressed', armed === 'plan');
     $('marchDig').setAttribute('aria-pressed', armed === 'dig');
     $('gMarch').setAttribute('aria-pressed', armed === 'dig'); $('gFire').setAttribute('aria-pressed', armed === 'fire');
-    $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
+    $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
     canvas.style.cursor = armed ? 'cell' : ''; occupyCursor = false;
     $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
@@ -200,6 +198,12 @@
     const strokeStart = Math.min(...thinned.map(sideways)), strokeEnd = Math.max(...thinned.map(sideways));
     const oldPoints = army.bend.map((bendValue, k) => { const handle = handlePos(army, k, army.bend); return { x: handle.x - faceX * front, y: handle.y - faceY * front }; });
     const shape = oldPoints.filter(point => sideways(point) < strokeStart - 30).concat(thinned, oldPoints.filter(point => sideways(point) > strokeEnd + 30));
-    if (!Sim.shapeTo(sim, army, shape)) toast(NO_SHAPE);
+    shapeTrench(army, shape);
+  }
+  // Reshape a trench, and say so when an end snapped onto another of your trenches.
+  function shapeTrench(army, shape) {
+    const result = Sim.shapeTo(sim, army, shape);
+    if (!result) { toast(NO_SHAPE); return; }
+    if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
   }
   function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { Sim.halt(sim, army); queue.delete(army.id); }); selectedGuns().forEach(gun => { gun.order = null; gun.next = null; }); refreshPanel(); }

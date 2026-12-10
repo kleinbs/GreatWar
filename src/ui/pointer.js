@@ -78,7 +78,7 @@
     if (!drag) return;
     const gesture = drag; drag = null;
     const worldPos = toWorld(gesture.cx, gesture.cy);
-    if (gesture.handle != null) { if (gesture.moved && gesture.army.alive && !Sim.shapeTo(sim, gesture.army, gesture.pts)) toast(NO_SHAPE); refreshPanel(); return; }
+    if (gesture.handle != null) { if (gesture.moved && gesture.army.alive) shapeTrench(gesture.army, gesture.pts); refreshPanel(); return; }
     if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
     if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
       if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
@@ -111,12 +111,6 @@
       arm(null); refreshPanel(); return;
     }
     if (!$('store').hidden && gesture.button === 0) toggleStore(false);
-    if (armed === 'connect' && gesture.button === 0) {
-      const a = selectedArmies()[0], b = armyAt(worldPos.x, worldPos.y);
-      if (a && b && b !== a) { if (!Sim.connect(sim, a, b)) toast('Those two trenches cannot be joined. Both must be dug in, with their ends within reach of each other.'); }
-      else toast('Click another of your dug-in armies to connect to it.');
-      arm(null); refreshPanel(); return;
-    }
     // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
     // unless it lands on one of your own units, which selects it instead.
     const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
