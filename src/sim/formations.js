@@ -45,7 +45,7 @@
     const file = Math.floor(i / geom.R), rank = i % geom.R;
     const lateral = (file + 0.5) * geom.lat - army.width / 2 + dot.jitterX * geom.lat * 0.5;
     const depthOffset = (rank + 0.5) * geom.dep - army.depth / 2 + dot.jitterY * geom.dep * 0.5;
-    const forward = bendAt(army, lateral) - depthOffset;
+    const forward = walkingBend(army, lateral) - depthOffset;
     return { x: army.x - geom.fy * lateral + geom.fx * forward, y: army.y + geom.fx * lateral + geom.fy * forward };
   }
 
@@ -98,6 +98,11 @@
     return length > 1 ? clamp(C.THIN_SLACK * properLength / length, C.THIN_FLOOR, 1) : 1;
   }
 
+  // (Playtest of PR 21) An army still walking to where it will dig (digAt) carries the shape of that trench with it,
+  // and that shape was bent forward to meet the enemy at the far spot: carried along, the bend pushed the walking
+  // line up to 400 ahead of the men's real place and through an enemy line on the way. It walks as a straight line
+  // and takes the trench's shape when it gets there (the planned line is kept in laidBody).
+  const walkingBend = (army, lateral) => army.digAt ? 0 : bendAt(army, lateral);
   // A trench is not straight: `bend` holds how far forward each control point along the
   // line sits, and the line curves smoothly through them.
   function bendAt(line, lat) {
@@ -114,7 +119,7 @@
       const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing);
       const pointCount = army.bend ? Math.max(7, army.bend.length) : 7, fx = Math.cos(army.facing), fy = Math.sin(army.facing);
       for (let k = 0; k < pointCount; k++) {
-        const lateral = (k / (pointCount - 1) - 0.5) * army.width, forward = bendAt(army, lateral);
+        const lateral = (k / (pointCount - 1) - 0.5) * army.width, forward = walkingBend(army, lateral);
         body.push({ x: army.x + sideX * lateral + fx * forward, y: army.y + sideY * lateral + fy * forward });
       }
     } else {
