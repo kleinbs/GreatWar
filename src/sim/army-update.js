@@ -124,6 +124,7 @@
       if (army.leaving <= 0) { army.leaving = 0; leaveTrench(sim, army); army.entrenched = false; army.dig = 0; unTrench(army); }
       return;
     }
+    if (army.captureWidth && !army.digAt && (sim.time - (army.widenTried || 0)) > 3) { army.widenTried = sim.time; widenCaptured(sim, army); }   // a captured stub spreads out once there is room
     if (army.entrenched) return;                  // immobile, facing fixed
     // (Brian 12-08) A battery in rifle range and no enemy troops at hand: the infantry rushes the guns and overruns them,
     // rather than standing and trading fire with them while their shells tear into it. Both sides do this.
@@ -132,7 +133,7 @@
     if (army.digging) {
       if (army.digAt) {                                   // still walking to where the trench will be
         const dx = army.digAt.x - army.x, dy = army.digAt.y - army.y, length = Math.hypot(dx, dy), step = speed * dt;
-        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); };   // the enemy may have moved up meanwhile
+        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); if (army.captureWidth) { army.widenTried = sim.time; widenCaptured(sim, army); } };   // the enemy may have moved up meanwhile
         if (length <= step + 1) { army.x = army.digAt.x; army.y = army.digAt.y; arrive(); }
         else {
           // The enemy is a wall on the way there too: a line that would walk into them stops and digs where it stands.

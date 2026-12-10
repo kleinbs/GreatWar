@@ -61,12 +61,32 @@
       if (clear && army.width >= Math.min(fullWidth, trench.width) * 0.5) break;
     }
     army.how = 'occupy@' + (sim.time | 0);
+    // The beaten defenders are often still in the trench as it is laid, so there is no room and it comes out a stub.
+    // Note the frontage it should have: once the men are in and the defenders have gone, it is laid out again (widenCaptured).
+    army.captureWidth = army.width < Math.min(fullWidth, trench.width) * 0.5 ? Math.min(fullWidth, Math.max(trench.width, fullWidth * C.CAPTURE_MIN_SHARE)) : null;
+    army.widenUntil = sim.time + C.CAPTURE_WIDEN_TIME;
     autoBend(sim, army);
     trimFriendly(sim, army); trimEnemy(sim, army);
     // The trench is there already, but it only protects them once the men are in it.
     army.entrenched = false; army.digging = true; army.dig = 0.85; army.redug = true; army.trench = C.TRENCH_FLOOR; army.wire = 0; army.bunker = !!(oldWork && oldWork.bunker);
     computeBody(army); army.laidBody = army.body.slice(); army.body = [];
     army.digAt = { x: army.x, y: army.y }; army.x = oldX; army.y = oldY; computeBody(army);
+  }
+
+  // A captured trench laid as a stub (see occupyTrench) is laid out to its proper frontage once there is room:
+  // same centre and facing, stopping short of the enemy and of friendly trenches like any new trench.
+  // Tried when the army has moved in and then every few seconds, until it works or CAPTURE_WIDEN_TIME runs out.
+  function widenCaptured(sim, army) {
+    if (!army.captureWidth || !army.alive || army.mode !== 'line' || army.charge || army.leaving > 0 || army.digAt) return;
+    if (sim.time > army.widenUntil || !(army.entrenched || army.digging)) { army.captureWidth = null; return; }
+    if (army.width >= army.captureWidth * 0.8) { army.captureWidth = null; return; }
+    const before = { x: army.x, y: army.y, width: army.width, bend: army.bend };
+    layInPlace(sim, army, army.captureWidth);
+    if (army.width <= before.width + 40) { Object.assign(army, before); return; }       // still no room: try again later
+    autoBend(sim, army); trimFriendly(sim, army); trimEnemy(sim, army);
+    if (army.width <= before.width + 40) { Object.assign(army, before); computeBody(army); return; }
+    if (army.width >= army.captureWidth * 0.8) army.captureWidth = null;    // otherwise it keeps spreading as more room opens up
+    computeBody(army);
   }
 
   // How much enemy strength stands toward one facing from a point: men weighted by how squarely in front and how near.

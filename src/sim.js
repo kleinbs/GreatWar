@@ -95,6 +95,8 @@ const Sim = (() => {
     HILL_HOLD: 0.3,            // a stretch of trench dug this high up does not bend forward off the height
     ROAD_HILL: 0.22,           // roads keep below this height, so they wind round the foot of a hill
     SHAPE_CLEAR: 70,           // a trench the player shapes by hand may come this close to an enemy formation, no closer
+    CAPTURE_WIDEN_TIME: 120,    // a captured trench laid as a stub keeps trying to spread to its proper frontage for this long (s)
+    CAPTURE_MIN_SHARE: 0.6,    // ...aiming for at least this share of the army's proper trench frontage
     SHAPE_MAX: 2.5,            // a hand-shaped trench can be stretched to this many times its proper length
     MAX_BEND: 900,             // furthest a trench can bow forward or back from its straight line
     JOIN_RANGE: 260,           // entrenching this close to the open end of a friendly trench extends that trench
@@ -324,6 +326,7 @@ const Sim = (() => {
     ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
     ENG_ROAD_MAX: 1800,        // longest road one order can lay
     ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    ENG_END_SNAP: 120,         // and ends on the end of a bridge or pontoon, or on another road, this close to where you drop it (guess)
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
     BREAK_LEN: 110,            // length of road one break wrecks
@@ -1525,7 +1528,17 @@ const Sim = (() => {
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
-    const cells = []; for (let square = goalCell; square >= 0; square = prev[square]) cells.push(square);
+    // A goal across a river with no bridge (or in the river) can't be reached: the road goes as near as it can.
+    let end = goalCell;
+    if (cost[goalCell] === Infinity) {
+      const goalCol = goalCell % cols, goalRow = (goalCell / cols) | 0; let bestGap = Infinity;
+      for (let square = 0; square < cellCount; square++) if (cost[square] < Infinity) {
+        const gap = Math.hypot(square % cols - goalCol, ((square / cols) | 0) - goalRow);
+        if (gap < bestGap) { bestGap = gap; end = square; }
+      }
+    }
+    const cells = []; for (let square = end; square >= 0; square = prev[square]) cells.push(square);
+    cells.reached = end === goalCell;
     return cells.reverse();
   }
   // A new road from (x0, y0) to (x1, y1) that winds round the hills, as points LANE_STEP apart.
@@ -1533,8 +1546,17 @@ const Sim = (() => {
     const { st: cellSize, nx: cols, ny: rows } = sim.nav;
     const cellOf = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const cells = cheapestCells(sim, cellOf(x0, y0), cellOf(x1, y1));
+    const reached = cells.reached !== false;
     let points = cells.map(square => ({ x: (square % cols + 0.5) * cellSize, y: (((square / cols) | 0) + 0.5) * cellSize }));
-    points[0] = { x: x0, y: y0 }; if (points.length > 1) points[points.length - 1] = { x: x1, y: y1 }; else points.push({ x: x1, y: y1 });
+    points[0] = { x: x0, y: y0 };
+    if (reached) { if (points.length > 1) points[points.length - 1] = { x: x1, y: y1 }; else points.push({ x: x1, y: y1 }); }
+    else {
+      // The goal's square has a scrap of river in it (a bridge end on the bank): go on to the goal if dry ground leads there.
+      const last = points[points.length - 1];
+      let dry = dist(last.x, last.y, x1, y1) < cellSize * 1.6;
+      for (let t = 0; dry && t <= 1; t += 0.1) if (waterBlocked(sim, last.x + (x1 - last.x) * t, last.y + (y1 - last.y) * t)) dry = false;
+      if (dry) points.push({ x: x1, y: y1 });
+    }
     for (let pass = 0; pass < 5; pass++) points = points.map((point, i) => i === 0 || i === points.length - 1 ? point : { x: point.x * 0.5 + (points[i - 1].x + points[i + 1].x) * 0.25, y: point.y * 0.5 + (points[i - 1].y + points[i + 1].y) * 0.25 });
     // Even spacing along the way.
     const even = [points[0]]; let carry = 0;
@@ -1835,7 +1857,7 @@ const Sim = (() => {
     return { x: army.x - geom.fy * lateral + geom.fx * forward, y: army.y + geom.fx * lateral + geom.fy * forward };
   }
 
-  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; }
+  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; army.captureWidth = null; }
 
   // Earthworks outlast the men: a trench an army leaves stays on the map, with its wear, wire and bunkers,
   // and either side can move into it later.
@@ -1944,6 +1966,7 @@ const Sim = (() => {
     if (enemy) { const point = aimPoint(army, enemy); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
     else army.facing = army.heading;
     army.width = desiredWidth(army, enemy && army.nearDist < C.RELEASE ? enemy : null);
+    deployClear(sim, army);
     const rally = army.routed != null && sim.time - army.routed < 90 && army.order && army.order.entrench;
     army.order = null; army.withdraw = false; army.trail.length = 0; army.entering = false;
     if (occupy) {
@@ -1954,6 +1977,21 @@ const Sim = (() => {
     if (rally) entrench(sim, army);               // a beaten army caught on its way back digs in where it stands
   }
 
+  // (Playtest 16) A column that meets the enemy right against the curve of a trench must not fan out into a line
+  // that cuts through it: the line deploys narrower, and if even a narrow line would cut it, a little further back.
+  function deployClear(sim, army) {
+    const enemyLines = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.mode === 'line' && !enemy.charge && !enemy.rout && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 600);
+    if (!enemyLines.length) return;
+    const oldBody = army.body.slice(), restore = () => { army.body.length = 0; for (const point of oldBody) army.body.push(point); };   // the rest of this tick still sees last tick's body
+    const cuts = () => { computeBody(army); return enemyLines.some(enemy => linesCross(army.body, enemy.body)); };
+    const minWidth = Math.min(army.width, naturalWidth(army.dots.length) * 0.4), backX = -Math.cos(army.facing), backY = -Math.sin(army.facing);
+    for (let back = 0; back <= 120; back += 30) {
+      if (back) { army.x += backX * 30; army.y += backY * 30; }
+      for (let width = army.width; width >= minWidth; width *= 0.85) { army.width = width; if (!cuts()) { restore(); return; } }
+      army.width = Math.max(minWidth, army.width);
+    }
+    restore();                                           // nothing clear within reach: deploy as narrow as it can, where it ended
+  }
   function toColumn(army) {
     const centerX = army.x, centerY = army.y;
     army.dots.sort((first, second) => ((first.x - centerX) ** 2 + (first.y - centerY) ** 2) - ((second.x - centerX) ** 2 + (second.y - centerY) ** 2));
@@ -2075,13 +2113,15 @@ const Sim = (() => {
     return Math.hypot(x - start.x - dx * along, y - start.y - dy * along);
   }
   // Distance from a point to the nearest enemy formation (its centre line, not just its dots).
-  function enemyClear(sim, side, x, y, ignoreChargers) {
+  // With `ignorePlanned`, a trench the enemy is only on its way to dig does not count: the player cannot see it,
+  // so it must not block a trench they shape by hand. (The enemy's trench gives way when it gets there.)
+  function enemyClear(sim, side, x, y, ignoreChargers, ignorePlanned) {
     let best = Infinity;
     for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !(ignoreChargers && enemy.charge)) {
       const body = enemy.body;
       for (let i = 0; i < body.length; i++) { const gap = distToSegment(x, y, body[i], body[Math.min(i + 1, body.length - 1)]); if (gap < best) best = gap; }
       // A trench the enemy is on its way to dig counts as already there.
-      if (enemy.digAt && enemy.laidBody) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
+      if (enemy.digAt && enemy.laidBody && !ignorePlanned) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
     }
     return best;
   }
@@ -2125,7 +2165,7 @@ const Sim = (() => {
     clear = clear || army.clear || C.CLEAR;
     const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), pointCount = bend.length;
     // (A trench the player shaped by hand is held back by the enemy and the map edge only.)
-    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y) < clear ||
+    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y, false, !!army.clear) < clear ||
       (!army.clear && k > 0 && k < pointCount - 1 && friendTrenchDist(sim, army, x, y) < 45);
     for (let k = 0; k < pointCount; k++) {
       const lateral = (k / (pointCount - 1) - 0.5) * army.width, baseX = army.x - frontY * lateral, baseY = army.y + frontX * lateral;
@@ -2154,13 +2194,34 @@ const Sim = (() => {
     const along = ((bStart.x - aStart.x) * (bEnd.y - bStart.y) - (bStart.y - aStart.y) * (bEnd.x - bStart.x)) / denom, alongOther = ((bStart.x - aStart.x) * (aEnd.y - aStart.y) - (bStart.y - aStart.y) * (aEnd.x - aStart.x)) / denom;
     return along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1 ? along : null;
   }
+  // (Playtest 16) An enemy line is a wall. A deployed line that wheels, widens or steps this tick so that it would cut
+  // through an enemy line it was not already crossing keeps last tick's place, facing and width instead. Chargers and
+  // routed men are left alone: they are meant to close with the enemy or run past them.
+  function linesCross(lineA, lineB) {
+    for (let i = 0; i + 1 < lineA.length; i++) for (let j = 0; j + 1 < lineB.length; j++) if (crossingAt(lineA[i], lineA[i + 1], lineB[j], lineB[j + 1]) !== null) return true;
+    return false;
+  }
+  function holdShortOfEnemy(sim, army, oldX, oldY, oldFacing, oldWidth) {
+    if (army.mode !== 'line' || army.entrenched || army.charge || army.rout || !army.near || army.nearDist > C.MIN_GAP + 200) return;
+    if (army.x === oldX && army.y === oldY && army.facing === oldFacing && army.width === oldWidth) return;
+    const oldBody = army.body.map(point => ({ x: point.x, y: point.y }));
+    computeBody(army);
+    const newBody = army.body.map(point => ({ x: point.x, y: point.y }));
+    army.body.length = 0; for (const point of oldBody) army.body.push(point);         // the rest of this tick still sees last tick's body
+    for (const enemy of sim.armies) {
+      if (!enemy.alive || enemy.side === army.side || enemy.mode !== 'line' || enemy.charge || enemy.rout || enemy.body.length < 2) continue;
+      if (linesCross(newBody, enemy.body) && !linesCross(oldBody, enemy.body)) { army.x = oldX; army.y = oldY; army.facing = oldFacing; army.width = oldWidth; return; }
+    }
+  }
   // Keep the stretch of trench between two points along it, and give up the rest.
   // (Playtest 15) A line or trench bends forward or back at most a share of its own width, so a short army's trench
   // cannot stretch into a long thin spike (which once reached across a river).
   function capBend(army) {
     if (!army.bend || army.mode !== 'line') return;
     const limit = Math.max(C.TRENCH_BEND_MIN, C.TRENCH_BEND_SHARE * army.width);
-    if (army.bend.some(forward => Math.abs(forward) > limit)) army.bend = army.bend.map(forward => clamp(forward, -limit, limit));
+    // Only forward bends are capped: pulling a point back never pushes it into the enemy, but flattening a
+    // backward bend would (cross.js went from 6 to 57 crossing ticks when both ways were capped).
+    if (army.bend.some(forward => forward > limit)) army.bend = army.bend.map(forward => Math.min(forward, limit));
   }
   function cutTrench(army, from, to) {
     if (to - from < 60) { const middle = (from + to) / 2; from = middle - 30; to = middle + 30; }
@@ -2321,7 +2382,7 @@ const Sim = (() => {
     const steps = Math.max(8, Math.ceil(candidate.width / 25));
     for (let k = 0; k <= steps; k++) {
       const lateral = (k / steps - 0.5) * candidate.width, bendOffset = bendAt(candidate, lateral), x = candidate.x + rightX * lateral + frontX * bendOffset, y = candidate.y + rightY * lateral + frontY * bendOffset;
-      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y) < C.SHAPE_CLEAR - 8) return null;
+      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y, false, true) < C.SHAPE_CLEAR - 8) return null;
     }
     // The men walk from the old trench to the new one: that walk may not pass through an enemy formation,
     // so a trench can never be redrawn on the far side of the enemy's line.
@@ -2329,8 +2390,8 @@ const Sim = (() => {
       const oldLateral = (k / 8 - 0.5) * army.width, oldOffset = bendAt(army, oldLateral), newLateral = (k / 8 - 0.5) * candidate.width, newOffset = bendAt(candidate, newLateral);
       const x0 = army.x - Math.sin(army.facing) * oldLateral + Math.cos(army.facing) * oldOffset, y0 = army.y + Math.cos(army.facing) * oldLateral + Math.sin(army.facing) * oldOffset;
       const x1 = candidate.x + rightX * newLateral + frontX * newOffset, y1 = candidate.y + rightY * newLateral + frontY * newOffset, walkLength = dist(x0, y0, x1, y1);
-      const startClear = enemyClear(sim, army.side, x0, y0, true);                    // (already that close: it may still pull away)
-      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true) < Math.min(40, startClear - 1)) return null;
+      const startClear = enemyClear(sim, army.side, x0, y0, true, true);                    // (already that close: it may still pull away)
+      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true, true) < Math.min(40, startClear - 1)) return null;
     }
     const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend };
     if (dry) return result;
@@ -2740,12 +2801,32 @@ const Sim = (() => {
       if (clear && army.width >= Math.min(fullWidth, trench.width) * 0.5) break;
     }
     army.how = 'occupy@' + (sim.time | 0);
+    // The beaten defenders are often still in the trench as it is laid, so there is no room and it comes out a stub.
+    // Note the frontage it should have: once the men are in and the defenders have gone, it is laid out again (widenCaptured).
+    army.captureWidth = army.width < Math.min(fullWidth, trench.width) * 0.5 ? Math.min(fullWidth, Math.max(trench.width, fullWidth * C.CAPTURE_MIN_SHARE)) : null;
+    army.widenUntil = sim.time + C.CAPTURE_WIDEN_TIME;
     autoBend(sim, army);
     trimFriendly(sim, army); trimEnemy(sim, army);
     // The trench is there already, but it only protects them once the men are in it.
     army.entrenched = false; army.digging = true; army.dig = 0.85; army.redug = true; army.trench = C.TRENCH_FLOOR; army.wire = 0; army.bunker = !!(oldWork && oldWork.bunker);
     computeBody(army); army.laidBody = army.body.slice(); army.body = [];
     army.digAt = { x: army.x, y: army.y }; army.x = oldX; army.y = oldY; computeBody(army);
+  }
+
+  // A captured trench laid as a stub (see occupyTrench) is laid out to its proper frontage once there is room:
+  // same centre and facing, stopping short of the enemy and of friendly trenches like any new trench.
+  // Tried when the army has moved in and then every few seconds, until it works or CAPTURE_WIDEN_TIME runs out.
+  function widenCaptured(sim, army) {
+    if (!army.captureWidth || !army.alive || army.mode !== 'line' || army.charge || army.leaving > 0 || army.digAt) return;
+    if (sim.time > army.widenUntil || !(army.entrenched || army.digging)) { army.captureWidth = null; return; }
+    if (army.width >= army.captureWidth * 0.8) { army.captureWidth = null; return; }
+    const before = { x: army.x, y: army.y, width: army.width, bend: army.bend };
+    layInPlace(sim, army, army.captureWidth);
+    if (army.width <= before.width + 40) { Object.assign(army, before); return; }       // still no room: try again later
+    autoBend(sim, army); trimFriendly(sim, army); trimEnemy(sim, army);
+    if (army.width <= before.width + 40) { Object.assign(army, before); computeBody(army); return; }
+    if (army.width >= army.captureWidth * 0.8) army.captureWidth = null;    // otherwise it keeps spreading as more room opens up
+    computeBody(army);
   }
 
   // How much enemy strength stands toward one facing from a point: men weighted by how squarely in front and how near.
@@ -2947,6 +3028,7 @@ const Sim = (() => {
       if (army.leaving <= 0) { army.leaving = 0; leaveTrench(sim, army); army.entrenched = false; army.dig = 0; unTrench(army); }
       return;
     }
+    if (army.captureWidth && !army.digAt && (sim.time - (army.widenTried || 0)) > 3) { army.widenTried = sim.time; widenCaptured(sim, army); }   // a captured stub spreads out once there is room
     if (army.entrenched) return;                  // immobile, facing fixed
     // (Brian 12-08) A battery in rifle range and no enemy troops at hand: the infantry rushes the guns and overruns them,
     // rather than standing and trading fire with them while their shells tear into it. Both sides do this.
@@ -2955,7 +3037,7 @@ const Sim = (() => {
     if (army.digging) {
       if (army.digAt) {                                   // still walking to where the trench will be
         const dx = army.digAt.x - army.x, dy = army.digAt.y - army.y, length = Math.hypot(dx, dy), step = speed * dt;
-        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); };   // the enemy may have moved up meanwhile
+        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); if (army.captureWidth) { army.widenTried = sim.time; widenCaptured(sim, army); } };   // the enemy may have moved up meanwhile
         if (length <= step + 1) { army.x = army.digAt.x; army.y = army.digAt.y; arrive(); }
         else {
           // The enemy is a wall on the way there too: a line that would walk into them stops and digs where it stands.
@@ -4173,6 +4255,31 @@ const Sim = (() => {
   }
   const depotNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const depot of sim.depots) { const d = dist(depot.x, depot.y, x, y); if (d < bestDist) { bestDist = d; best = depot; } } return best; };
 
+  // (Brian 12-10) Where a new road should end when it is dragged to (x, y): it snaps onto the end of a bridge or
+  // pontoon close by, or else onto another road close by, so that it joins it. Dropped on the river at a bridge, it
+  // takes the bridge's end on the start's side. Bridges and roads the enemy built are left out (fog of war).
+  // Returns { x, y, bridge } or { x, y, road } or null (no snap: the road ends where it was dropped).
+  function snapRoadEnd(sim, side, start, x, y) {
+    let best = null, bestDist = C.ENG_END_SNAP;
+    const onRiver = waterAt(sim, x, y) === 2;
+    for (const bridge of sim.bridges || []) {
+      if (bridge.kind === 'rail' || (bridge.kind === 'pontoon' && bridge.side >= 0 && bridge.side !== side)) continue;
+      const reach = pointSegmentDist(x, y, bridge.ends[0], bridge.ends[1]); if (reach >= bestDist) continue;
+      const from = onRiver ? start : { x, y };
+      const end = dist(from.x, from.y, bridge.ends[0].x, bridge.ends[0].y) <= dist(from.x, from.y, bridge.ends[1].x, bridge.ends[1].y) ? bridge.ends[0] : bridge.ends[1];
+      bestDist = reach; best = { x: end.x, y: end.y, bridge };
+    }
+    if (best) return best;
+    const net = sim.net; if (!net) return null;
+    const startKey = start.key || (roadPointNear(sim, start.x, start.y, 30) || {}).key;
+    const theirs = new Set(sim.lanes.filter(lane => lane.side === 1 - side && lane.kind === 'engineer').map(lane => 'l' + lane.id));
+    for (const i of nodesNear(net, x, y, C.ENG_END_SNAP)) {
+      if (net.broken[i] || net.keys[i] === startKey || theirs.has(net.keys[i])) continue;
+      if (dist(net.xs[i], net.ys[i], start.x, start.y) < 120) continue;
+      const d = dist(net.xs[i], net.ys[i], x, y); if (d < bestDist) { bestDist = d; best = { x: net.xs[i], y: net.ys[i], road: net.keys[i] }; }
+    }
+    return best;
+  }
   // Work out a job from where it was asked for. kind: road (from x, y to x2, y2), roadwork (break the road at x, y,
   // or repair the break there), trench (a reserve trench at x, y, along to x2, y2 if given), wire, bunker (the trench
   // at x, y), depot (wreck the depot at x, y, or repair it if it is wrecked). Returns { job } or { why }.
@@ -4200,10 +4307,14 @@ const Sim = (() => {
       const start = roadPointNear(sim, x, y, C.ENG_SNAP);
       if (!start) return { why: 'Start a new road on an existing road (drag from a road to where it should go)' };
       if (x2 == null || dist(start.x, start.y, x2, y2) < 80) return { why: 'Drag from a road to where the new road should go' };
+      const snap = snapRoadEnd(sim, army.side, start, x2, y2);
+      if (snap) { x2 = snap.x; y2 = snap.y; }
       const points = layLane(sim, start.x, start.y, clamp(x2, 30, C.W - 30), clamp(y2, 30, C.H - 30));
       let length = 0; for (let i = 1; i < points.length; i++) length += dist(points[i - 1].x, points[i - 1].y, points[i].x, points[i].y);
+      if (length < 60) return { why: 'A road can\'t get there from that road: there is a river in the way' };
       if (length > C.ENG_ROAD_MAX) return { why: 'Too long: one order can lay at most ' + C.ENG_ROAD_MAX + ' of road' };
-      return { job: { kind: 'road', points, x: start.x, y: start.y } };
+      const last = points[points.length - 1], short = dist(last.x, last.y, x2, y2) > 30;
+      return { job: { kind: 'road', points, x: start.x, y: start.y, snap: snap && !short ? (snap.bridge ? { bridgeId: snap.bridge.id } : { road: snap.road }) : null, short } };
     }
     if (kind === 'trench') {
       let facing = army.side === 0 ? 0 : Math.PI, width = C.ENG_TRENCH_WIDTH, centerX = x, centerY = y;
@@ -4282,7 +4393,7 @@ const Sim = (() => {
     army.jobQueue = army.jobQueue || [];
     const queued = { kind, x, y, x2, y2 };
     // Remember the spot it will work at, for drawing the queue.
-    if (kind === 'road') { const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP); if (end) { queued.x = end.x; queued.y = end.y; } queued.end = { x: x2, y: y2 }; }
+    if (kind === 'road') { const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP); if (end) { queued.x = end.x; queued.y = end.y; } const snap = snapRoadEnd(sim, army.side, { x: queued.x, y: queued.y }, x2, y2); queued.end = snap ? { x: snap.x, y: snap.y } : { x: x2, y: y2 }; }
     else {
       const plan = planJob(sim, army, kind, x, y, x2, y2);
       if (plan.job) Object.assign(queued, { siteX: plan.job.x, siteY: plan.job.y, facing: plan.job.facing, width: plan.job.width });
@@ -4625,9 +4736,10 @@ const Sim = (() => {
       }
     }
     for (const army of living) if (army.alive) {
-      const oldX = army.x, oldY = army.y;
+      const oldX = army.x, oldY = army.y, oldFacing = army.facing, oldWidth = army.width, oldMode = army.mode;
       updateState(sim, army, dt);
       keepOutOfRivers(sim, army, oldX, oldY);          // no army walks into a river, and no line stands in one
+      if (oldMode === 'line') holdShortOfEnemy(sim, army, oldX, oldY, oldFacing, oldWidth);
     }
     for (const army of living) if (army.alive) updateDots(army, dt);
     interceptReinforcements(sim);
@@ -4677,7 +4789,7 @@ const Sim = (() => {
   return { C, forestAt, forestCover, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
-    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
+    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };
 })();

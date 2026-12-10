@@ -87,6 +87,8 @@
     HILL_HOLD: 0.3,            // a stretch of trench dug this high up does not bend forward off the height
     ROAD_HILL: 0.22,           // roads keep below this height, so they wind round the foot of a hill
     SHAPE_CLEAR: 70,           // a trench the player shapes by hand may come this close to an enemy formation, no closer
+    CAPTURE_WIDEN_TIME: 120,    // a captured trench laid as a stub keeps trying to spread to its proper frontage for this long (s)
+    CAPTURE_MIN_SHARE: 0.6,    // ...aiming for at least this share of the army's proper trench frontage
     SHAPE_MAX: 2.5,            // a hand-shaped trench can be stretched to this many times its proper length
     MAX_BEND: 900,             // furthest a trench can bow forward or back from its straight line
     JOIN_RANGE: 260,           // entrenching this close to the open end of a friendly trench extends that trench
@@ -316,6 +318,7 @@
     ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
     ENG_ROAD_MAX: 1800,        // longest road one order can lay
     ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    ENG_END_SNAP: 120,         // and ends on the end of a bridge or pontoon, or on another road, this close to where you drop it (guess)
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
     BREAK_LEN: 110,            // length of road one break wrecks
