@@ -1000,10 +1000,10 @@
   // Drawn in two goes: the buildings with the ground, under the troops; the flag and name over them.
   function drawTowns(ground) {
     const onePixel = 1 / cam.scale;
-    const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, isDepot: true }));
+    const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
     if (ground) noteRubble();
     for (const town of [...sim.towns, ...loneDepots]) {
-      if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
+      if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground ? townLayout(town) : null;
@@ -1064,8 +1064,12 @@
       }
       const flagX = town.x, flagY = town.y - 44, flagHeight = Math.max(26, 20 * onePixel);
       ctx.strokeStyle = '#2a2520'; ctx.lineWidth = Math.max(1.5, 1.2 * onePixel); ctx.beginPath(); ctx.moveTo(flagX, flagY); ctx.lineTo(flagX, flagY - flagHeight); ctx.stroke();
-      ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill();
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === 0 ? ' · yours' : owner === 1 ? ' · enemy' : '');
+      if (owner === -2) {
+        // Contested: the flag split between both sides' colours, and a pulsing ring round the place.
+        for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
+        ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === 0 ? ' · yours' : owner === 1 ? ' · enemy' : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);
@@ -1135,7 +1139,7 @@
         ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
         ctx.fillStyle = 'rgba(70,66,62,0.35)'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(depot.x - 10 + k * 12, depot.y - 52 - k * 10, 10 + k * 3, 0, 7); ctx.fill(); }
       }
-      const why = depot.owner < 0 ? '' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : 'paying';
+      const why = depot.owner < 0 ? '' : depot.contested ? 'contested' : depot.wrecked ? 'wrecked' : depot.why === 'shut by shelling' ? 'shut by shelling' : 'paying';
       if (!why || (why === 'paying' && cam.scale < 0.45)) continue;
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, y = depot.y + 58 + 6 * size, width = ctx.measureText(text).width + 10 * size;
@@ -1919,9 +1923,9 @@
     const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
     const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
     $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army is' : ' armies are') + ' short of supply' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
-    const myTowns = sim.towns.filter(town => town.owner === 0 && !town.city).length, myCity = sim.towns.find(town => town.owner === 0 && town.city);
-    const townPay = sim.towns.reduce((total, town) => total + (town.owner === 0 ? Sim.townPoints(town) : 0), 0);
-    const held = sim.depots.filter(depot => depot.owner === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
+    const myTowns = sim.towns.filter(town => Sim.holderOf(town) === 0 && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === 0 && town.city);
+    const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === 0 ? Sim.townPoints(town) : 0), 0);
+    const held = sim.depots.filter(depot => Sim.holderOf(depot) === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
     $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
     const points = Math.floor(sim.points[0]);

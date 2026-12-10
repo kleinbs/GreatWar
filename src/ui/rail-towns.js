@@ -352,10 +352,10 @@
   // Drawn in two goes: the buildings with the ground, under the troops; the flag and name over them.
   function drawTowns(ground) {
     const onePixel = 1 / cam.scale;
-    const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, isDepot: true }));
+    const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
     if (ground) noteRubble();
     for (const town of [...sim.towns, ...loneDepots]) {
-      if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.owner);
+      if (town.owner === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground ? townLayout(town) : null;
@@ -416,8 +416,12 @@
       }
       const flagX = town.x, flagY = town.y - 44, flagHeight = Math.max(26, 20 * onePixel);
       ctx.strokeStyle = '#2a2520'; ctx.lineWidth = Math.max(1.5, 1.2 * onePixel); ctx.beginPath(); ctx.moveTo(flagX, flagY); ctx.lineTo(flagX, flagY - flagHeight); ctx.stroke();
-      ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill();
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === 0 ? ' · yours' : owner === 1 ? ' · enemy' : '');
+      if (owner === -2) {
+        // Contested: the flag split between both sides' colours, and a pulsing ring round the place.
+        for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
+        ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === 0 ? ' · yours' : owner === 1 ? ' · enemy' : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);

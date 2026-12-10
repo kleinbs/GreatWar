@@ -620,6 +620,7 @@ const Sim = (() => {
   // and stays theirs until it is taken.
   // Why a depot pays its holder nothing just now, or '' if it pays.
   function depotWhy(sim, depot) {
+    if (depot.contested) return 'contested';
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
@@ -640,30 +641,30 @@ const Sim = (() => {
     for (const side of [0, 1]) sim.rail.held[side] = paying[side] ? { depots: paying[side] } : null;
     sim.rail.owner = newOwner;
     if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
-    // Towns change hands when one side has an army there and the other has none.
-    for (const place of sim.towns) {
-      const sideNear = [false, false];
-      for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < holdRadius(place)) { sideNear[army.side] = true; break; }
-      const newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
+    // Towns change hands when one side has an army there and the other has none. (Brian 12-10) When both sides have
+    // an army inside the ring it is contested and belongs to neither: no points, no depot pay, no sight from it.
+    // Once only one side is left there it is theirs; if both leave, it goes back to the side that held it before.
+    const sidesNear = (place, radius) => { const near = [false, false]; for (const army of sim.armies) if (army.alive && !near[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < radius) { near[army.side] = true; break; } return near; };
+    const settle = (place, near, name) => {
+      const contested = near[0] && near[1];
+      if (contested && !place.contested) for (const side of [0, 1]) sim.events.push({ t: sim.time, side, text: name + ' is contested: both sides have troops there', big: side === place.owner, x: place.x, y: place.y, town: place.id });
+      place.contested = contested;
+      const newHolder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : place.owner;
       if (newHolder !== place.owner) {
-        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: 'town of ' + place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
+        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
         place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the town of ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
+        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken ' + name, big: true, x: place.x, y: place.y, town: place.id });
       }
-    }
+    };
+    for (const place of sim.towns) settle(place, sidesNear(place, holdRadius(place)), (place.city ? 'the city of ' : 'the town of ') + place.name);
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
-      const sideNear = [false, false];
-      if (place.town == null) for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.DEPOT_HOLD) { sideNear[army.side] = true; break; }
-      let newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
-      if (place.town != null) { newHolder = sim.towns.find(town => town.id === place.town).owner; if (newHolder !== place.owner) { place.owner = newHolder; } continue; }
-      if (newHolder !== place.owner) {
-        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
-        place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
-      }
+      if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }
+      settle(place, sidesNear(place, C.DEPOT_HOLD), 'the ' + place.name);
     }
   }
+  // Who a town, the city or a depot belongs to just now: nobody (-1) while it is contested.
+  const holderOf = place => place.contested ? -1 : place.owner;
   // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
   const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 
@@ -1422,7 +1423,7 @@ const Sim = (() => {
       total += arriving;
     }
     // Towns pay their holder with every convoy.
-    for (const town of sim.towns) if (town.owner === side) sim.points[side] += townPoints(town);
+    for (const town of sim.towns) if (holderOf(town) === side) sim.points[side] += townPoints(town);
     const bonus = railBonus(sim, side);
     if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }
@@ -4516,8 +4517,8 @@ const Sim = (() => {
     }
     for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
     for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
-    for (const place of sim.towns || []) if (place.owner === side) stamp(place.x, place.y, townSight(place));
-    for (const place of sim.depots || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
+    for (const place of sim.towns || []) if (holderOf(place) === side) stamp(place.x, place.y, townSight(place));
+    for (const place of sim.depots || []) if (holderOf(place) === side) stamp(place.x, place.y, C.VIS_TOWN);
     for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
     sim.roadSight = sim.roadSight || [[], []];
     sim.roadSight[side] = sim.roads.map(road => {
@@ -4628,7 +4629,7 @@ const Sim = (() => {
 
   return { C, forestAt, forestCover, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, trainCars, trainById, trainDist, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };

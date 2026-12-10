@@ -81,6 +81,7 @@
   // and stays theirs until it is taken.
   // Why a depot pays its holder nothing just now, or '' if it pays.
   function depotWhy(sim, depot) {
+    if (depot.contested) return 'contested';
     if (depot.owner < 0) return 'nobody holds it';
     if (depot.wrecked) return 'wrecked';
     if (sim.time < (depot.shutUntil || 0)) return 'shut by shelling';
@@ -101,30 +102,30 @@
     for (const side of [0, 1]) sim.rail.held[side] = paying[side] ? { depots: paying[side] } : null;
     sim.rail.owner = newOwner;
     if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
-    // Towns change hands when one side has an army there and the other has none.
-    for (const place of sim.towns) {
-      const sideNear = [false, false];
-      for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < holdRadius(place)) { sideNear[army.side] = true; break; }
-      const newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
+    // Towns change hands when one side has an army there and the other has none. (Brian 12-10) When both sides have
+    // an army inside the ring it is contested and belongs to neither: no points, no depot pay, no sight from it.
+    // Once only one side is left there it is theirs; if both leave, it goes back to the side that held it before.
+    const sidesNear = (place, radius) => { const near = [false, false]; for (const army of sim.armies) if (army.alive && !near[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < radius) { near[army.side] = true; break; } return near; };
+    const settle = (place, near, name) => {
+      const contested = near[0] && near[1];
+      if (contested && !place.contested) for (const side of [0, 1]) sim.events.push({ t: sim.time, side, text: name + ' is contested: both sides have troops there', big: side === place.owner, x: place.x, y: place.y, town: place.id });
+      place.contested = contested;
+      const newHolder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : place.owner;
       if (newHolder !== place.owner) {
-        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: 'town of ' + place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
+        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
         place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the town of ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
+        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken ' + name, big: true, x: place.x, y: place.y, town: place.id });
       }
-    }
+    };
+    for (const place of sim.towns) settle(place, sidesNear(place, holdRadius(place)), (place.city ? 'the city of ' : 'the town of ') + place.name);
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
-      const sideNear = [false, false];
-      if (place.town == null) for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.DEPOT_HOLD) { sideNear[army.side] = true; break; }
-      let newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
-      if (place.town != null) { newHolder = sim.towns.find(town => town.id === place.town).owner; if (newHolder !== place.owner) { place.owner = newHolder; } continue; }
-      if (newHolder !== place.owner) {
-        if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
-        place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken the ' + place.name, big: true, x: place.x, y: place.y, town: place.id });
-      }
+      if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }
+      settle(place, sidesNear(place, C.DEPOT_HOLD), 'the ' + place.name);
     }
   }
+  // Who a town, the city or a depot belongs to just now: nobody (-1) while it is contested.
+  const holderOf = place => place.contested ? -1 : place.owner;
   // A supply train destroyed on its way in loses its depot's share until the next reinforcement.
   const railBonus = (sim, side) => sim.rail && sim.rail.held[side] ? 1 + C.RAIL_PER_DEPOT * Math.max(0, sim.rail.held[side].depots - ((sim.trainsLost && sim.trainsLost[side]) || 0)) : 1;
 
