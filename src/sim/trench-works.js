@@ -85,7 +85,8 @@
     if (army.width <= before.width + 40) { Object.assign(army, before); return; }       // still no room: try again later
     autoBend(sim, army); trimFriendly(sim, army); trimEnemy(sim, army);
     if (army.width <= before.width + 40) { Object.assign(army, before); computeBody(army); return; }
-    army.captureWidth = null; computeBody(army);
+    if (army.width >= army.captureWidth * 0.8) army.captureWidth = null;    // otherwise it keeps spreading as more room opens up
+    computeBody(army);
   }
 
   // How much enemy strength stands toward one facing from a point: men weighted by how squarely in front and how near.

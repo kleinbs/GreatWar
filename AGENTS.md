@@ -15,6 +15,15 @@ The game is in alpha. Its version lives in `src/VERSION` (for example `0.1.0-alp
 
 One version per pull request: don't bump twice in one PR, and don't share a number between two PRs.
 
+## Batch changes into fewer pull requests
+
+The owner wants few pull requests, not many small ones. Before opening a new PR, look at the open ones (`gh api repos/kleinbs/greatwar/pulls`):
+
+- If a related change is already in an open PR (same system, same bug report, same round of fixes), add your commits to that PR's branch instead of opening another, and update its title, description and version bump to cover everything in it.
+- Group the fixes from one playtest or one bug report into a single PR.
+- Open a separate PR only for unrelated work, or when the owner asks for one.
+- When you fold an open PR into another, close it with a comment that links the PR it went into.
+
 ## Where to edit
 
 Change only the files in `src/sim/`, `src/ai/`, `src/ui/` and `src/shell.html` (plus `src/files.json` when you add a file), then run `sh src/build.sh`. Never hand-edit the generated `src/sim.js`, `src/ai.js`, `src/ui.js` or `index.html`: the next build overwrites them. Commit the rebuilt root `index.html` (`sh src/build.sh && mv src/index.html index.html`). `src/README.md` says where each system lives and how to add one.

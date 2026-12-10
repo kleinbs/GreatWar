@@ -95,6 +95,8 @@ const Sim = (() => {
     HILL_HOLD: 0.3,            // a stretch of trench dug this high up does not bend forward off the height
     ROAD_HILL: 0.22,           // roads keep below this height, so they wind round the foot of a hill
     SHAPE_CLEAR: 70,           // a trench the player shapes by hand may come this close to an enemy formation, no closer
+    CAPTURE_WIDEN_TIME: 120,    // a captured trench laid as a stub keeps trying to spread to its proper frontage for this long (s)
+    CAPTURE_MIN_SHARE: 0.6,    // ...aiming for at least this share of the army's proper trench frontage
     SHAPE_MAX: 2.5,            // a hand-shaped trench can be stretched to this many times its proper length
     MAX_BEND: 900,             // furthest a trench can bow forward or back from its straight line
     JOIN_RANGE: 260,           // entrenching this close to the open end of a friendly trench extends that trench
@@ -1765,7 +1767,7 @@ const Sim = (() => {
     return { x: army.x - geom.fy * lateral + geom.fx * forward, y: army.y + geom.fx * lateral + geom.fy * forward };
   }
 
-  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; }
+  function unTrench(army) { army.depth = C.LINE_DEPTH; army.bend = null; army.pin = null; army.digAt = null; army.redug = false; army.trench = 1; army.clear = null; army.captureWidth = null; }
 
   // Earthworks outlast the men: a trench an army leaves stays on the map, with its wear, wire and bunkers,
   // and either side can move into it later.
@@ -2021,13 +2023,15 @@ const Sim = (() => {
     return Math.hypot(x - start.x - dx * along, y - start.y - dy * along);
   }
   // Distance from a point to the nearest enemy formation (its centre line, not just its dots).
-  function enemyClear(sim, side, x, y, ignoreChargers) {
+  // With `ignorePlanned`, a trench the enemy is only on its way to dig does not count: the player cannot see it,
+  // so it must not block a trench they shape by hand. (The enemy's trench gives way when it gets there.)
+  function enemyClear(sim, side, x, y, ignoreChargers, ignorePlanned) {
     let best = Infinity;
     for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !(ignoreChargers && enemy.charge)) {
       const body = enemy.body;
       for (let i = 0; i < body.length; i++) { const gap = distToSegment(x, y, body[i], body[Math.min(i + 1, body.length - 1)]); if (gap < best) best = gap; }
       // A trench the enemy is on its way to dig counts as already there.
-      if (enemy.digAt && enemy.laidBody) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
+      if (enemy.digAt && enemy.laidBody && !ignorePlanned) { const laidLine = enemy.laidBody; for (let i = 0; i + 1 < laidLine.length; i++) { const gap = distToSegment(x, y, laidLine[i], laidLine[i + 1]); if (gap < best) best = gap; } }
     }
     return best;
   }
@@ -2071,7 +2075,7 @@ const Sim = (() => {
     clear = clear || army.clear || C.CLEAR;
     const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), pointCount = bend.length;
     // (A trench the player shaped by hand is held back by the enemy and the map edge only.)
-    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y) < clear ||
+    const blocked = (x, y, k) => x < 12 || y < 12 || x > C.W - 12 || y > C.H - 12 || enemyClear(sim, army.side, x, y, false, !!army.clear) < clear ||
       (!army.clear && k > 0 && k < pointCount - 1 && friendTrenchDist(sim, army, x, y) < 45);
     for (let k = 0; k < pointCount; k++) {
       const lateral = (k / (pointCount - 1) - 0.5) * army.width, baseX = army.x - frontY * lateral, baseY = army.y + frontX * lateral;
@@ -2288,7 +2292,7 @@ const Sim = (() => {
     const steps = Math.max(8, Math.ceil(candidate.width / 25));
     for (let k = 0; k <= steps; k++) {
       const lateral = (k / steps - 0.5) * candidate.width, bendOffset = bendAt(candidate, lateral), x = candidate.x + rightX * lateral + frontX * bendOffset, y = candidate.y + rightY * lateral + frontY * bendOffset;
-      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y) < C.SHAPE_CLEAR - 8) return null;
+      if (x < 6 || y < 6 || x > C.W - 6 || y > C.H - 6 || enemyClear(sim, army.side, x, y, false, true) < C.SHAPE_CLEAR - 8) return null;
     }
     // The men walk from the old trench to the new one: that walk may not pass through an enemy formation,
     // so a trench can never be redrawn on the far side of the enemy's line.
@@ -2296,8 +2300,8 @@ const Sim = (() => {
       const oldLateral = (k / 8 - 0.5) * army.width, oldOffset = bendAt(army, oldLateral), newLateral = (k / 8 - 0.5) * candidate.width, newOffset = bendAt(candidate, newLateral);
       const x0 = army.x - Math.sin(army.facing) * oldLateral + Math.cos(army.facing) * oldOffset, y0 = army.y + Math.cos(army.facing) * oldLateral + Math.sin(army.facing) * oldOffset;
       const x1 = candidate.x + rightX * newLateral + frontX * newOffset, y1 = candidate.y + rightY * newLateral + frontY * newOffset, walkLength = dist(x0, y0, x1, y1);
-      const startClear = enemyClear(sim, army.side, x0, y0, true);                    // (already that close: it may still pull away)
-      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true) < Math.min(40, startClear - 1)) return null;
+      const startClear = enemyClear(sim, army.side, x0, y0, true, true);                    // (already that close: it may still pull away)
+      for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true, true) < Math.min(40, startClear - 1)) return null;
     }
     const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend };
     if (dry) return result;
@@ -2707,12 +2711,32 @@ const Sim = (() => {
       if (clear && army.width >= Math.min(fullWidth, trench.width) * 0.5) break;
     }
     army.how = 'occupy@' + (sim.time | 0);
+    // The beaten defenders are often still in the trench as it is laid, so there is no room and it comes out a stub.
+    // Note the frontage it should have: once the men are in and the defenders have gone, it is laid out again (widenCaptured).
+    army.captureWidth = army.width < Math.min(fullWidth, trench.width) * 0.5 ? Math.min(fullWidth, Math.max(trench.width, fullWidth * C.CAPTURE_MIN_SHARE)) : null;
+    army.widenUntil = sim.time + C.CAPTURE_WIDEN_TIME;
     autoBend(sim, army);
     trimFriendly(sim, army); trimEnemy(sim, army);
     // The trench is there already, but it only protects them once the men are in it.
     army.entrenched = false; army.digging = true; army.dig = 0.85; army.redug = true; army.trench = C.TRENCH_FLOOR; army.wire = 0; army.bunker = !!(oldWork && oldWork.bunker);
     computeBody(army); army.laidBody = army.body.slice(); army.body = [];
     army.digAt = { x: army.x, y: army.y }; army.x = oldX; army.y = oldY; computeBody(army);
+  }
+
+  // A captured trench laid as a stub (see occupyTrench) is laid out to its proper frontage once there is room:
+  // same centre and facing, stopping short of the enemy and of friendly trenches like any new trench.
+  // Tried when the army has moved in and then every few seconds, until it works or CAPTURE_WIDEN_TIME runs out.
+  function widenCaptured(sim, army) {
+    if (!army.captureWidth || !army.alive || army.mode !== 'line' || army.charge || army.leaving > 0 || army.digAt) return;
+    if (sim.time > army.widenUntil || !(army.entrenched || army.digging)) { army.captureWidth = null; return; }
+    if (army.width >= army.captureWidth * 0.8) { army.captureWidth = null; return; }
+    const before = { x: army.x, y: army.y, width: army.width, bend: army.bend };
+    layInPlace(sim, army, army.captureWidth);
+    if (army.width <= before.width + 40) { Object.assign(army, before); return; }       // still no room: try again later
+    autoBend(sim, army); trimFriendly(sim, army); trimEnemy(sim, army);
+    if (army.width <= before.width + 40) { Object.assign(army, before); computeBody(army); return; }
+    if (army.width >= army.captureWidth * 0.8) army.captureWidth = null;    // otherwise it keeps spreading as more room opens up
+    computeBody(army);
   }
 
   // How much enemy strength stands toward one facing from a point: men weighted by how squarely in front and how near.
@@ -2914,6 +2938,7 @@ const Sim = (() => {
       if (army.leaving <= 0) { army.leaving = 0; leaveTrench(sim, army); army.entrenched = false; army.dig = 0; unTrench(army); }
       return;
     }
+    if (army.captureWidth && !army.digAt && (sim.time - (army.widenTried || 0)) > 3) { army.widenTried = sim.time; widenCaptured(sim, army); }   // a captured stub spreads out once there is room
     if (army.entrenched) return;                  // immobile, facing fixed
     // (Brian 12-08) A battery in rifle range and no enemy troops at hand: the infantry rushes the guns and overruns them,
     // rather than standing and trading fire with them while their shells tear into it. Both sides do this.
@@ -2922,7 +2947,7 @@ const Sim = (() => {
     if (army.digging) {
       if (army.digAt) {                                   // still walking to where the trench will be
         const dx = army.digAt.x - army.x, dy = army.digAt.y - army.y, length = Math.hypot(dx, dy), step = speed * dt;
-        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); };   // the enemy may have moved up meanwhile
+        const arrive = () => { army.digAt = null; army.laidBody = null; if (army.bend) army.bend = limitBend(sim, army, army.bend); trimFriendly(sim, army); trimEnemy(sim, army); if (army.captureWidth) { army.widenTried = sim.time; widenCaptured(sim, army); } };   // the enemy may have moved up meanwhile
         if (length <= step + 1) { army.x = army.digAt.x; army.y = army.digAt.y; arrive(); }
         else {
           // The enemy is a wall on the way there too: a line that would walk into them stops and digs where it stands.
