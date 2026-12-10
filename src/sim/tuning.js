@@ -363,6 +363,7 @@
     RUBBLE_NEAR: 18,           // a shell landing this close to a building (not on it) counts as one hit
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
     // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
+    RETREAT_MIN_WIDTH: 0.25,   // (playtest 16) a charging party falling back closes up to this share of its natural width, at most, to clear enemy lines
     RUIN_ST: 20,               // size of the squares the rubble is kept in
     RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
     RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)
