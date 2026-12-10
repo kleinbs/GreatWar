@@ -129,7 +129,7 @@
       plane.alive = false; plane.hp = 0; tallyLoss(sim, plane.side, 'planes');
       const killer = plane.shotBy != null && sim.planes.find(other => other.id === plane.shotBy); if (killer) credit(sim, killer, 'plane', 'planes');
       sim.events.push({ t: sim.time, side: plane.side, text: plane.name + ' has been shot down', big: true });
-      sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true });
+      sim.impacts.push({ x: plane.x, y: plane.y, t: sim.time, r: 20, crash: true }); shellBuildings(sim, plane.x, plane.y);
     }
   }
 
