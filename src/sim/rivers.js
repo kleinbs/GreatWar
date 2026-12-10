@@ -240,12 +240,20 @@
   }
   // "Altmuhl bridge" for the bridge nearest a town on the river; the rest by where they are: "North bridge", "South railway bridge".
   function nameBridges(sim) {
-    const used = new Set();
+    // Names already given (this runs again once the side roads have their bridges) are not given twice.
+    const used = new Set(sim.bridges.filter(bridge => bridge.name).map(bridge => bridge.name));
+    // (12-10) Every bridge in a city is named after it: "Mardeville bridge", "Mardeville rail bridge", then numbered.
+    const city = (sim.towns || []).find(place => place.city);
+    if (city) for (const bridge of sim.bridges.filter(bridge => !bridge.name && dist(city.x, city.y, bridge.x, bridge.y) < C.CITY_RADIUS * 1.1).sort((first, second) => dist(city.x, city.y, first.x, first.y) - dist(city.x, city.y, second.x, second.y))) {
+      const base = city.name + (bridge.kind === 'rail' ? ' rail bridge' : ' bridge');
+      let name = base, k = 2; while (used.has(name)) name = base + ' ' + k++;
+      used.add(name); bridge.name = name;
+    }
     const byTown = sim.bridges.filter(bridge => bridge.kind === 'road').map(bridge => {
       const town = (sim.towns || []).map(place => ({ place, d: dist(place.x, place.y, bridge.x, bridge.y) })).filter(entry => entry.d < 300).sort((first, second) => first.d - second.d)[0];
       return { bridge, town: town ? town.place : null, d: town ? town.d : Infinity };
     }).sort((first, second) => first.d - second.d);
-    for (const entry of byTown) if (entry.town && !used.has(entry.town.name)) { used.add(entry.town.name); entry.bridge.name = entry.town.name + ' bridge'; }
+    for (const entry of byTown) if (entry.town && !entry.bridge.name && !used.has(entry.town.name + ' bridge')) { used.add(entry.town.name + ' bridge'); entry.bridge.name = entry.town.name + ' bridge'; }
     for (const bridge of sim.bridges) if (!bridge.name) {
       const where = bridge.y < C.H * 0.3 ? 'North' : bridge.y > C.H * 0.7 ? 'South' : bridge.x < C.W * 0.45 ? 'West' : bridge.x > C.W * 0.55 ? 'East' : 'Centre';
       let name = where + (bridge.kind === 'rail' ? ' railway bridge' : ' bridge'), k = 2;

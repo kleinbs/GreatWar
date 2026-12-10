@@ -88,7 +88,7 @@
     const reserve = holding.filter(army => !assault.includes(army.id) && !army.ai.raid && (!army.intel.near || army.intel.nearDist > 700) && !Sim.planWhy(sim, side, foe, army, 'follow'))[0];
     if (reserve) {
       best.spec.follow = reserve.id;
-      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: target.owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: depot.owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })));
+      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: placeAsSeen(ai, target, 't' + target.id).owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: placeAsSeen(ai, depot, 'd' + depot.id).owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })));
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }

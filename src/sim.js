@@ -245,6 +245,9 @@ const Sim = (() => {
     CITY_HOLD: 330,            // an army this close to the city centre, with no enemy as close, holds it
     CITY_POINTS: 36,           // points the city pays its holder with every reinforcement (three towns' worth)
     VIS_CITY: 440,             // a city you hold sees this far
+    CONTEST_SHARE: 1 / 3,      // (playtest 17) contested only while the weaker side has at least this share of the stronger side's men inside
+    CONTEST_DELAY: 10,         // seconds a place must stay contested, or stop being contested, before it changes
+    CONTEST_TELL: 60,          // at most one "is contested" message a minute for each place
     CITY_ROADS: 4,             // (Brian 12-10) side roads out of the city besides the main road: this many plus up to two more
     CITY_ROAD_REACH: 420,      // ... each reaching about this far past the city's edge (and up to as far again)
 
@@ -644,24 +647,52 @@ const Sim = (() => {
     if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
     // Towns change hands when one side has an army there and the other has none. (Brian 12-10) When both sides have
     // an army inside the ring it is contested and belongs to neither: no points, no depot pay, no sight from it.
-    // Once only one side is left there it is theirs; if both leave, it goes back to the side that held it before.
-    const sidesNear = (place, radius) => { const near = [false, false]; for (const army of sim.armies) if (army.alive && !near[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < radius) { near[army.side] = true; break; } return near; };
-    const settle = (place, near, name) => {
-      const contested = near[0] && near[1];
-      if (contested && !place.contested) for (const side of [0, 1]) sim.events.push({ t: sim.time, side, text: name + ' is contested: both sides have troops there', big: side === place.owner, x: place.x, y: place.y, town: place.id });
-      place.contested = contested;
-      const newHolder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : place.owner;
-      if (newHolder !== place.owner) {
+    // (Playtest 17) Only while the weaker side has at least CONTEST_SHARE as many men inside; otherwise the stronger
+    // side holds it. Going into or out of a contest takes CONTEST_DELAY seconds, so a line tip brushing the ring
+    // does not flip it back and forth. Once only one side is left it is theirs; if both leave, it goes back to the
+    // side that held it before.
+    const menNear = (place, radius) => {
+      const men = [0, 0];
+      for (const army of sim.armies) {
+        if (!army.alive || !army.body.some(point => dist(point.x, point.y, place.x, place.y) < radius)) continue;
+        for (const dot of army.dots) if (dist(dot.x, dot.y, place.x, place.y) < radius) men[army.side]++;
+        if (!men[army.side]) men[army.side] = 1;          // its line reaches in, even if no dot is quite inside
+      }
+      return men;
+    };
+    const settle = (place, men, name) => {
+      const stronger = men[0] >= men[1] ? 0 : 1, weaker = 1 - stronger;
+      const contestNow = men[weaker] > 0 && men[weaker] >= men[stronger] * C.CONTEST_SHARE;
+      // What the place should become: contested, held by a side, or (nobody there) left as it is.
+      const target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      const current = place.contested ? 'contested' : place.owner;
+      if (target === null || target === current) { place.pendingTarget = null; return; }
+      // A plain capture with no contest either side of it happens at once; into or out of a contest waits.
+      if (target === 'contested' || place.contested) {
+        if (place.pendingTarget !== target) { place.pendingTarget = target; place.pendingSince = sim.time; }
+        if (sim.time - place.pendingSince < C.CONTEST_DELAY) return;
+      }
+      place.pendingTarget = null;
+      if (target === 'contested') {
+        place.contested = true;
+        if (sim.time - (place.contestToldAt == null ? -1e9 : place.contestToldAt) >= C.CONTEST_TELL) {
+          place.contestToldAt = sim.time;
+          sim.events.push({ t: sim.time, side: 0, plain: true, text: 'the ' + name + ' is contested: both sides have troops there', big: place.owner === 0, x: place.x, y: place.y, town: place.id });   // one message, not "your" or "enemy"
+        }
+        return;
+      }
+      place.contested = false;
+      if (target !== place.owner) {
         if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
-        place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken ' + name, big: true, x: place.x, y: place.y, town: place.id });
+        place.owner = target;
+        sim.events.push({ t: sim.time, side: target, text: 'troops have taken the ' + name, big: true, x: place.x, y: place.y, town: place.id });
       }
     };
-    for (const place of sim.towns) settle(place, sidesNear(place, holdRadius(place)), (place.city ? 'the city of ' : 'the town of ') + place.name);
+    for (const place of sim.towns) settle(place, menNear(place, holdRadius(place)), (place.city ? 'city of ' : 'town of ') + place.name);
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
       if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }
-      settle(place, sidesNear(place, C.DEPOT_HOLD), 'the ' + place.name);
+      settle(place, menNear(place, C.DEPOT_HOLD), place.name);
     }
   }
   // Who a town, the city or a depot belongs to just now: nobody (-1) while it is contested.
@@ -1013,12 +1044,20 @@ const Sim = (() => {
   }
   // "Altmuhl bridge" for the bridge nearest a town on the river; the rest by where they are: "North bridge", "South railway bridge".
   function nameBridges(sim) {
-    const used = new Set();
+    // Names already given (this runs again once the side roads have their bridges) are not given twice.
+    const used = new Set(sim.bridges.filter(bridge => bridge.name).map(bridge => bridge.name));
+    // (12-10) Every bridge in a city is named after it: "Mardeville bridge", "Mardeville rail bridge", then numbered.
+    const city = (sim.towns || []).find(place => place.city);
+    if (city) for (const bridge of sim.bridges.filter(bridge => !bridge.name && dist(city.x, city.y, bridge.x, bridge.y) < C.CITY_RADIUS * 1.1).sort((first, second) => dist(city.x, city.y, first.x, first.y) - dist(city.x, city.y, second.x, second.y))) {
+      const base = city.name + (bridge.kind === 'rail' ? ' rail bridge' : ' bridge');
+      let name = base, k = 2; while (used.has(name)) name = base + ' ' + k++;
+      used.add(name); bridge.name = name;
+    }
     const byTown = sim.bridges.filter(bridge => bridge.kind === 'road').map(bridge => {
       const town = (sim.towns || []).map(place => ({ place, d: dist(place.x, place.y, bridge.x, bridge.y) })).filter(entry => entry.d < 300).sort((first, second) => first.d - second.d)[0];
       return { bridge, town: town ? town.place : null, d: town ? town.d : Infinity };
     }).sort((first, second) => first.d - second.d);
-    for (const entry of byTown) if (entry.town && !used.has(entry.town.name)) { used.add(entry.town.name); entry.bridge.name = entry.town.name + ' bridge'; }
+    for (const entry of byTown) if (entry.town && !entry.bridge.name && !used.has(entry.town.name + ' bridge')) { used.add(entry.town.name + ' bridge'); entry.bridge.name = entry.town.name + ' bridge'; }
     for (const bridge of sim.bridges) if (!bridge.name) {
       const where = bridge.y < C.H * 0.3 ? 'North' : bridge.y > C.H * 0.7 ? 'South' : bridge.x < C.W * 0.45 ? 'West' : bridge.x > C.W * 0.55 ? 'East' : 'Centre';
       let name = where + (bridge.kind === 'rail' ? ' railway bridge' : ' bridge'), k = 2;

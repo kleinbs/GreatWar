@@ -104,24 +104,52 @@
     if (newOwner !== oldOwner && newOwner >= 0) sim.events.push({ t: sim.time, side: newOwner, text: 'side now has the most paying rail depots', rail: true });
     // Towns change hands when one side has an army there and the other has none. (Brian 12-10) When both sides have
     // an army inside the ring it is contested and belongs to neither: no points, no depot pay, no sight from it.
-    // Once only one side is left there it is theirs; if both leave, it goes back to the side that held it before.
-    const sidesNear = (place, radius) => { const near = [false, false]; for (const army of sim.armies) if (army.alive && !near[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < radius) { near[army.side] = true; break; } return near; };
-    const settle = (place, near, name) => {
-      const contested = near[0] && near[1];
-      if (contested && !place.contested) for (const side of [0, 1]) sim.events.push({ t: sim.time, side, text: name + ' is contested: both sides have troops there', big: side === place.owner, x: place.x, y: place.y, town: place.id });
-      place.contested = contested;
-      const newHolder = near[0] && !near[1] ? 0 : near[1] && !near[0] ? 1 : place.owner;
-      if (newHolder !== place.owner) {
+    // (Playtest 17) Only while the weaker side has at least CONTEST_SHARE as many men inside; otherwise the stronger
+    // side holds it. Going into or out of a contest takes CONTEST_DELAY seconds, so a line tip brushing the ring
+    // does not flip it back and forth. Once only one side is left it is theirs; if both leave, it goes back to the
+    // side that held it before.
+    const menNear = (place, radius) => {
+      const men = [0, 0];
+      for (const army of sim.armies) {
+        if (!army.alive || !army.body.some(point => dist(point.x, point.y, place.x, place.y) < radius)) continue;
+        for (const dot of army.dots) if (dist(dot.x, dot.y, place.x, place.y) < radius) men[army.side]++;
+        if (!men[army.side]) men[army.side] = 1;          // its line reaches in, even if no dot is quite inside
+      }
+      return men;
+    };
+    const settle = (place, men, name) => {
+      const stronger = men[0] >= men[1] ? 0 : 1, weaker = 1 - stronger;
+      const contestNow = men[weaker] > 0 && men[weaker] >= men[stronger] * C.CONTEST_SHARE;
+      // What the place should become: contested, held by a side, or (nobody there) left as it is.
+      const target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      const current = place.contested ? 'contested' : place.owner;
+      if (target === null || target === current) { place.pendingTarget = null; return; }
+      // A plain capture with no contest either side of it happens at once; into or out of a contest waits.
+      if (target === 'contested' || place.contested) {
+        if (place.pendingTarget !== target) { place.pendingTarget = target; place.pendingSince = sim.time; }
+        if (sim.time - place.pendingSince < C.CONTEST_DELAY) return;
+      }
+      place.pendingTarget = null;
+      if (target === 'contested') {
+        place.contested = true;
+        if (sim.time - (place.contestToldAt == null ? -1e9 : place.contestToldAt) >= C.CONTEST_TELL) {
+          place.contestToldAt = sim.time;
+          sim.events.push({ t: sim.time, side: 0, plain: true, text: 'the ' + name + ' is contested: both sides have troops there', big: place.owner === 0, x: place.x, y: place.y, town: place.id });   // one message, not "your" or "enemy"
+        }
+        return;
+      }
+      place.contested = false;
+      if (target !== place.owner) {
         if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });
-        place.owner = newHolder;
-        sim.events.push({ t: sim.time, side: newHolder, text: 'troops have taken ' + name, big: true, x: place.x, y: place.y, town: place.id });
+        place.owner = target;
+        sim.events.push({ t: sim.time, side: target, text: 'troops have taken the ' + name, big: true, x: place.x, y: place.y, town: place.id });
       }
     };
-    for (const place of sim.towns) settle(place, sidesNear(place, holdRadius(place)), (place.city ? 'the city of ' : 'the town of ') + place.name);
+    for (const place of sim.towns) settle(place, menNear(place, holdRadius(place)), (place.city ? 'city of ' : 'town of ') + place.name);
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
       if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }
-      settle(place, sidesNear(place, C.DEPOT_HOLD), 'the ' + place.name);
+      settle(place, menNear(place, C.DEPOT_HOLD), place.name);
     }
   }
   // Who a town, the city or a depot belongs to just now: nobody (-1) while it is contested.

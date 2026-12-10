@@ -65,7 +65,7 @@
   }
   function logEvent(ev) {
     if (!witnessed(ev)) return;
-    const text = (ev.side === 0 ? 'your ' : 'enemy ') + ev.text;
+    const text = (ev.plain ? '' : ev.side === 0 ? 'your ' : 'enemy ') + ev.text;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
     addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== 0 || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
     if (ev.big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');

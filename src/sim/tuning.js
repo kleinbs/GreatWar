@@ -237,6 +237,9 @@
     CITY_HOLD: 330,            // an army this close to the city centre, with no enemy as close, holds it
     CITY_POINTS: 36,           // points the city pays its holder with every reinforcement (three towns' worth)
     VIS_CITY: 440,             // a city you hold sees this far
+    CONTEST_SHARE: 1 / 3,      // (playtest 17) contested only while the weaker side has at least this share of the stronger side's men inside
+    CONTEST_DELAY: 10,         // seconds a place must stay contested, or stop being contested, before it changes
+    CONTEST_TELL: 60,          // at most one "is contested" message a minute for each place
     CITY_ROADS: 4,             // (Brian 12-10) side roads out of the city besides the main road: this many plus up to two more
     CITY_ROAD_REACH: 420,      // ... each reaching about this far past the city's edge (and up to as far again)
 

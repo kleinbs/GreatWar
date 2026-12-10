@@ -407,8 +407,11 @@
       continue; }
       // A city's big buildings are named once you are close enough to tell them apart.
       if (town.city && cam.scale > 0.9) {
+        // Not where the city's own name label goes (just below the centre), nor under it.
+        ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif';
+        const nameHalf = ctx.measureText(town.name + ' · city · rail depot · contested').width / 2 + 30, nameTop = town.y + 44 - 14, nameBottom = town.y + 44 + Math.max(15, 15 * onePixel) + 14;
         ctx.font = 'italic 500 ' + Math.max(9, 10 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(28,24,18,0.85)';
-        for (const landmark of townLayout(town).landmarks) ctx.fillText(landmark.name, landmark.x, landmark.y + 4);
+        for (const landmark of townLayout(town).landmarks) if (!(Math.abs(landmark.x - town.x) < nameHalf && landmark.y > nameTop && landmark.y < nameBottom)) ctx.fillText(landmark.name, landmark.x, landmark.y + 4);
         ctx.textAlign = 'start';
       }
       // With an army selected, a faint ring shows how close it must come to hold the town.
