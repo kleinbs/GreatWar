@@ -248,6 +248,33 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .card p, .card ul { margin: 0; max-width: 65ch; }
 .card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+/* New-battle screen: the card sits to one side and the shade is light, so the map it will make shows behind it. */
+#newgame { background: rgba(15,19,16,0.28); justify-content: flex-start; align-items: flex-start; padding: 24px; }
+#newgame .card { width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.55); }
+.seedNow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.seedNow span { color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.seedNow b { font: 400 30px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--brass); }
+.seedNow i { color: var(--paper); font-style: normal; }
+.seedForm input { flex: 1 1 140px; min-width: 0; font: inherit; color: var(--paper); background: rgba(0,0,0,0.25); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 9px; }
+.seedForm input:focus { outline: 2px solid var(--brass); outline-offset: 0; }
+.card .err { color: #e0857a; min-height: 0; }
+.card .err:empty { display: none; }
+.savedMaps { list-style: none; padding: 0 !important; margin: 0; gap: 6px !important; max-height: 240px; overflow-y: auto; }
+.savedMaps li { display: flex; gap: 6px; }
+.savedMaps .pick { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; min-width: 0; }
+.savedMaps .pick b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.savedMaps .pick span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.savedMaps li.on .pick { border-color: var(--brass); box-shadow: inset 3px 0 0 var(--brass); }
+.savedMaps .forget { color: var(--muted); padding: 5px 11px; }
+.savedMaps .forget:hover { color: #e0857a; border-color: #e0857a; }
+#saveMap .card { width: min(440px, 100%); }
+@media (max-width: 720px) {
+  #newgame { padding: 10px; align-items: flex-end; justify-content: center; }
+  #newgame .card { padding: 14px 16px; gap: 9px; max-height: 78%; }
+  #ngAbout { display: none; }
+  .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
+  .seedForm input { padding: 9px 10px; font-size: 16px; }
+}
 kbd { font: 600 12px var(--body); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
 label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
 .badgeKey{vertical-align:middle;margin:0 2px}
@@ -276,7 +303,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     </div>
     <button id="fit" class="more" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
     <label class="check more" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
-    <button id="restart" class="more" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
+    <button id="restart" class="more" type="button" data-tip="Start a fresh battle: a random map, a seed you type, or a map you saved.">New battle</button>
+    <button id="seedBtn" class="more" type="button" data-tip="This map's seed. The same seed always makes the same map. Save it to pick it again on the new-battle screen, or copy a link to it.">Map</button>
     <button id="statsBtn" class="more" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
     <button id="keysBtn" class="more" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
     <button id="help" class="more" type="button" data-tip="Quick start and the full rules.">How to play</button>
@@ -301,7 +329,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
     <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
   </div>
-  <div id="buildTag" title="Version and build">v0.7.0-alpha · build fc8aedb 2026-12-10</div>
+  <div id="buildTag" title="Version, build and map seed">v0.7.0-alpha · build 1d9cbe2+dev 2026-12-10 · <span class="mapSeedText"></span></div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -334,7 +362,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
-      <tr><th>Version</th><td>v0.7.0-alpha · build fc8aedb 2026-12-10 (also at the bottom of the map)</td></tr>
+      <tr><th>Version</th><td>v0.7.0-alpha · build 1d9cbe2+dev 2026-12-10 (also at the bottom of the map)</td></tr>
+      <tr><th>Map</th><td><span class="mapSeedText"></span>: the Map button in the header saves it or copies a link to it</td></tr>
       <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
@@ -344,9 +373,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </div>
   </div>
 
-  <div class="overlay" id="intro">
+  <div class="overlay" id="intro" hidden>
     <div class="card">
-      <p class="ver">Empire of the Infantry · v0.7.0-alpha · build fc8aedb 2026-12-10</p>
+      <p class="ver">Empire of the Infantry · v0.7.0-alpha · build 1d9cbe2+dev 2026-12-10 · <span class="mapSeedText"></span></p>
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
@@ -374,6 +403,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Over the top</b> with <kbd>T</kbd>. Half the army leaves the line and charges the nearest enemy. The other half stays put, so your trench stays held. The chargers take heavy losses crossing open ground, and only so many of them can get at a trench at once, so numbers alone will not carry it. Every charge that reaches a trench knocks a quarter off it, win or lose, down to 40%. A wrecked trench is cheaper to cross to and gives its defenders less of an edge hand to hand, but it still shelters them from ordinary fire. Repairs start 45 seconds after the last charge and take up to three minutes. The bar under the chargers is their morale. At 30% casualties it hits zero and they fall back and rejoin. Defenders who lose about a fifth of their men while chargers are in their trench are driven out of it: they run for the end of their nearest road (or their fall-back line), taking no orders for 30 seconds, and your whole army moves up and holds the trench. A lone charge on a whole trench at even numbers will fail. What gives a charge a chance is a trench already wrecked, clearly better numbers, two armies going in together, and above all a barrage: shell bursts pin a trench down (its label says so) and its men fire far less for a few seconds, so shell it with every gun you have and go over the top while the shells are still falling. An army needs a minute to reorganise between charges. Press <kbd>T</kbd> again to call a charge off.</li>
         <li><b>Charging in the open</b> (<kbd>T</kbd> with an army that is not dug in). The whole army rushes the nearest enemy within 450, troops or a battery, faster than men crossing no man's land. Troops caught in the open that lose about a fifth of their men in the fight break and run (more if they outnumber the chargers). Chargers that lose a quarter of theirs fall back to where they set off. Infantry that reaches a battery overruns it. An army in line with an enemy battery in rifle range and no enemy troops close rushes the guns on its own, and a battery under rifle fire shoots at half its pace. The computer charges in the open too, and rushes guns it catches unprotected.</li>
         <li>Every battle starts paused so you can look over the field. <kbd>Space</kbd> pauses, <kbd>-</kbd> and <kbd>+</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
+        <li><b>Maps.</b> Every map grows from a seed number, and the same seed always makes the same map. <b>New battle</b> opens the new-battle screen: a random map, a seed you type, or one of the maps you saved. The <b>Map</b> button in the header shows this map's seed and saves it (in this browser, on this device) or copies a link to it.</li>
       </ul>
       <h3>Artillery</h3>
       <ul>
@@ -495,12 +525,39 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <div id="statsBody"></div>
     </div>
   </div>
+  <div class="overlay" id="newgame" hidden>
+    <div class="card" role="dialog" aria-labelledby="ngTitle">
+      <p class="ver">Empire of the Infantry · v0.7.0-alpha</p>
+      <h2 id="ngTitle">New battle</h2>
+      <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
+      <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
+      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button></div>
+      <h3>Type a seed</h3>
+      <form id="ngForm" class="row seedForm"><input id="ngInput" type="text" inputmode="numeric" maxlength="11" placeholder="e.g. 482913" autocomplete="off" aria-label="Map seed"><button type="submit">Show map</button></form>
+      <p id="ngError" class="small err" role="alert"></p>
+      <h3>Save this map</h3>
+      <form id="ngSaveForm" class="row seedForm"><input id="ngSaveName" type="text" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Name for this map"><button type="submit" id="ngSave">Save</button></form>
+      <h3>Saved maps</h3>
+      <ul id="ngSaved" class="savedMaps"></ul>
+      <p id="ngSavedNone" class="small">None yet. Saved maps are kept in this browser on this device.</p>
+    </div>
+  </div>
+  <div class="overlay" id="saveMap" hidden>
+    <div class="card" role="dialog" aria-labelledby="smTitle">
+      <h2 id="smTitle">Map <span id="smSeed"></span></h2>
+      <p class="small">The same seed always makes this map. Save it and it is listed on the new-battle screen, in this browser on this device.</p>
+      <form id="smForm" class="row seedForm"><input id="smName" type="text" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Name for this map"><button class="primary" type="submit">Save</button></form>
+      <h3>Link to this map</h3>
+      <div class="row seedForm"><input id="smLink" type="text" readonly aria-label="Link to this map"><button id="smCopy" type="button">Copy link</button></div>
+      <div class="row"><button id="smCancel" type="button">Close</button><button id="smForget" type="button" hidden>Delete from saved maps</button></div>
+    </div>
+  </div>
   <div class="overlay" id="end" hidden>
     <div class="card">
       <h2 id="endTitle">Victory</h2>
       <p id="endBody"></p>
       <div id="endStats"></div>
-      <div class="row"><button class="primary" id="again" type="button">Fight again</button></div>
+      <div class="row"><button class="primary" id="again" type="button">New battle</button><button id="endSame" type="button" data-tip="Fight again on the same map, from the start.">Same map again</button><button id="endSave" type="button" data-tip="Save this map's seed so you can pick it again on the new-battle screen.">Save this map</button><span class="small mapSeedText"></span></div>
     </div>
   </div>
 </main>
@@ -543,7 +600,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div id="hint">Left click selects · right click marches or attacks · Shift + right click adds a stop · right drag pans · ? shows keys</div>
 </footer>
 <script>
-window.GAME_VERSION = "0.7.0-alpha"; window.GAME_BUILD = "fc8aedb 2026-12-10";
+window.GAME_VERSION = "0.7.0-alpha"; window.GAME_BUILD = "1d9cbe2+dev 2026-12-10";
 /* GENERATED by build.sh from sim/*.js in the order listed in files.json. Edit those files, not this one. */
 // FILE sim/begin.js : opens the Sim module. Every sim/*.js file shares this one scope, so any function can call any other.
 /* ============================================================
@@ -6497,8 +6554,9 @@ const AI = (() => {
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
-  // A battle's map comes from its seed: ?seed=123 in the address replays that map (handy for testing and sharing a map).
-  let sim, ai, seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6) + 1;
+  // A battle's map comes from its seed: the same seed always makes the same map. ?seed=123 in the address opens
+  // the new-battle screen on that map (handy for testing and sharing a map); new-game.js picks and saves seeds.
+  let sim, ai, mapSeed = 0;
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -6515,8 +6573,9 @@ const AI = (() => {
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  function newGame() {
-    sim = Sim.create(seed++);
+  function newGame(seed) {
+    mapSeed = seed;
+    sim = Sim.create(mapSeed);
     ai = AI.create(sim, 1);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
     vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); ruinsSeen.clear(); townPaths.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
@@ -6524,7 +6583,7 @@ const AI = (() => {
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
-    fit(); refreshPanel(); refreshBar();
+    fit(); refreshPanel(); refreshBar(); refreshMapSeed();
   }
 
   // FILE ui/terrain.js : the topographic map sheet, drawn once per battle.
@@ -8602,7 +8661,7 @@ const AI = (() => {
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
     else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
-    else if (started && paused && $('intro').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
+    else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html; el.className = cls;
   }
@@ -9222,7 +9281,7 @@ const AI = (() => {
   $('queueBtn').addEventListener('click', () => toggleQueue());
   $('menuBtn').addEventListener('click', () => toggleMenu());
   // A choice from the More menu closes it, so the map gets its room back.
-  document.querySelectorAll('header .more button').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
+  document.querySelectorAll('header .more button, header button.more').forEach(button => { if (button.id !== 'menuBtn') button.addEventListener('click', () => { if (phoneLayout()) toggleMenu(false); }); });
   // Touch screens: the side panel's hints say tap, not click.
   if (matchMedia('(pointer: coarse)').matches) document.querySelectorAll('.sideHead span').forEach(span => { span.textContent = span.textContent.replace('double click', 'double tap').replace('click', 'tap'); });
   if (phoneLayout()) { const hint = document.querySelector('.sideHead span'); if (hint) hint.textContent = 'tap to select and find'; }
@@ -9274,6 +9333,140 @@ const AI = (() => {
   }
   $('statsBtn').addEventListener('click', () => toggleStats());
   $('statsClose').addEventListener('click', () => toggleStats(false));
+  // FILE ui/new-game.js : the new-battle screen (a random map or a typed seed), the current map's seed shown in
+  // the game, and the maps the player saved. Saved maps live in this browser's localStorage, on this device only.
+  const SAVED_MAPS_KEY = 'empireOfTheInfantry.savedMaps';
+  const MAX_SEED = 999999999;
+  const MAX_SAVED_MAPS = 50;
+  let introSeen = false;        // the quick start shows before the first battle after the page opens, not every time
+
+  function randomSeed() { return Math.floor(Math.random() * 1e6) + 1; }
+  // A seed is a whole number from 1 to 999,999,999; anything else is refused (null).
+  function readSeed(text) {
+    const trimmed = String(text == null ? '' : text).trim().replace(/[\s,]/g, '');
+    if (!/^\d{1,9}$/.test(trimmed)) return null;
+    const number = Number(trimmed);
+    return number >= 1 && number <= MAX_SEED ? number : null;
+  }
+  const seedFromAddress = readSeed(new URLSearchParams(location.search).get('seed'));
+
+  function loadSavedMaps() {
+    try {
+      const list = JSON.parse(localStorage.getItem(SAVED_MAPS_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0 })) : [];
+    } catch (err) { return []; }
+  }
+  function storeSavedMaps(list) {
+    try { localStorage.setItem(SAVED_MAPS_KEY, JSON.stringify(list.slice(0, MAX_SAVED_MAPS))); return true; } catch (err) { return false; }
+  }
+  // Saving a map that is already saved renames it and moves it to the top.
+  function saveMap(seed, name) {
+    const list = loadSavedMaps().filter(entry => entry.seed !== seed);
+    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now() });
+    return storeSavedMaps(list);
+  }
+  function forgetMap(seed) { return storeSavedMaps(loadSavedMaps().filter(entry => entry.seed !== seed)); }
+  function savedMap(seed) { return loadSavedMaps().find(entry => entry.seed === seed) || null; }
+  function mapName(seed) { const saved = savedMap(seed); return saved && saved.name ? saved.name : ''; }
+  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); url.hash = ''; return url.href; }
+
+  // Everywhere the current map's seed is shown: the map's version tag, the More menu, the quick start and the end card.
+  function refreshMapSeed() {
+    const name = mapName(mapSeed), saved = !!savedMap(mapSeed);
+    document.querySelectorAll('.mapSeedText').forEach(el => { el.textContent = 'map ' + mapSeed + (name ? ' "' + name + '"' : ''); });
+    if ($('seedBtn')) { $('seedBtn').textContent = 'Map ' + mapSeed + (saved ? ' · saved' : ' · Save'); }
+    if ($('ngSeed')) $('ngSeed').textContent = mapSeed;
+    if ($('ngName')) $('ngName').textContent = name ? '"' + name + '"' : '';
+    if ($('ngSave')) $('ngSave').textContent = saved ? 'Rename' : 'Save';
+    if ($('ngSaveName') && document.activeElement !== $('ngSaveName')) $('ngSaveName').value = name;
+    if ($('endSave')) $('endSave').textContent = saved ? 'Map saved' : 'Save this map';
+    refreshSavedList();
+  }
+
+  function refreshSavedList() {
+    const el = $('ngSaved'); if (!el) return;
+    const list = loadSavedMaps();
+    $('ngSavedNone').hidden = list.length > 0;
+    el.innerHTML = list.map(entry => '<li data-seed="' + entry.seed + '"' + (entry.seed === mapSeed ? ' class="on"' : '') + '>' +
+      '<button type="button" class="pick" data-tip="Show this map behind the card. Fight on this map starts it.">' +
+      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + '</span></button>' +
+      '<button type="button" class="forget" aria-label="Delete saved map ' + entry.seed + '" data-tip="Delete this saved map. The map itself is not lost: its seed still makes it.">✕</button></li>').join('');
+  }
+
+  // Shows a map behind the card. Making a map takes a moment, so the card says so first.
+  function showMap(seed) {
+    if (seed === mapSeed && sim) { refreshMapSeed(); return; }
+    $('ngError').textContent = '';
+    newGame(seed); setPaused(true);
+  }
+
+  function openNewGame(seed) {
+    setPaused(true);
+    toggleStats(false); toggleKeys(false); toggleStore(false);
+    $('end').hidden = true; $('intro').hidden = true; $('saveMap').hidden = true;
+    $('newgame').hidden = false;
+    $('ngInput').value = ''; $('ngError').textContent = '';
+    if (seed) showMap(seed); else refreshMapSeed();
+    refreshBanner();
+  }
+
+  // Fight on the map behind the card. The first battle after the page opens shows the quick start first,
+  // unless the player went straight in with Space.
+  function playShownMap(skipIntro) {
+    $('newgame').hidden = true;
+    try { history.replaceState(null, '', mapLink(mapSeed)); } catch (err) { /* a page opened from a file may refuse; the seed still shows in the game */ }
+    if (!introSeen && !skipIntro) { introSeen = true; $('intro').hidden = false; $('start').textContent = 'Begin'; refreshBanner(); return; }
+    introSeen = true; started = true; $('intro').hidden = true; setPaused(true); canvas.focus();
+  }
+
+  function useTypedSeed() {
+    const seed = readSeed($('ngInput').value);
+    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; return; }
+    showMap(seed); $('ngInput').blur();
+  }
+
+  function saveShownMap(name, quiet) {
+    if (!saveMap(mapSeed, name)) { toast('This browser would not save the map (private browsing or storage switched off). Note the seed: ' + mapSeed + '.', 'red'); return false; }
+    refreshMapSeed();
+    if (!quiet) toast('Saved map ' + mapSeed + (name ? ' as "' + name.trim() + '"' : '') + '. Pick it on the new-battle screen.', 'blue');
+    return true;
+  }
+
+  // The in-game save card, opened from the More menu or the end card.
+  function openSaveCard() {
+    const el = $('saveMap');
+    $('smSeed').textContent = mapSeed;
+    $('smName').value = mapName(mapSeed);
+    $('smLink').value = mapLink(mapSeed);
+    $('smForget').hidden = !savedMap(mapSeed);
+    el.hidden = false;
+    if (!matchMedia('(pointer: coarse)').matches) $('smName').focus();
+  }
+  function closeSaveCard() { $('saveMap').hidden = true; canvas.focus(); }
+
+  $('ngPlay').addEventListener('click', () => playShownMap(false));
+  $('ngRandom').addEventListener('click', () => showMap(randomSeed()));
+  $('ngForm').addEventListener('submit', e => { e.preventDefault(); useTypedSeed(); });
+  $('ngSaveForm').addEventListener('submit', e => { e.preventDefault(); saveShownMap($('ngSaveName').value); $('ngSaveName').blur(); });
+  $('ngSaved').addEventListener('click', e => {
+    const row = e.target.closest('li[data-seed]'); if (!row) return;
+    const seed = Number(row.dataset.seed);
+    if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
+    if (e.target.closest('.pick')) showMap(seed);
+  });
+  $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
+  $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });
+  $('smForget').addEventListener('click', () => { forgetMap(mapSeed); refreshMapSeed(); toast('Deleted saved map ' + mapSeed + '.', 'blue'); closeSaveCard(); });
+  $('smCancel').addEventListener('click', closeSaveCard);
+  $('smCopy').addEventListener('click', () => {
+    const link = mapLink(mapSeed);
+    const copied = () => toast('Link to map ' + mapSeed + ' copied.', 'blue');
+    const fallback = () => { $('smLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
+  });
+  $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
+  $('endSame').addEventListener('click', () => { $('end').hidden = true; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
+  $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });
   // FILE ui/keys.js : hover tips, the key card, speed and pause, and keyboard shortcuts.
   /* ---------- buttons and keys ---------- */
   document.addEventListener('click', e => {
@@ -9332,9 +9525,9 @@ const AI = (() => {
   function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
   function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
-  function start() { const firstTime = !started; started = true; $('intro').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
+  function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
-  $('pause').addEventListener('click', () => { if (started) setPaused(!paused); });
+  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started) setPaused(!paused); });
   document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
@@ -9352,7 +9545,7 @@ const AI = (() => {
   $('engBunker').addEventListener('click', () => arm('engbunker'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
-  $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
+  $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
   $('aHome').addEventListener('click', cmdHome);
@@ -9377,14 +9570,16 @@ const AI = (() => {
   });
   $('fit').addEventListener('click', fit);
   $('help').addEventListener('click', () => { $('intro').hidden = false; $('start').textContent = started ? 'Back to the battle' : 'Begin'; setPaused(true); });
-  $('again').addEventListener('click', () => { newGame(); setPaused(true); });
-  $('restart').addEventListener('click', () => { newGame(); setPaused(true); });
+  $('again').addEventListener('click', () => openNewGame(randomSeed()));
+  $('restart').addEventListener('click', () => openNewGame(randomSeed()));
   $('enemyNumbers').addEventListener('change', e => { showEnemyNumbers = e.target.checked; });
 
   const heldKeys = new Set();
   window.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
     const k = e.key.toLowerCase();
+    if (!$('saveMap').hidden) { if (k === 'escape') closeSaveCard(); return; }
+    if (!$('newgame').hidden) { if (k === ' ') { e.preventDefault(); playShownMap(true); } return; }   // Space fights on the map shown
     if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;
@@ -9493,9 +9688,9 @@ const AI = (() => {
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
-  resize(); newGame();
+  resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();
 
 </script>

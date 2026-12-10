@@ -56,9 +56,9 @@
   function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
   function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
-  function start() { const firstTime = !started; started = true; $('intro').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
+  function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
-  $('pause').addEventListener('click', () => { if (started) setPaused(!paused); });
+  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started) setPaused(!paused); });
   document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
@@ -76,7 +76,7 @@
   $('engBunker').addEventListener('click', () => arm('engbunker'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
-  $('storeBtn').addEventListener('click', () => { if (started) toggleStore(); });
+  $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
   $('aHome').addEventListener('click', cmdHome);
@@ -101,14 +101,16 @@
   });
   $('fit').addEventListener('click', fit);
   $('help').addEventListener('click', () => { $('intro').hidden = false; $('start').textContent = started ? 'Back to the battle' : 'Begin'; setPaused(true); });
-  $('again').addEventListener('click', () => { newGame(); setPaused(true); });
-  $('restart').addEventListener('click', () => { newGame(); setPaused(true); });
+  $('again').addEventListener('click', () => openNewGame(randomSeed()));
+  $('restart').addEventListener('click', () => openNewGame(randomSeed()));
   $('enemyNumbers').addEventListener('change', e => { showEnemyNumbers = e.target.checked; });
 
   const heldKeys = new Set();
   window.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
     const k = e.key.toLowerCase();
+    if (!$('saveMap').hidden) { if (k === 'escape') closeSaveCard(); return; }
+    if (!$('newgame').hidden) { if (k === ' ') { e.preventDefault(); playShownMap(true); } return; }   // Space fights on the map shown
     if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;

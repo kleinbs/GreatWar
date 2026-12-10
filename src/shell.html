@@ -248,6 +248,33 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .card p, .card ul { margin: 0; max-width: 65ch; }
 .card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+/* New-battle screen: the card sits to one side and the shade is light, so the map it will make shows behind it. */
+#newgame { background: rgba(15,19,16,0.28); justify-content: flex-start; align-items: flex-start; padding: 24px; }
+#newgame .card { width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.55); }
+.seedNow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.seedNow span { color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.seedNow b { font: 400 30px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--brass); }
+.seedNow i { color: var(--paper); font-style: normal; }
+.seedForm input { flex: 1 1 140px; min-width: 0; font: inherit; color: var(--paper); background: rgba(0,0,0,0.25); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 9px; }
+.seedForm input:focus { outline: 2px solid var(--brass); outline-offset: 0; }
+.card .err { color: #e0857a; min-height: 0; }
+.card .err:empty { display: none; }
+.savedMaps { list-style: none; padding: 0 !important; margin: 0; gap: 6px !important; max-height: 240px; overflow-y: auto; }
+.savedMaps li { display: flex; gap: 6px; }
+.savedMaps .pick { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; min-width: 0; }
+.savedMaps .pick b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.savedMaps .pick span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.savedMaps li.on .pick { border-color: var(--brass); box-shadow: inset 3px 0 0 var(--brass); }
+.savedMaps .forget { color: var(--muted); padding: 5px 11px; }
+.savedMaps .forget:hover { color: #e0857a; border-color: #e0857a; }
+#saveMap .card { width: min(440px, 100%); }
+@media (max-width: 720px) {
+  #newgame { padding: 10px; align-items: flex-end; justify-content: center; }
+  #newgame .card { padding: 14px 16px; gap: 9px; max-height: 78%; }
+  #ngAbout { display: none; }
+  .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
+  .seedForm input { padding: 9px 10px; font-size: 16px; }
+}
 kbd { font: 600 12px var(--body); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
 label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
 .badgeKey{vertical-align:middle;margin:0 2px}
@@ -276,7 +303,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     </div>
     <button id="fit" class="more" type="button" data-tip="Zoom out to show the whole map (F).">Fit map</button>
     <label class="check more" for="enemyNumbers" data-tip="Show the enemy's troop numbers. Off, you judge their strength by how thickly the dots stand."><input type="checkbox" id="enemyNumbers"> Enemy numbers</label>
-    <button id="restart" class="more" type="button" data-tip="Start a fresh battle on a new map.">New battle</button>
+    <button id="restart" class="more" type="button" data-tip="Start a fresh battle: a random map, a seed you type, or a map you saved.">New battle</button>
+    <button id="seedBtn" class="more" type="button" data-tip="This map's seed. The same seed always makes the same map. Save it to pick it again on the new-battle screen, or copy a link to it.">Map</button>
     <button id="statsBtn" class="more" type="button" data-tip="Losses on both sides by unit type and cause, and your most effective units (I)." aria-expanded="false" aria-controls="stats">Stats (I)</button>
     <button id="keysBtn" class="more" type="button" data-tip="Show every key and mouse control (?)." aria-expanded="false" aria-controls="keys">Keys (?)</button>
     <button id="help" class="more" type="button" data-tip="Quick start and the full rules.">How to play</button>
@@ -301,7 +329,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
     <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
   </div>
-  <div id="buildTag" title="Version and build">v{{VERSION}} · build {{BUILD}}</div>
+  <div id="buildTag" title="Version, build and map seed">v{{VERSION}} · build {{BUILD}} · <span class="mapSeedText"></span></div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -335,6 +363,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
       <tr><th>Version</th><td>v{{VERSION}} · build {{BUILD}} (also at the bottom of the map)</td></tr>
+      <tr><th>Map</th><td><span class="mapSeedText"></span>: the Map button in the header saves it or copies a link to it</td></tr>
       <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
   </div>
@@ -344,9 +373,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </div>
   </div>
 
-  <div class="overlay" id="intro">
+  <div class="overlay" id="intro" hidden>
     <div class="card">
-      <p class="ver">Empire of the Infantry · v{{VERSION}} · build {{BUILD}}</p>
+      <p class="ver">Empire of the Infantry · v{{VERSION}} · build {{BUILD}} · <span class="mapSeedText"></span></p>
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
@@ -374,6 +403,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Over the top</b> with <kbd>T</kbd>. Half the army leaves the line and charges the nearest enemy. The other half stays put, so your trench stays held. The chargers take heavy losses crossing open ground, and only so many of them can get at a trench at once, so numbers alone will not carry it. Every charge that reaches a trench knocks a quarter off it, win or lose, down to 40%. A wrecked trench is cheaper to cross to and gives its defenders less of an edge hand to hand, but it still shelters them from ordinary fire. Repairs start 45 seconds after the last charge and take up to three minutes. The bar under the chargers is their morale. At 30% casualties it hits zero and they fall back and rejoin. Defenders who lose about a fifth of their men while chargers are in their trench are driven out of it: they run for the end of their nearest road (or their fall-back line), taking no orders for 30 seconds, and your whole army moves up and holds the trench. A lone charge on a whole trench at even numbers will fail. What gives a charge a chance is a trench already wrecked, clearly better numbers, two armies going in together, and above all a barrage: shell bursts pin a trench down (its label says so) and its men fire far less for a few seconds, so shell it with every gun you have and go over the top while the shells are still falling. An army needs a minute to reorganise between charges. Press <kbd>T</kbd> again to call a charge off.</li>
         <li><b>Charging in the open</b> (<kbd>T</kbd> with an army that is not dug in). The whole army rushes the nearest enemy within 450, troops or a battery, faster than men crossing no man's land. Troops caught in the open that lose about a fifth of their men in the fight break and run (more if they outnumber the chargers). Chargers that lose a quarter of theirs fall back to where they set off. Infantry that reaches a battery overruns it. An army in line with an enemy battery in rifle range and no enemy troops close rushes the guns on its own, and a battery under rifle fire shoots at half its pace. The computer charges in the open too, and rushes guns it catches unprotected.</li>
         <li>Every battle starts paused so you can look over the field. <kbd>Space</kbd> pauses, <kbd>-</kbd> and <kbd>+</kbd> set the speed, the wheel zooms, <kbd>F</kbd> fits the map.</li>
+        <li><b>Maps.</b> Every map grows from a seed number, and the same seed always makes the same map. <b>New battle</b> opens the new-battle screen: a random map, a seed you type, or one of the maps you saved. The <b>Map</b> button in the header shows this map's seed and saves it (in this browser, on this device) or copies a link to it.</li>
       </ul>
       <h3>Artillery</h3>
       <ul>
@@ -495,12 +525,39 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <div id="statsBody"></div>
     </div>
   </div>
+  <div class="overlay" id="newgame" hidden>
+    <div class="card" role="dialog" aria-labelledby="ngTitle">
+      <p class="ver">Empire of the Infantry · v{{VERSION}}</p>
+      <h2 id="ngTitle">New battle</h2>
+      <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
+      <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
+      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button></div>
+      <h3>Type a seed</h3>
+      <form id="ngForm" class="row seedForm"><input id="ngInput" type="text" inputmode="numeric" maxlength="11" placeholder="e.g. 482913" autocomplete="off" aria-label="Map seed"><button type="submit">Show map</button></form>
+      <p id="ngError" class="small err" role="alert"></p>
+      <h3>Save this map</h3>
+      <form id="ngSaveForm" class="row seedForm"><input id="ngSaveName" type="text" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Name for this map"><button type="submit" id="ngSave">Save</button></form>
+      <h3>Saved maps</h3>
+      <ul id="ngSaved" class="savedMaps"></ul>
+      <p id="ngSavedNone" class="small">None yet. Saved maps are kept in this browser on this device.</p>
+    </div>
+  </div>
+  <div class="overlay" id="saveMap" hidden>
+    <div class="card" role="dialog" aria-labelledby="smTitle">
+      <h2 id="smTitle">Map <span id="smSeed"></span></h2>
+      <p class="small">The same seed always makes this map. Save it and it is listed on the new-battle screen, in this browser on this device.</p>
+      <form id="smForm" class="row seedForm"><input id="smName" type="text" maxlength="40" placeholder="Name (optional)" autocomplete="off" aria-label="Name for this map"><button class="primary" type="submit">Save</button></form>
+      <h3>Link to this map</h3>
+      <div class="row seedForm"><input id="smLink" type="text" readonly aria-label="Link to this map"><button id="smCopy" type="button">Copy link</button></div>
+      <div class="row"><button id="smCancel" type="button">Close</button><button id="smForget" type="button" hidden>Delete from saved maps</button></div>
+    </div>
+  </div>
   <div class="overlay" id="end" hidden>
     <div class="card">
       <h2 id="endTitle">Victory</h2>
       <p id="endBody"></p>
       <div id="endStats"></div>
-      <div class="row"><button class="primary" id="again" type="button">Fight again</button></div>
+      <div class="row"><button class="primary" id="again" type="button">New battle</button><button id="endSame" type="button" data-tip="Fight again on the same map, from the start.">Same map again</button><button id="endSave" type="button" data-tip="Save this map's seed so you can pick it again on the new-battle screen.">Save this map</button><span class="small mapSeedText"></span></div>
     </div>
   </div>
 </main>
