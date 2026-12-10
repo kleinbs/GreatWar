@@ -21,6 +21,7 @@
     // A town well inside each side's half, on the road with the most room.
     const road = sim.roads[Math.floor(sim.rand() * sim.roads.length)], offset = C.W * (0.2 + sim.rand() * 0.05);
     addTown(centerX - offset - 250, roadY(road, centerX - offset - 250)); addTown(centerX + offset + 250, roadY(road, centerX + offset + 250));
+    if (sim.cityRoll < C.CITY_CHANCE) makeCity(sim);
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
     const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
     for (let k = 0; k < C.DEPOTS; k++) {
@@ -30,6 +31,47 @@
       sim.depots.push({ id: k, name: (town ? town.name : DEPOT_NAMES[C.DEPOTS === 3 ? k : k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
     }
   }
+  // (Brian 12-10) "Randomly make large cities on some maps." Where the railway crosses a road nearest the middle of
+  // the map, the junction town grows into a city: a grid of streets and blocks CITY_RADIUS across, swallowing any
+  // town too close to it. It is held, sees and pays like a town, only over a wider ring and for more points.
+  // Rivers and streams are laid later and may run straight through it.
+  const CITY_NAMES = ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'];
+  function makeCity(sim) {
+    const middleOf = town => Math.abs(town.y - C.H / 2);
+    const site = sim.towns.filter(town => town.junction && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
+    if (!site) return;
+    sim.towns = sim.towns.filter(town => town === site || dist(town.x, town.y, site.x, site.y) > C.CITY_RADIUS + 320);
+    site.city = true; site.name = CITY_NAMES[Math.floor(sim.rand() * CITY_NAMES.length)];
+  }
+  // (Brian 12-10) "More roads leading in and out": side roads fan out from the square in every direction but along the
+  // main road (which already runs through), each to a main road, side road or town out in the country where one is
+  // near its far end, else to a crossroads of its own. They are ordinary side roads: quick to march on, they carry
+  // supply, and engineers can break them.
+  function makeCityRoads(sim) {
+    const city = sim.towns.find(town => town.city); if (!city) return;
+    const mainAngle = Math.atan2(roadY(nearestRoad(sim, city), city.x + 20) - roadY(nearestRoad(sim, city), city.x - 20), 40);
+    const count = C.CITY_ROADS + Math.floor(sim.rand() * 3), turn = sim.rand() * 6.28;
+    for (let k = 0; k < count; k++) {
+      let angle = turn + k * 6.283 / count + (sim.rand() - 0.5) * 0.4;
+      // Not back along the main road.
+      const offRoad = Math.abs(Math.sin(angle - mainAngle));
+      if (offRoad < 0.45) angle += (Math.sin(angle - mainAngle) >= 0 ? 1 : -1) * (0.5 - offRoad);
+      const reach = C.CITY_RADIUS + C.CITY_ROAD_REACH * (1 + sim.rand());
+      let toX = clamp(city.x + Math.cos(angle) * reach, 60, C.W - 60), toY = clamp(city.y + Math.sin(angle) * reach, 40, C.H - 40), joins = false;
+      // Bend the end onto a road or a town close by.
+      let best = null, bestDist = 260;
+      for (const road of sim.roads) for (let x = 0; x <= C.W; x += 20) { const y = roadY(road, x), d = dist(x, y, toX, toY); if (d < bestDist && dist(x, y, city.x, city.y) > C.CITY_RADIUS) { bestDist = d; best = { x, y }; } }
+      for (const lane of sim.lanes) for (const point of lane.pts) { const d = dist(point.x, point.y, toX, toY); if (d < bestDist && dist(point.x, point.y, city.x, city.y) > C.CITY_RADIUS) { bestDist = d; best = point; } }
+      for (const town of sim.towns) if (town !== city) { const d = dist(town.x, town.y, toX, toY); if (d < bestDist + 60) { bestDist = d; best = { x: town.x, y: roadY(nearestRoad(sim, town), town.x) }; } }
+      if (best) { toX = best.x; toY = best.y; joins = true; }
+      addLane(sim, 'lane', -1, layLane(sim, city.x, city.y, toX, toY), joins);
+    }
+  }
+  const nearestRoad = (sim, place) => sim.roads.reduce((best, road) => Math.abs(roadY(road, place.x) - place.y) < Math.abs(roadY(best, place.x) - place.y) ? road : best, sim.roads[0]);
+  // How close an army must come to a town (or the city, or a depot) to hold it, and how far a held one sees.
+  const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : C.TOWN_HOLD;
+  const townSight = place => place.city ? C.VIS_CITY : C.VIS_TOWN;
+  const townPoints = place => place.city ? C.CITY_POINTS : C.TOWN_POINTS;
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
   // and shells, so losing one costs a third, not everything. A depot pays only while it is whole: not wrecked by
@@ -62,7 +104,7 @@
     // Towns change hands when one side has an army there and the other has none.
     for (const place of sim.towns) {
       const sideNear = [false, false];
-      for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < C.TOWN_HOLD) { sideNear[army.side] = true; break; }
+      for (const army of sim.armies) if (army.alive && !sideNear[army.side]) for (const point of army.body) if (dist(point.x, point.y, place.x, place.y) < holdRadius(place)) { sideNear[army.side] = true; break; }
       const newHolder = sideNear[0] && !sideNear[1] ? 0 : sideNear[1] && !sideNear[0] ? 1 : place.owner;
       if (newHolder !== place.owner) {
         if (place.owner >= 0) sim.events.push({ t: sim.time, side: place.owner, text: 'town of ' + place.name + ' has been lost to the enemy', big: true, x: place.x, y: place.y, town: place.id });

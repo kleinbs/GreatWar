@@ -19,7 +19,7 @@
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
-      for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 130) return true;
+      for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + (place.city ? C.CITY_RADIUS + 40 : 130)) return true;
       for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 40) return true;
       return false;
     };

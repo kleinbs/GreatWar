@@ -20,7 +20,7 @@
     }
     for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
     for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
-    for (const place of sim.towns || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
+    for (const place of sim.towns || []) if (place.owner === side) stamp(place.x, place.y, townSight(place));
     for (const place of sim.depots || []) if (place.owner === side) stamp(place.x, place.y, C.VIS_TOWN);
     for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
     sim.roadSight = sim.roadSight || [[], []];

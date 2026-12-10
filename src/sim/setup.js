@@ -87,9 +87,10 @@
     buildNav(sim);
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
+    sim.cityRoll = seededRandom(((seed || 1) * 2246822519 + 31) >>> 0)();   // its own roll, so maps without a city are unchanged
     makeRail(sim);
     makeWater(sim, seed);                 // rivers and streams (some battles have none), and bridges where the roads cross
-    sim.makingMap = true; makeLanes(sim); sim.makingMap = false;
+    sim.makingMap = true; makeLanes(sim); makeCityRoads(sim); sim.makingMap = false;
     if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
     makeForests(sim);
     // Every army starts on a road, in column, the first ones furthest forward.

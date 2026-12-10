@@ -73,8 +73,7 @@
       total += arriving;
     }
     // Towns pay their holder with every convoy.
-    const townsHeld = sim.towns.filter(t => t.owner === side).length;
-    sim.points[side] += townsHeld * C.TOWN_POINTS;
+    for (const town of sim.towns) if (town.owner === side) sim.points[side] += townPoints(town);
     const bonus = railBonus(sim, side);
     if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }

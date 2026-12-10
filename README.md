@@ -67,6 +67,12 @@ Every 30 seconds an off-map base sends reinforcements to each army, up to its ca
 
 A railway runs north to south with three rail depots on it. Each depot adds a third to its holder's reinforcements and shells. A supply train runs in to each paying depot before every reinforcement, and rifles and shells can destroy it: a train lost on the way in costs its depot's share. Every five to nine minutes each side also gets an armoured train, which stops to fire a short-range cannon at troops it can see and pulls back when it has fought long enough. Towns on the map pay points to whoever holds them.
 
+About one battle in three has a large city where the railway crosses a road near the middle of the map: a grid of streets and blocks several times the size of a town, with boulevards, a square, a cathedral, a town hall, a prefecture round its courtyard, domed law courts, barracks, a market hall, a park, a big station and works beside the track. Four to six side roads fan out of the city to the roads and towns around it, so it is the hub of the map: they are real roads, quick to march on, they carry supply and engineers can break them. Rivers and streams can run straight through it. The city is held like a town, but an army only has to be within 330 of its centre, it sees further (440), and it pays 36 points a convoy, three towns' worth. Shells bring its buildings down one by one like any other.
+
+![A battle round a large city on a river: trenches along its edge and roads fanning out in every direction](docs/screenshots/27-large-city.jpg)
+
+![Close up of a city under fire: the cathedral, town hall, prefecture, law courts and park, with trenches dug through the streets and blocks shelled to rubble](docs/screenshots/28-city-landmarks.jpg)
+
 ![An enemy armoured train shelling a dug-in army beside the railway](docs/screenshots/15-armoured-train.jpg)
 
 ![The burnt-out wreck of a supply train shot up by riflemen beside the track](docs/screenshots/16-supply-train-wrecked.jpg)

@@ -117,7 +117,7 @@ const AI = (() => {
   // the errand of another of our armies. Towns pay points, and the ones on the railway sit on the track.
   function pickTown(ai, army, mine, foes) {
     const sim = ai.sim; let best = null, bestScore = Infinity;
-    const sites = sim.towns.map(site => ({ id: site.id, x: site.x, y: site.y, owner: site.owner, junction: site.junction, depot: sim.depots.some(depot => depot.town === site.id) }))
+    const sites = sim.towns.map(site => ({ id: site.id, x: site.x, y: site.y, owner: site.owner, junction: site.junction, city: site.city, depot: sim.depots.some(depot => depot.town === site.id) }))
       .concat(sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 100 + depot.id, x: depot.x, y: depot.y, owner: depot.owner, depot: true })));
     for (const site of sites) {
       if (site.owner === ai.side) continue;
@@ -125,7 +125,7 @@ const AI = (() => {
       if (mine.some(friend => friend !== army && friend.ai.town === site.id)) continue;
       const myDist = Sim.dist(army.x, army.y, site.x, site.y); if (myDist > 1300) continue;
       if (foeDist(foes, site.x, site.y) < 420) continue;
-      const score = myDist - (site.depot ? 600 : site.junction ? 250 : 0);     // depots decide who runs the railway
+      const score = myDist - (site.depot ? 600 : site.city ? 400 : site.junction ? 250 : 0);     // depots decide who runs the railway; the city pays most
       if (score < bestScore) { bestScore = score; best = site; }
     }
     return best;
@@ -382,7 +382,7 @@ const AI = (() => {
     for (const army of mine) {
       if (army.parent || army.charge || army.leaving > 0 || army.order || army.digging) continue;
       // An army dug in at a town stays to hold it. Any other comes out and moves on.
-      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < C.TOWN_HOLD)) Sim.entrench(sim, army); continue; }
+      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) Sim.entrench(sim, army); continue; }
       const town = pickTown(ai, army, mine, []);
       if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; Sim.orderMove(sim, army, town.x - forward * 60, town.y, true); continue; }
       const x = Math.max(260, Math.min(C.W - 260, army.x + forward * 500));
