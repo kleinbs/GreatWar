@@ -69,6 +69,20 @@
     for (const dot of party.dots) army.dots.push(dot);
     party.dots = []; party.alive = false; party.mergedInto = army.id; party.charge = null; army.assaultPartyId = null;
   }
+  // (Playtest 16) A beaten charging party falls back as a line as wide as the trench it charged, so one end of it can
+  // sweep through the next enemy trench along. While it falls back, its line closes up narrower until it cuts no
+  // enemy line; the men go back the same way, only bunched up.
+  function retreatClear(sim, army) {
+    if (army.mode !== 'line') return;
+    const enemyLines = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.mode === 'line' && !enemy.charge && !enemy.rout && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 100);
+    if (!enemyLines.length) return;
+    const oldBody = army.body.slice(), cuts = () => { computeBody(army); return enemyLines.some(enemy => linesCross(army.body, enemy.body)); };
+    if (cuts()) {
+      const minWidth = naturalWidth(army.dots.length) * C.RETREAT_MIN_WIDTH;
+      while (army.width > minWidth) { army.width = Math.max(minWidth, army.width * 0.85); if (!cuts()) break; }
+    }
+    army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
+  }
   function updateCharge(sim, army, dt, speed) {
     const attack = army.charge, home = attack.home;
     const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
@@ -87,7 +101,7 @@
         if (parentArmy) rejoin(sim, army, parentArmy);
         else if (attack.open) army.charge = null;                       // an open-field charge falls back to where it set off
         else { army.charge = null; army.parent = null; army.name = army.name.replace(' assault', ' remnant'); }   // nothing left to go back to
-      } else { army.x += dx / distance * step; army.y += dy / distance * step; }
+      } else { army.x += dx / distance * step; army.y += dy / distance * step; retreatClear(sim, army); }
       return;
     }
     if (attack.phase === 'take') {

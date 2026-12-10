@@ -17,7 +17,7 @@
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
-  let armed = null;              // 'dig' | 'connect' | 'draw': what the next click or drag on the map will do
+  let armed = null;              // 'dig' | 'draw' | 'fallback' | ...: what the next click or drag on the map will do
   const cam = { x: C.W / 2, y: C.H / 2, scale: 1 };
   let viewWidth = 0, viewHeight = 0, pixelRatio = 1;
   const toasts = [];

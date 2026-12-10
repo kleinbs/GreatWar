@@ -35,6 +35,8 @@
     TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
     LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
     STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
+    TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
     CLEAR: 100,                // trenches and lines keep at least this far from any enemy formation
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
@@ -318,6 +320,7 @@
     ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
     ENG_ROAD_MAX: 1800,        // longest road one order can lay
     ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    CUT_ROAD_PULSE: 1.8,       // (Brian 12-10) seconds for one pulse of the red glow on your cut-off roads (guess)
     ENG_END_SNAP: 120,         // and ends on the end of a bridge or pontoon, or on another road, this close to where you drop it (guess)
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
@@ -360,6 +363,7 @@
     RUBBLE_NEAR: 18,           // a shell landing this close to a building (not on it) counts as one hit
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
     // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
+    RETREAT_MIN_WIDTH: 0.25,   // (playtest 16) a charging party falling back closes up to this share of its natural width, at most, to clear enemy lines
     RUIN_ST: 20,               // size of the squares the rubble is kept in
     RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
     RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)

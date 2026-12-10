@@ -18,7 +18,7 @@
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
-  let armed = null;              // 'dig' | 'connect' | 'draw': what the next click or drag on the map will do
+  let armed = null;              // 'dig' | 'draw' | 'fallback' | ...: what the next click or drag on the map will do
   const cam = { x: C.W / 2, y: C.H / 2, scale: 1 };
   let viewWidth = 0, viewHeight = 0, pixelRatio = 1;
   const toasts = [];
@@ -927,6 +927,17 @@
     }
     ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
   }
+  // (Brian 12-10) Your roads that are cut off from your supply glow a soft, pulsing red. Only your own: the map never
+  // shows which of the enemy's roads are cut.
+  function drawCutRoads(now) {
+    const cut = Sim.cutRoads(sim, 0), net = sim.net; if (!cut || !cut.includes(1)) return;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
+    ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
+    for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
+    ctx.strokeStyle = 'rgba(214,48,38,' + (0.05 + 0.13 * pulse).toFixed(3) + ')'; ctx.lineWidth = 13; ctx.stroke();
+    ctx.strokeStyle = 'rgba(232,70,56,' + (0.08 + 0.17 * pulse).toFixed(3) + ')'; ctx.lineWidth = 4.5; ctx.stroke();
+    ctx.restore();
+  }
   // Broken stretches: torn-up road, craters and spoil, once you have seen them.
   function drawBreaks() {
     for (const roadBreak of sim.breaks) {
@@ -1252,6 +1263,7 @@
     ctx.lineCap = 'butt';
     drawLanes();
     drawBreaks();
+    drawCutRoads(now);
     drawBridges();
     drawMarks();
     drawTracks();
@@ -1438,6 +1450,10 @@
     if (drag && drag.stroke) {
       ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 3 / cam.scale; ctx.lineJoin = 'round'; ctx.beginPath();
       drag.stroke.forEach((point, i) => i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke();
+      // Where an end of the stroke will snap onto another of your trenches (the stroke is drawn a little in front of the line).
+      const front = drag.army.depth / 2 + 7, back = point => ({ x: point.x - Math.cos(drag.army.facing) * front, y: point.y - Math.sin(drag.army.facing) * front });
+      const joins = [drag.stroke[0], drag.stroke[drag.stroke.length - 1]].map(point => { const end = back(point); return Sim.trenchEndSnap(sim, drag.army, end.x, end.y); }).filter(Boolean);
+      drawJoins(joins, drag.touch);
     }
     drawPlan(now);
     // Handles for reshaping the selected trench.
@@ -1447,7 +1463,7 @@
       const b = trenchArmy.bend;
       if (dragging && drag.moved) {
         // The trench as it would be dug: gold if it can go there, a red line through the handles if the enemy is too close.
-        if (drag.geom) { const h = Sim.trenchHold(drag.geom, drag.army.dots.length); drawTrench(drag.geom, 1, 0.95, holdColour(h)); holdTag(drag.geom, h); }
+        if (drag.geom) { const h = Sim.trenchHold(drag.geom, drag.army.dots.length); drawTrench(drag.geom, 1, 0.95, holdColour(h)); holdTag(drag.geom, h); drawJoins(drag.geom.joins, drag.touch); }
         else {
           ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2.5 / cam.scale; ctx.setLineDash([7 / cam.scale, 5 / cam.scale]); ctx.beginPath();
           drag.pts.forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
@@ -1520,6 +1536,15 @@
   function handleArmy() {
     const list = selectedArmies();
     return list.length === 1 && list[0].bend && list[0].mode === 'line' && list[0].leaving <= 0 ? list[0] : null;
+  }
+  // (Brian 12-10) A green ring where a trench end will snap onto another of your trenches, with a label saying which.
+  function drawJoins(joins, touch) {
+    const size = 1 / cam.scale, lift = touch ? 46 * size : 24 * size;
+    for (const join of joins || []) {
+      ctx.strokeStyle = '#7fe07a'; ctx.lineWidth = 3 * size; ctx.beginPath(); ctx.arc(join.x, join.y, 13 * size, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#7fe07a'; ctx.beginPath(); ctx.arc(join.x, join.y, 5 * size, 0, 7); ctx.fill();
+      previewLabel('Joins ' + (join.name.startsWith('the ') ? join.name : join.name + '\'s trench'), join.x, join.y - lift, '#c8f5c0');
+    }
   }
   function handlePos(army, handleIndex, bends) {
     const faceX = Math.cos(army.facing), faceY = Math.sin(army.facing);
@@ -1920,10 +1945,9 @@
     if (guns.length) $('pBody').innerHTML += ' · with ' + guns.length + (guns.length === 1 ? ' battery' : ' batteries');
     const allIn = armies.every(army => army.entrenched), anyDig = armies.some(army => army.digging);
     $('marchDig').hidden = armies.every(army => army.entrenched || army.charge);
-    $('bend').hidden = !armies.some(army => army.bend && army.leaving <= 0);
     $('pTip').hidden = !handleArmy();
     $('hint').hidden = !armed;
-    $('connect').hidden = $('drawShape').hidden = !handleArmy();
+    $('drawShape').hidden = !handleArmy();
     const charging = armies.some(army => army.charge || Sim.detOf(sim, army));
     const inOpen = armies.some(army => !army.entrenched && !army.digging && !army.engineer);
     const canGo = armies.some(army => army.leaving <= 0 && !army.parent && (army.entrenched || army.digging ? army.mode === 'line' && army.near && army.nearDist < C.CHARGE_RANGE : (army.near && army.nearDist < C.OPEN_CHARGE_RANGE) || (army.gunNear && army.gunDist < C.OPEN_CHARGE_RANGE)));
@@ -2094,16 +2118,14 @@
     }
     refreshPanel();
   }
-  function cmdBend() { selectedArmies().forEach(army => Sim.bendToEnemy(sim, army)); refreshPanel(); }
   const ARM_HINT = {
     dig: 'Click the map where the army should march and dig in · the gold line shows where the trench will go · click an old trench to move into it · Esc cancels',
     fallback: 'Click an old trench, or any spot, for this army to fall back to and dig in when it is driven out or told to retreat · click the army itself to clear it · Esc cancels',
-    connect: 'Click the friendly trench to connect this one to · Esc cancels',
     draw: 'Drag along the map to draw the shape of the trench · Esc cancels',
     fire: 'Click an enemy army, an enemy battery or a spot on the map for the guns to shell · Esc cancels',
     plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels'
   };
-  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', connect: 'CONNECT', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
+  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
@@ -2124,7 +2146,7 @@
     $('planBtn').setAttribute('aria-pressed', armed === 'plan');
     $('marchDig').setAttribute('aria-pressed', armed === 'dig');
     $('gMarch').setAttribute('aria-pressed', armed === 'dig'); $('gFire').setAttribute('aria-pressed', armed === 'fire');
-    $('connect').setAttribute('aria-pressed', armed === 'connect'); $('fallback').setAttribute('aria-pressed', armed === 'fallback');
+    $('fallback').setAttribute('aria-pressed', armed === 'fallback');
     $('drawShape').setAttribute('aria-pressed', armed === 'draw');
     canvas.style.cursor = armed ? 'cell' : ''; occupyCursor = false;
     $('hint').textContent = armed ? (ENG_HINT[armed] || ARM_HINT[armed]) : HINT;
@@ -2170,7 +2192,13 @@
     const strokeStart = Math.min(...thinned.map(sideways)), strokeEnd = Math.max(...thinned.map(sideways));
     const oldPoints = army.bend.map((bendValue, k) => { const handle = handlePos(army, k, army.bend); return { x: handle.x - faceX * front, y: handle.y - faceY * front }; });
     const shape = oldPoints.filter(point => sideways(point) < strokeStart - 30).concat(thinned, oldPoints.filter(point => sideways(point) > strokeEnd + 30));
-    if (!Sim.shapeTo(sim, army, shape)) toast(NO_SHAPE);
+    shapeTrench(army, shape);
+  }
+  // Reshape a trench, and say so when an end snapped onto another of your trenches.
+  function shapeTrench(army, shape) {
+    const result = Sim.shapeTo(sim, army, shape);
+    if (!result) { toast(NO_SHAPE); return; }
+    if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
   }
   function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { Sim.halt(sim, army); queue.delete(army.id); }); selectedGuns().forEach(gun => { gun.order = null; gun.next = null; }); refreshPanel(); }
   // FILE ui/store.js : the store panel, buying, and quick orders for guns and aircraft.
@@ -2631,7 +2659,7 @@
     if (!drag) return;
     const gesture = drag; drag = null;
     const worldPos = toWorld(gesture.cx, gesture.cy);
-    if (gesture.handle != null) { if (gesture.moved && gesture.army.alive && !Sim.shapeTo(sim, gesture.army, gesture.pts)) toast(NO_SHAPE); refreshPanel(); return; }
+    if (gesture.handle != null) { if (gesture.moved && gesture.army.alive) shapeTrench(gesture.army, gesture.pts); refreshPanel(); return; }
     if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
     if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
       if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
@@ -2664,12 +2692,6 @@
       arm(null); refreshPanel(); return;
     }
     if (!$('store').hidden && gesture.button === 0) toggleStore(false);
-    if (armed === 'connect' && gesture.button === 0) {
-      const a = selectedArmies()[0], b = armyAt(worldPos.x, worldPos.y);
-      if (a && b && b !== a) { if (!Sim.connect(sim, a, b)) toast('Those two trenches cannot be joined. Both must be dug in, with their ends within reach of each other.'); }
-      else toast('Click another of your dug-in armies to connect to it.');
-      arm(null); refreshPanel(); return;
-    }
     // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
     // unless it lands on one of your own units, which selects it instead.
     const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
@@ -2980,7 +3002,6 @@
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
   $('marchDig').addEventListener('click', () => arm('dig'));
-  $('connect').addEventListener('click', () => arm('connect'));
   $('drawShape').addEventListener('click', () => arm('draw'));
   $('charge').addEventListener('click', cmdCharge);
   $('retreat').addEventListener('click', cmdRetreat);
@@ -3004,7 +3025,6 @@
   $('gStorm').addEventListener('click', () => cmdStorm());
   $('gFree').addEventListener('click', cmdFreeFire);
   $('gHalt').addEventListener('click', cmdHalt);
-  $('bend').addEventListener('click', cmdBend);
   $('planBtn').addEventListener('click', () => planStart());
   $('planPanel').addEventListener('click', e => {
     const b = e.target.closest('[data-barrage]'); if (b) { planBarrage(b.dataset.barrage); return; }
@@ -3073,7 +3093,6 @@
     else if (k === 'e') cmdEntrench();
     else if (k === 'h') cmdHalt();
     else if (k === 'g') arm('dig');
-    else if (k === 'l') { if (handleArmy()) arm('connect'); }
     else if (k === 'r') { if (handleArmy()) arm('draw'); }
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
@@ -3086,7 +3105,6 @@
     else if (k === 'j') arm('roadwork');
     else if (k === 'u') arm('trench');
     else if (k === 'y') arm('depot');
-    else if (k === 'c') cmdBend();
     else if (k === 'f') fit();
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {

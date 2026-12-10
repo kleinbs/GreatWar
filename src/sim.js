@@ -43,6 +43,8 @@ const Sim = (() => {
     TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
     LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
     STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
+    TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
     CLEAR: 100,                // trenches and lines keep at least this far from any enemy formation
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
@@ -326,6 +328,7 @@ const Sim = (() => {
     ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
     ENG_ROAD_MAX: 1800,        // longest road one order can lay
     ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    CUT_ROAD_PULSE: 1.8,       // (Brian 12-10) seconds for one pulse of the red glow on your cut-off roads (guess)
     ENG_END_SNAP: 120,         // and ends on the end of a bridge or pontoon, or on another road, this close to where you drop it (guess)
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
@@ -368,6 +371,7 @@ const Sim = (() => {
     RUBBLE_NEAR: 18,           // a shell landing this close to a building (not on it) counts as one hit
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
     // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
+    RETREAT_MIN_WIDTH: 0.25,   // (playtest 16) a charging party falling back closes up to this share of its natural width, at most, to clear enemy lines
     RUIN_ST: 20,               // size of the squares the rubble is kept in
     RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
     RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)
@@ -675,7 +679,10 @@ const Sim = (() => {
       const stronger = men[0] >= men[1] ? 0 : 1, weaker = 1 - stronger;
       const contestNow = men[weaker] > 0 && men[weaker] >= men[stronger] * C.CONTEST_SHARE;
       // What the place should become: contested, held by a side, or (nobody there) left as it is.
-      const target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      let target = contestNow ? 'contested' : men[stronger] > 0 ? stronger : null;
+      // (Playtest 18) A contest that both sides have walked away from ends after CONTEST_DELAY: the place goes back to
+      // the side that held it before (it used to stay contested, paying nobody, for ever).
+      if (target === null && place.contested) target = place.owner;
       const current = place.contested ? 'contested' : place.owner;
       if (target === null || target === current) { place.pendingTarget = null; return; }
       // A plain capture with no contest either side of it happens at once; into or out of a contest waits.
@@ -1892,6 +1899,22 @@ const Sim = (() => {
       const startJoin = nearestOther(xs[ids[0]], ys[ids[0]], keys[ids[0]], C.LANE_JOIN); if (startJoin >= 0) link(ids[0], startJoin);
       if (lane.joinEnd && ids.length === lane.pts.length) { const last = ids[ids.length - 1], endJoin = nearestOther(xs[last], ys[last], keys[last], C.LANE_JOIN); if (endJoin >= 0) link(last, endJoin); }
     }
+    // (Brian 12-10) A side road that crosses another road meets it where they cross.
+    for (const lane of sim.lanes) {
+      const ids = laneNodes.get(lane.id); if (!ids) continue;
+      for (let k = 1; k < ids.length; k++) {
+        const from = ids[k - 1], to = ids[k], fromPoint = { x: xs[from], y: ys[from] }, toPoint = { x: xs[to], y: ys[to] };
+        for (const other of nodesNear(net, xs[to], ys[to], C.LANE_STEP + C.NET_STEP + 10)) {
+          if (keys[other] === keys[to]) continue;
+          for (const next of links[other]) {
+            if (keys[next] !== keys[other] || crossingAt(fromPoint, toPoint, { x: xs[other], y: ys[other] }, { x: xs[next], y: ys[next] }) === null) continue;
+            let pair = null, pairDist = Infinity;
+            for (const mine of [from, to]) for (const theirs of [other, next]) { const gap = dist(xs[mine], ys[mine], xs[theirs], ys[theirs]); if (gap < pairDist) { pairDist = gap; pair = [mine, theirs]; } }
+            link(pair[0], pair[1]);
+          }
+        }
+      }
+    }
     // Rivers: a link over a river is a bridge, and carries supply only while the bridge stands. A link over a
     // river with no bridge (a side road ending on the far bank) is no link at all.
     net.bridgeLinks = new Map();
@@ -2029,6 +2052,29 @@ const Sim = (() => {
       if (top > 0) { share += top; open.push(r); }
     });
     return { share: sim.roads.length ? share / sim.roads.length : 1, open, best };
+  }
+  // (Brian 12-10) Which road points are cut off for a side: no supply from any of its main roads gets there, and the
+  // point lies on its side of the fighting (nearer one of its own armies than any enemy army), so the roads behind
+  // the enemy's lines are not counted. Returns a Uint8Array over sim.net's points (1 = cut off), worked out afresh
+  // whenever the supply is. The enemy's engineer roads are left out (you may not have seen them).
+  function cutRoads(sim, side) {
+    const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!net || !perRoad) return null;
+    sim.cutRoadsFor = sim.cutRoadsFor || [null, null];
+    const cached = sim.cutRoadsFor[side]; if (cached && cached.at === sim.supplyAt && cached.net === net) return cached.cut;
+    const count = net.xs.length, cut = new Uint8Array(count);
+    const theirs = new Set(sim.lanes.filter(lane => lane.kind === 'engineer' && lane.side === 1 - side).map(lane => 'l' + lane.id));
+    const lines = sim.armies.filter(army => army.alive && !army.charge && army.body.length);
+    for (let i = 0; i < count; i++) {
+      if (theirs.has(net.keys[i]) || perRoad.some(reach => reach.quality[i] > 0)) continue;
+      let own = Infinity, enemy = Infinity;
+      for (const army of lines) for (const point of army.body) {
+        const gap = (point.x - net.xs[i]) ** 2 + (point.y - net.ys[i]) ** 2;
+        if (army.side === side) { if (gap < own) own = gap; } else if (gap < enemy) enemy = gap;
+      }
+      if (own < enemy) cut[i] = 1;
+    }
+    sim.cutRoadsFor[side] = { at: sim.supplyAt, net, cut };
+    return cut;
   }
   // The way along the roads from a main road's head on this side's edge to a road point, as a list of points.
   function supplyPath(sim, side, best) {
@@ -2482,6 +2528,12 @@ const Sim = (() => {
     army.x += -Math.sin(army.facing) * (from + to) / 2; army.y += Math.cos(army.facing) * (from + to) / 2;
     army.width = to - from; if (army.bend) army.bend = newBend; army.pin = null;
   }
+  // (Brian 12-10) Two trenches that meet end to end, tip to tip, are joined, not crossing: neither gives anything up.
+  function endToEnd(body, friendBody, i, along) {
+    const x = body[i].x + (body[i + 1].x - body[i].x) * along, y = body[i].y + (body[i + 1].y - body[i].y) * along;
+    const nearTip = line => Math.min(dist(x, y, line[0].x, line[0].y), dist(x, y, line[line.length - 1].x, line[line.length - 1].y)) < C.TRENCH_JOIN_TIP;
+    return nearTip(body) && nearTip(friendBody);
+  }
   // Two friendly trenches never run through each other: this one gives up the shorter part beyond the crossing.
   function trimFriendly(sim, army) {
     for (let pass = 0; pass < 3; pass++) {
@@ -2491,7 +2543,7 @@ const Sim = (() => {
         const friendBody = friend.digAt && friend.laidBody ? friend.laidBody : friend.body;
         for (let i = 0; i + 1 < pointCount && cut === null; i++) for (let j = 0; j + 1 < friendBody.length; j++) {
           const along = crossingAt(body[i], body[i + 1], friendBody[j], friendBody[j + 1]);
-          if (along !== null) { cut = ((i + along) / (pointCount - 1) - 0.5) * army.width; break; }
+          if (along !== null && !endToEnd(body, friendBody, i, along)) { cut = ((i + along) / (pointCount - 1) - 0.5) * army.width; break; }
         }
         if (cut !== null) break;
       }
@@ -2614,6 +2666,15 @@ const Sim = (() => {
   // so it can never touch or cross their line. With `dry` nothing changes and the outcome is only returned.
   function shapeTo(sim, army, points, dry) {
     if (!army.alive || army.leaving > 0 || army.charge || !(army.entrenched || army.digging) || army.digAt || !points || points.length < 2) return null;
+    // (Brian 12-10) An end moved close to the open end of another of your trenches snaps onto it, so the two join.
+    // An end left where it was stays put, so dragging the middle of a trench never makes an end jump.
+    const joins = []; points = points.slice();
+    for (const index of [0, points.length - 1]) {
+      const point = points[index];
+      if ([-1, 1].some(endSign => { const end = endPoint(army, endSign); return dist(end.x, end.y, point.x, point.y) < 3; })) continue;
+      const snap = trenchEndSnap(sim, army, point.x, point.y);
+      if (snap) { points[index] = { x: snap.x, y: snap.y }; joins.push(Object.assign({ endSign: index === 0 ? -1 : 1 }, snap)); }
+    }
     const first = points[0], last = points[points.length - 1], length = dist(first.x, first.y, last.x, last.y);
     if (length < 20) return null;
     const rightX = (last.x - first.x) / length, rightY = (last.y - first.y) / length, frontX = rightY, frontY = -rightX, facing = Math.atan2(frontY, frontX);
@@ -2630,7 +2691,14 @@ const Sim = (() => {
     }
     const candidate = { id: army.id, side: army.side, x: centerX, y: centerY, facing, width: newWidth, depth: army.depth, bend: bend, pin: null, mode: 'line', body: [], alive: true, clear: C.SHAPE_CLEAR, entrenched: army.entrenched, digging: army.digging, leaving: 0, charge: null };
     candidate.bend = limitBend(sim, candidate, bend);
+    // A trench too long for the army is dug shorter: keep it on the end that joins another trench.
+    if (joins.length) {
+      const end = endPoint(candidate, joins[0].endSign);
+      candidate.x += joins[0].x - end.x; candidate.y += joins[0].y - end.y;
+      for (let k = joins.length - 1; k >= 0; k--) { const reached = endPoint(candidate, joins[k].endSign); if (dist(reached.x, reached.y, joins[k].x, joins[k].y) > C.TRENCH_JOIN_TIP / 2) joins.splice(k, 1); }
+    }
     trimFriendly(sim, candidate);
+    for (let k = joins.length - 1; k >= 0; k--) { const reached = endPoint(candidate, joins[k].endSign); if (dist(reached.x, reached.y, joins[k].x, joins[k].y) > C.TRENCH_JOIN_TIP / 2) joins.splice(k, 1); }
     const steps = Math.max(8, Math.ceil(candidate.width / 25));
     for (let k = 0; k <= steps; k++) {
       const lateral = (k / steps - 0.5) * candidate.width, bendOffset = bendAt(candidate, lateral), x = candidate.x + rightX * lateral + frontX * bendOffset, y = candidate.y + rightY * lateral + frontY * bendOffset;
@@ -2645,7 +2713,7 @@ const Sim = (() => {
       const startClear = enemyClear(sim, army.side, x0, y0, true, true);                    // (already that close: it may still pull away)
       for (let walked = 25; walked < walkLength; walked += 25) if (enemyClear(sim, army.side, x0 + (x1 - x0) * walked / walkLength, y0 + (y1 - y0) * walked / walkLength, true, true) < Math.min(40, startClear - 1)) return null;
     }
-    const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend };
+    const result = { x: candidate.x, y: candidate.y, facing, width: candidate.width, depth: army.depth, bend: candidate.bend, joins: joins.map(join => ({ x: join.x, y: join.y, name: join.name })) };
     if (dry) return result;
     army.x = candidate.x; army.y = candidate.y; army.facing = facing; army.width = candidate.width; army.bend = candidate.bend; army.pin = null; army.clear = C.SHAPE_CLEAR;
     redig(army); computeBody(army);
@@ -2664,6 +2732,20 @@ const Sim = (() => {
     return { x: army.x - Math.sin(army.facing) * endSign * army.width / 2 + Math.cos(army.facing) * offset, y: army.y + Math.cos(army.facing) * endSign * army.width / 2 + Math.sin(army.facing) * offset };
   }
 
+  // (Brian 12-10) The open end of another of your trenches (a dug-in army, or an empty old or reserve trench) close
+  // to (x, y), for a trench end to snap onto: { x, y, name } or null. An end that already meets another trench is
+  // not open. Charge parties and the army's own trench are left out.
+  function trenchEndSnap(sim, army, x, y) {
+    const trenches = friendTrenches(sim, army).filter(friend => !friend.parent).concat(sim.works.filter(work => work.side === army.side || work.side == null));
+    let best = null, bestDist = C.TRENCH_END_SNAP;
+    for (const other of trenches) for (const endSign of [-1, 1]) {
+      const end = endPoint(other, endSign), gap = dist(end.x, end.y, x, y);
+      if (gap >= bestDist) continue;
+      if (trenches.some(third => third !== other && (() => { const point = closestOnLine(third, end.x, end.y); return dist(point.x, point.y, end.x, end.y) < C.TRENCH_JOIN_TIP; })())) continue;
+      bestDist = gap; best = { x: end.x, y: end.y, name: other.name ? other.name : other.reserve ? 'the reserve trench' : 'the old trench' };
+    }
+    return best;
+  }
   // Stretch and bend the nearest end of trench `a` until it meets the nearest end of trench `b`.
   function connect(sim, army, partner) {
     const usable = trench => trench && trench.alive && trench.mode === 'line' && (trench.entrenched || trench.digging) && trench.leaving <= 0 && !trench.charge;
@@ -2764,6 +2846,20 @@ const Sim = (() => {
     for (const dot of party.dots) army.dots.push(dot);
     party.dots = []; party.alive = false; party.mergedInto = army.id; party.charge = null; army.assaultPartyId = null;
   }
+  // (Playtest 16) A beaten charging party falls back as a line as wide as the trench it charged, so one end of it can
+  // sweep through the next enemy trench along. While it falls back, its line closes up narrower until it cuts no
+  // enemy line; the men go back the same way, only bunched up.
+  function retreatClear(sim, army) {
+    if (army.mode !== 'line') return;
+    const enemyLines = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.mode === 'line' && !enemy.charge && !enemy.rout && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 100);
+    if (!enemyLines.length) return;
+    const oldBody = army.body.slice(), cuts = () => { computeBody(army); return enemyLines.some(enemy => linesCross(army.body, enemy.body)); };
+    if (cuts()) {
+      const minWidth = naturalWidth(army.dots.length) * C.RETREAT_MIN_WIDTH;
+      while (army.width > minWidth) { army.width = Math.max(minWidth, army.width * 0.85); if (!cuts()) break; }
+    }
+    army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
+  }
   function updateCharge(sim, army, dt, speed) {
     const attack = army.charge, home = attack.home;
     const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
@@ -2782,7 +2878,7 @@ const Sim = (() => {
         if (parentArmy) rejoin(sim, army, parentArmy);
         else if (attack.open) army.charge = null;                       // an open-field charge falls back to where it set off
         else { army.charge = null; army.parent = null; army.name = army.name.replace(' assault', ' remnant'); }   // nothing left to go back to
-      } else { army.x += dx / distance * step; army.y += dy / distance * step; }
+      } else { army.x += dx / distance * step; army.y += dy / distance * step; retreatClear(sim, army); }
       return;
     }
     if (attack.phase === 'take') {
@@ -5040,10 +5136,10 @@ const Sim = (() => {
   // FILE sim/end.js : closes the Sim module and lists the functions the AI and UI may call.
   const strength = (sim, side) => sim.armies.reduce((total, army) => total + (army.alive && army.side === side ? army.dots.length : 0), 0);
 
-  return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, heightAt, rangeOf, highGround, route, paceAt, onRoad,
+  return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, trenchEndSnap, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
-    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
+    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };
 })();
