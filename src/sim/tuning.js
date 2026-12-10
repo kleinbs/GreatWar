@@ -307,6 +307,7 @@
     ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
     ENG_ROAD_MAX: 1800,        // longest road one order can lay
     ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    ENG_END_SNAP: 120,         // and ends on the end of a bridge or pontoon, or on another road, this close to where you drop it (guess)
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
     BREAK_LEN: 110,            // length of road one break wrecks

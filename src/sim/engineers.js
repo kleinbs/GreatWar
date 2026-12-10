@@ -25,6 +25,31 @@
   }
   const depotNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const depot of sim.depots) { const d = dist(depot.x, depot.y, x, y); if (d < bestDist) { bestDist = d; best = depot; } } return best; };
 
+  // (Brian 12-10) Where a new road should end when it is dragged to (x, y): it snaps onto the end of a bridge or
+  // pontoon close by, or else onto another road close by, so that it joins it. Dropped on the river at a bridge, it
+  // takes the bridge's end on the start's side. Bridges and roads the enemy built are left out (fog of war).
+  // Returns { x, y, bridge } or { x, y, road } or null (no snap: the road ends where it was dropped).
+  function snapRoadEnd(sim, side, start, x, y) {
+    let best = null, bestDist = C.ENG_END_SNAP;
+    const onRiver = waterAt(sim, x, y) === 2;
+    for (const bridge of sim.bridges || []) {
+      if (bridge.kind === 'rail' || (bridge.kind === 'pontoon' && bridge.side >= 0 && bridge.side !== side)) continue;
+      const reach = pointSegmentDist(x, y, bridge.ends[0], bridge.ends[1]); if (reach >= bestDist) continue;
+      const from = onRiver ? start : { x, y };
+      const end = dist(from.x, from.y, bridge.ends[0].x, bridge.ends[0].y) <= dist(from.x, from.y, bridge.ends[1].x, bridge.ends[1].y) ? bridge.ends[0] : bridge.ends[1];
+      bestDist = reach; best = { x: end.x, y: end.y, bridge };
+    }
+    if (best) return best;
+    const net = sim.net; if (!net) return null;
+    const startKey = start.key || (roadPointNear(sim, start.x, start.y, 30) || {}).key;
+    const theirs = new Set(sim.lanes.filter(lane => lane.side === 1 - side && lane.kind === 'engineer').map(lane => 'l' + lane.id));
+    for (const i of nodesNear(net, x, y, C.ENG_END_SNAP)) {
+      if (net.broken[i] || net.keys[i] === startKey || theirs.has(net.keys[i])) continue;
+      if (dist(net.xs[i], net.ys[i], start.x, start.y) < 120) continue;
+      const d = dist(net.xs[i], net.ys[i], x, y); if (d < bestDist) { bestDist = d; best = { x: net.xs[i], y: net.ys[i], road: net.keys[i] }; }
+    }
+    return best;
+  }
   // Work out a job from where it was asked for. kind: road (from x, y to x2, y2), roadwork (break the road at x, y,
   // or repair the break there), trench (a reserve trench at x, y, along to x2, y2 if given), wire, bunker (the trench
   // at x, y), depot (wreck the depot at x, y, or repair it if it is wrecked). Returns { job } or { why }.
@@ -52,10 +77,14 @@
       const start = roadPointNear(sim, x, y, C.ENG_SNAP);
       if (!start) return { why: 'Start a new road on an existing road (drag from a road to where it should go)' };
       if (x2 == null || dist(start.x, start.y, x2, y2) < 80) return { why: 'Drag from a road to where the new road should go' };
+      const snap = snapRoadEnd(sim, army.side, start, x2, y2);
+      if (snap) { x2 = snap.x; y2 = snap.y; }
       const points = layLane(sim, start.x, start.y, clamp(x2, 30, C.W - 30), clamp(y2, 30, C.H - 30));
       let length = 0; for (let i = 1; i < points.length; i++) length += dist(points[i - 1].x, points[i - 1].y, points[i].x, points[i].y);
+      if (length < 60) return { why: 'A road can\'t get there from that road: there is a river in the way' };
       if (length > C.ENG_ROAD_MAX) return { why: 'Too long: one order can lay at most ' + C.ENG_ROAD_MAX + ' of road' };
-      return { job: { kind: 'road', points, x: start.x, y: start.y } };
+      const last = points[points.length - 1], short = dist(last.x, last.y, x2, y2) > 30;
+      return { job: { kind: 'road', points, x: start.x, y: start.y, snap: snap && !short ? (snap.bridge ? { bridgeId: snap.bridge.id } : { road: snap.road }) : null, short } };
     }
     if (kind === 'trench') {
       let facing = army.side === 0 ? 0 : Math.PI, width = C.ENG_TRENCH_WIDTH, centerX = x, centerY = y;
@@ -134,7 +163,7 @@
     army.jobQueue = army.jobQueue || [];
     const queued = { kind, x, y, x2, y2 };
     // Remember the spot it will work at, for drawing the queue.
-    if (kind === 'road') { const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP); if (end) { queued.x = end.x; queued.y = end.y; } queued.end = { x: x2, y: y2 }; }
+    if (kind === 'road') { const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP); if (end) { queued.x = end.x; queued.y = end.y; } const snap = snapRoadEnd(sim, army.side, { x: queued.x, y: queued.y }, x2, y2); queued.end = snap ? { x: snap.x, y: snap.y } : { x: x2, y: y2 }; }
     else {
       const plan = planJob(sim, army, kind, x, y, x2, y2);
       if (plan.job) Object.assign(queued, { siteX: plan.job.x, siteY: plan.job.y, facing: plan.job.facing, width: plan.job.width });
