@@ -298,6 +298,29 @@
     });
     return { share: sim.roads.length ? share / sim.roads.length : 1, open, best };
   }
+  // (Brian 12-10) Which road points are cut off for a side: no supply from any of its main roads gets there, and the
+  // point lies on its side of the fighting (nearer one of its own armies than any enemy army), so the roads behind
+  // the enemy's lines are not counted. Returns a Uint8Array over sim.net's points (1 = cut off), worked out afresh
+  // whenever the supply is. The enemy's engineer roads are left out (you may not have seen them).
+  function cutRoads(sim, side) {
+    const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!net || !perRoad) return null;
+    sim.cutRoadsFor = sim.cutRoadsFor || [null, null];
+    const cached = sim.cutRoadsFor[side]; if (cached && cached.at === sim.supplyAt && cached.net === net) return cached.cut;
+    const count = net.xs.length, cut = new Uint8Array(count);
+    const theirs = new Set(sim.lanes.filter(lane => lane.kind === 'engineer' && lane.side === 1 - side).map(lane => 'l' + lane.id));
+    const lines = sim.armies.filter(army => army.alive && !army.charge && army.body.length);
+    for (let i = 0; i < count; i++) {
+      if (theirs.has(net.keys[i]) || perRoad.some(reach => reach.quality[i] > 0)) continue;
+      let own = Infinity, enemy = Infinity;
+      for (const army of lines) for (const point of army.body) {
+        const gap = (point.x - net.xs[i]) ** 2 + (point.y - net.ys[i]) ** 2;
+        if (army.side === side) { if (gap < own) own = gap; } else if (gap < enemy) enemy = gap;
+      }
+      if (own < enemy) cut[i] = 1;
+    }
+    sim.cutRoadsFor[side] = { at: sim.supplyAt, net, cut };
+    return cut;
+  }
   // The way along the roads from a main road's head on this side's edge to a road point, as a list of points.
   function supplyPath(sim, side, best) {
     const net = sim.net, reach = sim.netSupply[side][best.road], points = [];

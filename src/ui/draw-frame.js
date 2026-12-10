@@ -37,6 +37,7 @@
     ctx.lineCap = 'butt';
     drawLanes();
     drawBreaks();
+    drawCutRoads(now);
     drawBridges();
     drawMarks();
     drawTracks();

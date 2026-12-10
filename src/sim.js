@@ -328,6 +328,7 @@ const Sim = (() => {
     ENG_ROAD_RATE: 9,          // world units of road laid a second (an 800-long road takes about 90 s)
     ENG_ROAD_MAX: 1800,        // longest road one order can lay
     ENG_SNAP: 140,             // a new road starts from the nearest road point this close to where you start it
+    CUT_ROAD_PULSE: 1.8,       // (Brian 12-10) seconds for one pulse of the red glow on your cut-off roads (guess)
     ENG_END_SNAP: 120,         // and ends on the end of a bridge or pontoon, or on another road, this close to where you drop it (guess)
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
@@ -2050,6 +2051,29 @@ const Sim = (() => {
       if (top > 0) { share += top; open.push(r); }
     });
     return { share: sim.roads.length ? share / sim.roads.length : 1, open, best };
+  }
+  // (Brian 12-10) Which road points are cut off for a side: no supply from any of its main roads gets there, and the
+  // point lies on its side of the fighting (nearer one of its own armies than any enemy army), so the roads behind
+  // the enemy's lines are not counted. Returns a Uint8Array over sim.net's points (1 = cut off), worked out afresh
+  // whenever the supply is. The enemy's engineer roads are left out (you may not have seen them).
+  function cutRoads(sim, side) {
+    const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!net || !perRoad) return null;
+    sim.cutRoadsFor = sim.cutRoadsFor || [null, null];
+    const cached = sim.cutRoadsFor[side]; if (cached && cached.at === sim.supplyAt && cached.net === net) return cached.cut;
+    const count = net.xs.length, cut = new Uint8Array(count);
+    const theirs = new Set(sim.lanes.filter(lane => lane.kind === 'engineer' && lane.side === 1 - side).map(lane => 'l' + lane.id));
+    const lines = sim.armies.filter(army => army.alive && !army.charge && army.body.length);
+    for (let i = 0; i < count; i++) {
+      if (theirs.has(net.keys[i]) || perRoad.some(reach => reach.quality[i] > 0)) continue;
+      let own = Infinity, enemy = Infinity;
+      for (const army of lines) for (const point of army.body) {
+        const gap = (point.x - net.xs[i]) ** 2 + (point.y - net.ys[i]) ** 2;
+        if (army.side === side) { if (gap < own) own = gap; } else if (gap < enemy) enemy = gap;
+      }
+      if (own < enemy) cut[i] = 1;
+    }
+    sim.cutRoadsFor[side] = { at: sim.supplyAt, net, cut };
+    return cut;
   }
   // The way along the roads from a main road's head on this side's edge to a road point, as a list of points.
   function supplyPath(sim, side, best) {
@@ -5100,7 +5124,7 @@ const Sim = (() => {
   return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, trenchEndSnap, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
-    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
+    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };
 })();

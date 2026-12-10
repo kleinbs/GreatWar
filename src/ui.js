@@ -927,6 +927,17 @@
     }
     ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
   }
+  // (Brian 12-10) Your roads that are cut off from your supply glow a soft, pulsing red. Only your own: the map never
+  // shows which of the enemy's roads are cut.
+  function drawCutRoads(now) {
+    const cut = Sim.cutRoads(sim, 0), net = sim.net; if (!cut || !cut.includes(1)) return;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
+    ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
+    for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
+    ctx.strokeStyle = 'rgba(214,48,38,' + (0.10 + 0.22 * pulse).toFixed(3) + ')'; ctx.lineWidth = 13; ctx.stroke();
+    ctx.strokeStyle = 'rgba(232,70,56,' + (0.16 + 0.26 * pulse).toFixed(3) + ')'; ctx.lineWidth = 4.5; ctx.stroke();
+    ctx.restore();
+  }
   // Broken stretches: torn-up road, craters and spoil, once you have seen them.
   function drawBreaks() {
     for (const roadBreak of sim.breaks) {
@@ -1252,6 +1263,7 @@
     ctx.lineCap = 'butt';
     drawLanes();
     drawBreaks();
+    drawCutRoads(now);
     drawBridges();
     drawMarks();
     drawTracks();
