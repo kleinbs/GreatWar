@@ -19,7 +19,7 @@ node index.js
 ```
 
 It listens on port 8080: `http://localhost:8080/health` answers
-`{"ok":true,"version":"0.7.2-alpha","rooms":0}`. The server reads the version from `src/VERSION`, and
+`{"ok":true,"version":"0.8.0-alpha","rooms":0}`. The server reads the version from `src/VERSION`, and
 turns away a page of any other version with "refresh the page to update", so rebuild and restart the
 server whenever the version changes.
 
@@ -33,8 +33,7 @@ server whenever the version changes.
 - `protocol.js`: reading and checking client messages and orders; rate limits.
 - `codes.js`: room codes and rejoin tokens. `settings.js`: every limit and timing, from the environment.
 - `game-code.js`: loads the built game rules into a sealed context for each room.
-- `view-shim.js`: a stand-in for `Sim.viewFor` until the game has one. Delete it when it does.
-- `test/two-clients.js`, `test/load.js`, `test/helpers.js`: the tests below.
+- `test/two-clients.js`, `test/full-match.js`, `test/load.js`, `test/helpers.js`: the tests below.
 
 ## Environment variables
 
@@ -54,23 +53,39 @@ server whenever the version changes.
 | `TEST_SPEEDS` | none | Tests only: extra speeds a room may use, e.g. `8,16`. |
 | `MEASURE_COMPUTER_VIEWS` | off | Tests only: build (not send) views for computer seats too, to measure their cost. |
 
-## How the page will connect
+## Play a friend on your computer
+
+```sh
+cd server && npm install && node index.js        # leave it running
+```
+
+Open `index.html` (the built page at the repo root) in a browser with the server's address after it, for example
+`file:///path/to/greatwar/index.html?server=localhost:8080` (or serve the folder and use
+`http://localhost:8000/index.html?server=localhost:8080`). Press **Play a friend**, type a name, **Make a room**,
+and open the invite link (it reads `...index.html?room=K7QF&server=localhost:8080`) in a second browser window or
+tab: type another name, **Join the battle**, and press **Ready** in both. Pages opened from a file or from
+`localhost` are let in by default (`ALLOW_LOCAL_ORIGINS`).
+
+## How the page connects
 
 The page finds the server from its address: `?server=wss://example.fly.dev` (or `?server=localhost:8080`
 for a server on your computer; a bare host name gets `wss://`, a localhost one `ws://`). Without it, the page
-will use the deployed server's address (to be filled in `DEFAULT_SERVER` in `src/ui/net.js` once it is
-deployed). An invite link is the page's address with `?room=CODE` (plus `?server=` when one was given):
-`Net.inviteLink(code)` makes it and `Net.roomFromAddress()` reads it back.
+uses the deployed server's address in `DEFAULT_SERVER` in `src/ui/net.js`, which stays empty until the server is
+deployed (milestone 4): until then **Play a friend** says network play is not available without `?server=`. An
+invite link is the page's address with `?room=CODE` (plus `?server=` when one was given): `Net.inviteLink(code)`
+makes it and `Net.roomFromAddress()` reads it back.
 
 The page's side of the protocol is `src/ui/net.js` (`Net.connect`, `Net.createRoom`, `Net.joinRoom`,
 `Net.setReady`, `Net.sendOrder`, and callbacks `Net.on.lobby`, `Net.on.start`, `Net.on.view`,
-`Net.on.end`, ...). To try it against a local server, open the page from `http://localhost` or as a file.
+`Net.on.end`, ...); `src/ui/lobby.js` is the lobby card and the network battle on top of it (in a network game the
+page runs no battle and no computer of its own: it lays each view over its copy of the map and sends orders).
 
 ## Tests
 
 ```sh
 cd server
 node test/two-clients.js        # about 1.5 minutes; GAME_SECONDS=60 for a shorter one
+node test/full-match.js         # a whole match, about a minute (SEED=11 SPEED=16 MAX_GAME_SECONDS=3600)
 node test/load.js 4 60          # 4 computer-against-computer rooms at 1x for 60 s
 ```
 
@@ -81,7 +96,13 @@ orders for the enemy's units, unknown orders, strange fields, the order rate lim
 paused), that views come about 10 a second, that every view holds only the player's own units and enemy
 units inside that side's sight, that the battle goes on when one player drops, and `src/ui/net.js` itself
 against the server (when Node has a built-in WebSocket, Node 22). It exits non-zero if anything failed.
-`SHOW_SERVER_LOG=1` prints the server's log as it goes.
+`SHOW_SERVER_LOG=1` prints the server's log as it goes. Each scripted player lays every view over its own
+copy of the map (`Sim.create(seed)` and `Sim.applyView`, as the page does) and the fog checks read that copy.
+
+`full-match.js` plays a whole match the same way, two scripted players giving orders only from their own copies
+(march on the nearest enemy they can see, charge when close, buy armies and guns), at 16x until one side wins:
+no crash, no NaN in either copy, nothing either side may not know, the end with its stats and a reveal that lifts
+the fog. It also measures the bytes a view takes, raw and deflated.
 
 `load.js` reports the server's CPU use, milliseconds a tick, and the bytes a second each player would get.
 

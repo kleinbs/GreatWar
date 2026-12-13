@@ -5,6 +5,7 @@
 //   cd server && node test/two-clients.js            (GAME_SECONDS=60 for a shorter run; SHOW_SERVER_LOG=1 to watch the server)
 const fs = require('fs'), path = require('path');
 const { startServer, getJson, Client, sleep } = require('./helpers');
+const { loadRules } = require('../game-code');
 
 const VERSION = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'VERSION'), 'utf8').trim();
 const GAME_SECONDS = +process.env.GAME_SECONDS || 180;
@@ -12,41 +13,34 @@ const SPEED = 4;
 const failures = [];
 const check = (ok, what) => { console.log((ok ? '  ok    ' : '  FAIL  ') + what); if (!ok) failures.push(what); };
 
-// The shim's sight grid ("value,count,..." runs) back into one value a square.
-function sightGrid(sight) {
-  if (!sight || typeof sight.runs !== 'string') return null;
-  const grid = new Uint8Array(sight.cols * sight.rows), runs = sight.runs.split(',').map(Number);
-  let at = 0;
-  for (let i = 0; i < runs.length; i += 2) { grid.fill(runs[i], at, at + runs[i + 1]); at += runs[i + 1]; }
-  return { grid, cell: sight.cell, cols: sight.cols, rows: sight.rows };
-}
-// Could this side see a unit at (x, y)? Positions are rounded in the view, so a point on a square's edge counts either side.
+// Each player lays every view over its own copy of the map (Sim.create(seed)), as the page does, and the checks read
+// that copy: a view leaves out what the player already has (unchanged fields, dots sent as small moves).
+// Could this side see a unit at (x, y)? Dots travel to half a unit, so one on a square's edge counts either side.
 function inSight(sight, x, y) {
-  for (const offsetX of [-0.5, 0.5]) for (const offsetY of [-0.5, 0.5]) {
-    const i = Math.floor((x + offsetX) / sight.cell), j = Math.floor((y + offsetY) / sight.cell);
-    if (i >= 0 && j >= 0 && i < sight.cols && j < sight.rows && sight.grid[j * sight.cols + i] > 0) return true;
+  for (const offsetX of [-0.3, 0.3]) for (const offsetY of [-0.3, 0.3]) {
+    const i = Math.floor((x + offsetX) / sight.st), j = Math.floor((y + offsetY) / sight.st);
+    if (i >= 0 && j >= 0 && i < sight.nx && j < sight.ny && sight.v[j * sight.nx + i] > 0) return true;
   }
   return false;
 }
-const allUnits = view => [].concat(view.armies || [], view.guns || [], view.planes || []);
+const allUnits = copy => [].concat(copy.armies, copy.guns, copy.planes);
 
-// Checks one view against what its side may know. Returns a list of problems.
-function viewProblems(view, side) {
+// Checks a player's copy, just after a view was laid over it, against what its side may know. Returns a list of problems.
+function viewProblems(copy, view, side, seat) {
   const problems = [];
-  if (view.side !== undefined && view.side !== side) problems.push('view for side ' + view.side);
-  const sight = sightGrid(view.sight);
-  for (const unit of allUnits(view)) {
-    if (unit.side === side) continue;
+  if (view.side !== side) problems.push('view for side ' + view.side);
+  const sight = copy.viewSight, over = view.winner !== null;
+  for (const unit of allUnits(copy)) {
+    if (unit.side === side) { if (unit.alive && unit.seat !== seat) problems.push('unit ' + unit.id + ' shown as mine but is seat ' + unit.seat); continue; }
+    if (over || unit.alive === false) continue;     // the end lifts the fog; a dead stub lets an enemy go
     if (unit.order != null) problems.push('enemy unit ' + unit.id + ' shows its orders');
-    if (sight) {
-      const points = [];
-      if (unit.dots && unit.dots.length) for (let i = 0; i < unit.dots.length; i += 2) points.push([unit.dots[i], unit.dots[i + 1]]);
-      else points.push([unit.x, unit.y]);
-      if (!points.some(([x, y]) => inSight(sight, x, y))) problems.push('enemy unit ' + unit.id + ' sent while out of sight');
-    }
+    const points = unit.dots && unit.dots.length ? unit.dots.map(dot => [dot.x, dot.y]) : [[unit.x, unit.y]];
+    if (!points.some(([x, y]) => inSight(sight, x, y))) problems.push('enemy unit ' + unit.id + ' shown while out of sight');
+    if (unit.dots && unit.dots.some(dot => !inSight(sight, dot.x, dot.y))) problems.push('enemy army ' + unit.id + ' shows a man out of sight');
   }
-  if (view.plans !== undefined && (view.plans || []).some(plan => plan.side !== side)) problems.push('enemy plans in view');
-  if (Array.isArray(view.points)) problems.push('both sides\' points in view');
+  if (!over && copy.plans.some(plan => plan.side !== side)) problems.push('enemy plans in view');
+  if (!over && (copy.points[1 - side] !== null || !Number.isFinite(copy.points[side]))) problems.push('points: ' + JSON.stringify(copy.points) + ' (only your own may show)');
+  if ((view.events || []).some(event => event.side !== side && event.secret)) problems.push('an enemy secret event in view');
   return problems;
 }
 
@@ -141,21 +135,27 @@ async function run(port) {
   const players = [{ client: host, side: 0, seat: 0 }, { client: guest, side: 1, seat: 1 }];
   for (const player of players) {
     player.views = 0; player.problems = []; player.acks = []; player.timesSeen = [];
+    // The player's own copy of the map, which every view is laid over (player.view from here on).
+    player.Sim = loadRules().Sim; player.view = player.Sim.create(7);
     player.client.onMessage = message => {
       if (message.type === 'view') {
-        player.views++; player.view = message.view; player.timesSeen.push(message.view.time);
-        for (const problem of viewProblems(message.view, player.side)) if (player.problems.length < 20) player.problems.push(problem);
-        for (const unit of allUnits(message.view)) if (unit.side === player.side && unit.seat !== undefined && unit.seat !== player.seat) player.problems.push('unit ' + unit.id + ' shown as mine but is side ' + unit.side);
+        player.views++; player.timesSeen.push(message.view.time);
+        try {
+          player.Sim.applyView(player.view, message.view);
+          for (const problem of viewProblems(player.view, message.view, player.side, player.seat)) if (player.problems.length < 20) player.problems.push(problem);
+        } catch (problem) { player.problems.push('applyView failed: ' + (problem && problem.message)); }
       }
       if (message.type === 'ack') player.acks.push(message);
     };
   }
+  // Views that came before these handlers were set go over the copies first, in order.
+  for (const player of players) for (const message of player.client.messages.filter(message => message.type === 'view')) player.client.onMessage(message);
   await sleep(1000);
   const viewsBefore = host.messages.filter(message => message.type === 'view').length;
   await sleep(3000);
   const viewsPerSecond = (host.messages.filter(message => message.type === 'view').length - viewsBefore) / 3;
   check(viewsPerSecond >= 8 && viewsPerSecond <= 12, 'views arrive about 10 a second (' + viewsPerSecond.toFixed(1) + ')');
-  check(players.every(player => player.view && player.view.armies.some(army => army.side === player.side)), 'each player sees their own armies');
+  check(players.every(player => player.views && player.view.armies.some(army => army.side === player.side && army.alive)), 'each player sees their own armies');
 
   // Ask for an answer to one order and wait for it.
   let nextId = 1000;
@@ -164,7 +164,7 @@ async function run(port) {
     player.client.send({ type: 'order', id, order: givenOrder });
     return player.client.waitFor(message => message.type === 'ack' && message.id === id, 3000);
   };
-  const ownArmies = player => player.view.armies.filter(army => army.side === player.side && army.seat === player.seat);
+  const ownArmies = player => player.view.armies.filter(army => army.side === player.side && army.seat === player.seat && army.alive);
 
   console.log('\nrefused orders');
   const enemyArmy = ownArmies(players[1])[0];
@@ -178,7 +178,7 @@ async function run(port) {
   check((await order(players[0], { type: 'orderMove', unit: ownArmies(players[0])[0].id, x: 'west', y: 5 })).ok !== undefined, 'a strange field is answered, not crashed on');
   check((await order(players[0], { type: 'buy', item: 'battleship' })).why === 'Nothing by that name is for sale', 'buying something not in the store is refused before the sim sees it');
   check((await order(players[0], { type: 'buy', item: 'constructor' })).ok === false, 'an item named like a built-in property is refused');
-  check(Number.isFinite(players[0].view.points), 'the player\'s points are still a number');
+  check(Number.isFinite(players[0].view.points[0]), 'the player\'s points are still a number');
   // Too many orders at once: the extra ones are refused, the room goes on.
   const burstFrom = players[1].acks.length;
   for (let i = 0; i < 70; i++) guest.send({ type: 'order', id: 5000 + i, order: { type: 'halt', unit: ownArmies(players[1])[0].id } });
@@ -211,10 +211,10 @@ async function run(port) {
       else if (!army.order) tries.push({ type: 'orderMove', unit: army.id, x: target, y: army.y });
     }
     if (!bought[player.side]) tries.push({ type: 'buy', item: 'gun' });
-    for (const gun of view.guns.filter(gun => gun.side === player.side && gun.state !== 'deployed' && gun.state !== 'moving')) tries.push({ type: 'gunMove', unit: gun.id, x: target - (player.side === 0 ? 250 : -250), y: gun.y, deploy: true });
+    for (const gun of view.guns.filter(gun => gun.side === player.side && gun.alive && !gun.order && gun.state !== 'deployed' && gun.state !== 'setup')) tries.push({ type: 'gunMove', unit: gun.id, x: target - (player.side === 0 ? 250 : -250), y: gun.y, deploy: true });
     for (const tried of tries) {
       const ack = await order(player, tried);
-      if (ack.ok) { okOrders[player.side]++; if (tried.type === 'buy') bought[player.side] = true; }
+      if (ack.ok) { okOrders[player.side]++; if (tried.type === 'buy') { bought[player.side] = true; check(ack.answer && Number.isInteger(ack.answer.unit), 'a buy\'s ack names the unit bought (' + JSON.stringify(ack.answer) + ')'); } }
       if (tried.type === 'buy' && !ack.ok) buyRefusals.push(ack.why);
     }
   };
@@ -231,7 +231,7 @@ async function run(port) {
     check(player.problems.length === 0, 'every view to side ' + player.side + ' shows only what that side may see (' + player.views + ' views' + (player.problems.length ? ': ' + player.problems.slice(0, 3).join('; ') : '') + ')');
     check(player.timesSeen.every(Number.isFinite), 'side ' + player.side + '\'s clock is always a number');
   }
-  const enemiesSeen = players.map(player => player.view.armies.filter(army => army.side !== player.side).length);
+  const enemiesSeen = players.map(player => player.view.armies.filter(army => army.side !== player.side && army.alive).length);
   console.log('  enemy armies in view at the end: west sees ' + enemiesSeen[0] + ', east sees ' + enemiesSeen[1]);
 
   console.log('\ndisconnect');

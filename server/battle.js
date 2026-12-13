@@ -4,7 +4,6 @@
 const zlib = require('zlib');
 const settings = require('./settings');
 const { loadRules } = require('./game-code');
-const viewShim = require('./view-shim');
 const { encode } = require('./protocol');
 
 const TICK = 1 / settings.ticksPerSecond;
@@ -20,13 +19,10 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
   sim.seats = seats.map(seat => ({ side: seat.side }));
   const computers = [];
   seats.forEach((seat, index) => { if (seat.kind === 'computer') computers.push(AI.create(sim, seat.side, index)); });
-  const viewOf = (side, seatState) => {
-    if (typeof Sim.viewFor === 'function') return Sim.viewFor(sim, side);
-    const view = viewShim.viewFor(Sim, sim, side, seatState.eventsFrom);
-    seatState.eventsFrom = view.eventsTo;
-    return view;
-  };
-  const seatStates = seats.map(() => ({ eventsFrom: 0, viewBytes: 0, views: 0 }));
+  // Each seat's view memory (Sim.viewFor): what that player has already been told, so marks and events go once and
+  // what they saw of the enemy's works is remembered as seen. A new {} whenever the player connects again (resetView).
+  const seatStates = seats.map(() => ({ memory: {} }));
+  const viewOf = (side, seatState) => Sim.viewFor(sim, side, seatState.memory);
 
   const battle = {
     sim, Sim, speed, paused: false, ended: false, ticks: 0,
@@ -86,7 +82,8 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
     let stats = null;
     try { stats = JSON.parse(JSON.stringify(Sim.battleStats(sim))); } catch (problem) { log('battleStats failed: ' + problem); }
     // The full reveal: every unit on the field, both sides, now that the fog no longer matters.
-    const reveal = [0, 1].map(side => viewOf(side, { eventsFrom: sim.events.length }));
+    // Each person's own reveal goes on from what they were already sent; a side nobody watched gets a whole one.
+    const reveal = [0, 1].map(side => { const index = seats.findIndex(seat => seat.side === side && seat.kind === 'person'); return viewOf(side, index >= 0 ? seatStates[index] : { memory: {} }); });
     const text = encode({ type: 'end', winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], reveal });
     seats.forEach((seat, index) => { if (seat.kind === 'person') send(index, text); });
     log(summary() + ' ended, winner ' + sim.winner);
@@ -111,8 +108,19 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
       return { ok: false, why: typeof why === 'string' && why ? why : 'Refused' };
     }
     if (result.ok === false) return { ok: false, why: typeof result.why === 'string' ? result.why : 'Refused' };
-    return { ok: true };
+    return { ok: true, answer: answerOf(result) };
   }
+  // What an order made, for the page that gave it (its own units only): the unit bought, the plan made, the
+  // trenches a reshaped one joined. Nothing at all for most orders.
+  function answerOf(result) {
+    if (!result || typeof result !== 'object') return null;
+    if (result.plan && result.plan.id != null) return { plan: result.plan.id };
+    if (Array.isArray(result.joins)) return { joins: result.joins.map(join => String(join.name || '')).slice(0, 8) };
+    if (Number.isInteger(result.id)) return { unit: result.id };
+    return null;
+  }
+  // The player in a seat starts again from nothing (a new connection): their next view tells everything they may know.
+  function resetView(seatIndex) { if (seatStates[seatIndex]) seatStates[seatIndex].memory = {}; }
 
   function summary() {
     const measure = battle.measure;
@@ -124,7 +132,7 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
       (measure.droppedTicks ? ', ' + measure.droppedTicks + ' ticks dropped' : '');
   }
 
-  Object.assign(battle, { start, stop, order, summary, setPaused: paused => { battle.paused = !!paused; } });
+  Object.assign(battle, { start, stop, order, summary, resetView, setPaused: paused => { battle.paused = !!paused; } });
   return battle;
 }
 

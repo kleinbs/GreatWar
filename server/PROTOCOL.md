@@ -38,20 +38,20 @@ A room goes through four states: `lobby`, `countdown`, `battle`, `ended`; then i
 ### hello (first, always)
 
 ```json
-{ "type": "hello", "version": "0.7.2-alpha", "name": "Brian" }
+{ "type": "hello", "version": "0.8.0-alpha", "name": "Brian" }
 ```
 
 `version` is the page's `window.GAME_VERSION`. It must equal the server's `src/VERSION`, or the answer is
 an error with code `version` and the connection closes:
 
 ```json
-{ "type": "error", "code": "version", "message": "This page is version 0.7.1-alpha but the server runs 0.7.2-alpha. Refresh the page to update." }
+{ "type": "error", "code": "version", "message": "This page is version 0.7.3-alpha but the server runs 0.8.0-alpha. Refresh the page to update." }
 ```
 
 Otherwise the answer is
 
 ```json
-{ "type": "welcome", "version": "0.7.2-alpha", "speeds": [0.5, 1, 2, 4] }
+{ "type": "welcome", "version": "0.8.0-alpha", "speeds": [0.5, 1, 2, 4] }
 ```
 
 Anything sent before hello gets error `hello-first`. `name` is optional here (create and join take one too).
@@ -128,11 +128,21 @@ The answer is always an `ack`:
 { "type": "ack", "id": 20, "ok": false, "why": "The battle is paused" }
 ```
 
+```json
+{ "type": "ack", "id": 21, "ok": true, "answer": { "unit": 57 } }
+{ "type": "ack", "id": 22, "ok": true, "answer": { "plan": 3 } }
+{ "type": "ack", "id": 23, "ok": true, "answer": { "joins": ["2nd Army"] } }
+```
+
 `ok` is false when the order was malformed, not this seat's unit, an unknown type, refused by the rules,
 sent while paused, sent too fast, or sent outside a battle. `why` is a short sentence the page can show
-("refused"); for `buy` it is the store's own reason, for `planOffensive` the planner's.
+("Refused" when the rules gave no reason; the page then says it its own way); for `buy` it is the store's own
+reason, for `planOffensive` the planner's.
 
-The result of an order (an army marching, a battery bought) shows up in the next views, not in the ack.
+`answer`, on some successful orders only, names what the order made, all of it the player's own: `unit` the
+army, battery or aircraft a `buy` brought (the page selects it), `plan` the offensive a `planOffensive` made,
+`joins` the names of the player's trenches a `shapeTo` joined. Everything else an order does (an army
+marching, the new battery itself) shows up in the next views, not in the ack.
 
 ### pause (battle only)
 
@@ -167,7 +177,7 @@ WebSocket pings every 30 s and closes connections that stop answering.
 ### joined
 
 ```json
-{ "type": "joined", "code": "K7QF", "player": 2, "host": false, "token": "q3J8...", "seed": 123456, "version": "0.7.2-alpha" }
+{ "type": "joined", "code": "K7QF", "player": 2, "host": false, "token": "q3J8...", "seed": 123456, "version": "0.8.0-alpha" }
 ```
 
 `token` is this player's secret for taking their seat back after a dropped connection (**milestone 4**:
@@ -176,7 +186,7 @@ a `rejoin` message with `code` and `token`). Keep it (for example in `sessionSto
 ### lobby (whenever anything in the lobby changes)
 
 ```json
-{ "type": "lobby", "code": "K7QF", "state": "lobby", "host": 1, "seed": 123456, "speed": 1, "version": "0.7.2-alpha",
+{ "type": "lobby", "code": "K7QF", "state": "lobby", "host": 1, "seed": 123456, "speed": 1, "version": "0.8.0-alpha",
   "seats": [
     { "seat": 0, "side": 0, "kind": "person", "player": 1, "name": "Brian", "ready": true, "connected": true },
     { "seat": 1, "side": 1, "kind": "person", "player": 2, "name": "Anna", "ready": false, "connected": true }
@@ -201,7 +211,7 @@ The battle starts `seconds` after the first; the second means the countdown was 
 
 ```json
 { "type": "start", "seed": 123456, "seat": 1, "side": 1, "speed": 1, "ticksPerSecond": 30, "viewsPerSecond": 10,
-  "version": "0.7.2-alpha", "seats": [ ...as in lobby... ] }
+  "version": "0.8.0-alpha", "seats": [ ...as in lobby... ] }
 ```
 
 Sent to every player at the same moment. The page makes the static map itself with `Sim.create(seed)` (the
@@ -212,20 +222,35 @@ seat gets `"seat": null, "side": null` and no views (spectators: **milestone 5**
 ### view (about 10 a second, to each connected person in a seat)
 
 ```json
-{ "type": "view", "tick": 1830, "view": { ... } }
+{ "type": "view", "tick": 1830, "view": { "format": 2, "seq": 412, "side": 1, "time": 61.03, "winner": null, "over": false, "armies": [ ... ], ... } }
 ```
 
-`view` is `Sim.viewFor(sim, side)` for the player's side: only what that side may see (its own units in
-full, enemy units only while seen, never the enemy's points, plans or orders), the battle clock, the
-winner, the side's sight grid and the events that side may know, each with a stable index. The page merges
-it with `Sim.applyView(sim, view)`. `tick` counts server ticks since the start.
+`view` is `Sim.viewFor(sim, side, memory)` for the player's side (`src/sim/view.js`; what it holds is listed in
+`src/README.md`, "The view"): only what that side may see: its own units in full (never their `ai` notes),
+enemy units only while seen and only what can be seen of them, never the enemy's points, plans or orders; marks
+on the ground once seen; the battle clock, the winner; the side's sight grid; the log events and offensive
+reports that side may know, each with its stable index `i`. When `winner` is set (`over`), everything is shown.
+The page lays it over its own copy of the map with `Sim.applyView(copy, view)`, where the copy is
+`Sim.create(seed)` made when the battle started. `tick` counts server ticks since the start.
 
-Until the game has `Sim.viewFor` (milestone 2), the server sends a stand-in made by `server/view-shim.js`,
-marked `"shim": true`: `side`, `time`, `winner`, `points` (this side's only), `armies`, `guns`, `planes` (own:
-with `seat`, `order`, `stamina` / `ammo` / `hp`; enemy: position, shape and state only; army `dots` are a
-flat `[x0, y0, x1, y1, ...]` list), `sight` (`cell`, `cols`, `rows`, `runs`: the grid as
-`"value,count,value,count,..."`, values 0 unseen, 1 seen, 2 seen into woods), `events` (new since the last
-view, each with its `index`) and `eventsTo`.
+The server keeps a `memory` for each seat (a new `{}` at the start, and again whenever that player connects
+afresh), so each view leaves out what that player already has:
+
+- `seq` counts the views to this player (laying the same view twice changes nothing).
+- Marks (craters, the fallen, ruins, stripped woods, cart tracks) and events go once each.
+- `same` at the top lists parts left out because they have not changed since they were last sent: any of
+  `sight`, `stats`, `wrecks`, `works`, `towns`, `depots` (`stats` goes at most once a second of battle time).
+- A unit's `same` lists its fields left out because they have not changed (`id`, `side`, `alive`, `seat`, `x`,
+  `y` always come).
+- Army `dots`, `ranks` and `body` are point lists packed as base64 text, two little-endian 16-bit numbers a
+  point, x and y in half units plus 4096 each. When the list has as many points as the copy already holds and no
+  point moved more than 15 units, it comes as `{ "moves": "..." }` instead: one letter a coordinate, its place in
+  the base64 alphabet less 31 the half-unit steps it moved.
+- `sight` is `{ "st": square size, "nx": squares across, "ny": squares down, "runs": [value, count, ...] }`
+  row by row (0 unseen, 1 seen, 2 seen into woods).
+
+A view is about 12 KB of JSON at 1x (about 3.6 KB once the socket deflates it, so about 36 KB a second a player);
+see README.md, "Load".
 
 ### paused
 
@@ -252,8 +277,9 @@ back); a `seatBack` message will say so.
 
 Sent once, after the last view, when `sim.winner` is no longer null (`0` west, `1` east, `-1` if
 both armies were destroyed: whatever the sim writes). `stats` is `Sim.battleStats(sim)` for the end
-screen; `reveal` is both sides' views, so the page can lift the fog and show where everything stood. The
-room closes 60 seconds later.
+screen; `reveal` is each side's view with the fog lifted (for a side with a person in it, it goes on from that
+person's own view memory, so the page lays `reveal[mySide]` over its copy like any view). The room closes 60
+seconds later.
 
 ### closed
 

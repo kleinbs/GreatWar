@@ -224,7 +224,7 @@ function giveOrder(room, player, connection, message) {
   let result;
   try { result = room.battle.order(player.seat, message.order); }
   catch (error) { log(room, 'order ' + message.order.type + ' threw: ' + (error && error.message)); result = { ok: false, why: 'That order could not be carried out' }; }
-  ack(result.ok, result.why);
+  if (result.ok && result.answer) sendTo(player, { type: 'ack', id, ok: true, answer: result.answer }); else ack(result.ok, result.why);
 }
 
 // For now any seated player may pause or resume (milestone 4 brings limits).
