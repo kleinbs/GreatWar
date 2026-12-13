@@ -1,0 +1,67 @@
+# Deploys the game server to Fly.io: https://empire-of-the-infantry.fly.dev (server/README.md, "Deploy").
+# Runs on every push to main that touches the server or the game rules it runs, and by hand from the Actions tab.
+# It builds the game rules from src/ (the server runs the built src/sim.js and src/ai.js), runs the server's
+# match-rules test, then deploys with flyctl, building the image on Fly's builders (fly.toml, server/Dockerfile).
+#
+# Needs the repository secret FLY_API_TOKEN (a deploy token: flyctl tokens create deploy -a empire-of-the-infantry).
+# Until it is set, the workflow skips the deploy and succeeds with a notice, so pushes to main stay green.
+name: Deploy the game server to Fly.io
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'src/sim/**'
+      - 'src/ai/**'
+      - 'src/VERSION'
+      - 'src/files.json'
+      - 'fly.toml'
+      - '.dockerignore'
+      - '.github/workflows/server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits for the running one rather than cutting it off halfway.
+concurrency:
+  group: fly-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - name: Skip until the Fly.io token is set
+        if: env.FLY_API_TOKEN == ''
+        run: echo "::notice title=Game server not deployed::The FLY_API_TOKEN secret is not set yet, so the game server was not deployed. See server/README.md, Deploy."
+
+      - uses: actions/checkout@v5
+        if: env.FLY_API_TOKEN != ''
+
+      - uses: actions/setup-node@v4
+        if: env.FLY_API_TOKEN != ''
+        with:
+          node-version: 22
+
+      - name: Build the game rules from src/
+        if: env.FLY_API_TOKEN != ''
+        run: sh src/build.sh
+
+      - name: Test the server's match rules
+        if: env.FLY_API_TOKEN != ''
+        working-directory: server
+        run: |
+          npm ci
+          node test/match-rules.js
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != ''
+
+      # --ha=false: one machine only. Battles live in its memory; a second machine would split the rooms.
+      - name: Deploy
+        if: env.FLY_API_TOKEN != ''
+        run: flyctl deploy --remote-only --ha=false

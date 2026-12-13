@@ -17,6 +17,11 @@ function newRoomCode(isTaken, length = 4) {
 const cleanCode = text => typeof text === 'string' ? text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) : '';
 
 const newToken = () => crypto.randomBytes(18).toString('base64url');
+// Compares a token a client sent with a player's, in time that does not depend on where they first differ.
+function sameToken(given, token) {
+  if (typeof given !== 'string' || typeof token !== 'string' || given.length !== token.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token));
+}
 const newSeed = () => 1 + crypto.randomInt(2147483646);
 
-module.exports = { newRoomCode, cleanCode, newToken, newSeed, CODE_LETTERS };
+module.exports = { newRoomCode, cleanCode, newToken, newSeed, sameToken, CODE_LETTERS };

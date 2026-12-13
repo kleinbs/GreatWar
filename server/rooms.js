@@ -4,7 +4,7 @@
 // end, after which it closes. This file handles every message a client sends once it has said hello.
 const settings = require('./settings');
 const { VERSION } = require('./game-code');
-const { newRoomCode, cleanCode, newToken, newSeed } = require('./codes');
+const { newRoomCode, cleanCode, newToken, newSeed, sameToken } = require('./codes');
 const { cleanName, orderProblem, isId, encode } = require('./protocol');
 const { createBattle } = require('./battle');
 
@@ -55,6 +55,9 @@ function createRoom(connection, message) {
     seats: DEFAULT_SEAT_SIDES.map(side => ({ side, kind: 'empty', playerId: null })),
     players: new Map(), hostId: null, battle: null, countdownTimer: null, closeTimer: null, endMessage: null,
     createdAt: Date.now(), lastActivity: Date.now(), emptySince: null,
+    // The match rules (battle only): the pause running now, pauses each seat has left, the seats whose player has
+    // dropped (seat -> { playerId, name, since, computer, claimable, timers }), and an open speed proposal.
+    pause: null, pausesLeft: [], missing: new Map(), proposal: null,
   };
   if (wanted.opponent === 'computer') room.seats[1].kind = 'computer';
   rooms.set(code, room);
@@ -81,7 +84,7 @@ function addPlayer(room, connection, name) {
   // Sit in the first empty seat, if there is one (the host takes the west, a guest the east).
   const free = room.seats.findIndex(seat => seat.kind === 'empty');
   if (free >= 0) seatPlayer(room, player, free);
-  // The token lets this player take their seat back after a dropped connection (milestone 4).
+  // The token lets this player take their seat back after a dropped connection (a `rejoin` message).
   sendTo(player, { type: 'joined', code: room.code, player: player.id, host: room.hostId === null || room.hostId === player.id, token: player.token, seed: room.seed, version: VERSION });
   return player;
 }
@@ -94,7 +97,7 @@ function seatPlayer(room, player, seatIndex) {
 }
 
 // A connection went away (closed, or the player left). In the lobby the player leaves the room; in a battle
-// their seat stays theirs, marked disconnected, and the battle goes on (milestone 4: the computer takes over).
+// their seat stays theirs and the battle waits for them, paused (seatGone); then the computer takes the seat.
 function disconnect(connection, why) {
   const room = connection.room, player = connection.player;
   connection.room = null; connection.player = null;
@@ -108,8 +111,8 @@ function disconnect(connection, why) {
     if (!room.players.size) return closeRoom(room, 'Everyone left');
     sendLobby(room);
   } else if (room.state === 'battle') {
-    log(room, 'player ' + player.id + ' disconnected (' + why + '); the battle goes on');
-    broadcast(room, { type: 'seatLeft', seat: player.seat, player: player.id, name: player.name });
+    log(room, 'player ' + player.id + ' disconnected (' + why + ')');
+    seatGone(room, player, why === 'left');
   }
   if (![...room.players.values()].some(other => other.connection)) room.emptySince = Date.now();
 }
@@ -119,6 +122,7 @@ function closeRoom(room, why) {
   rooms.delete(room.code);
   if (room.battle) room.battle.stop();
   clearTimeout(room.countdownTimer); clearTimeout(room.closeTimer);
+  clearMatchTimers(room);
   broadcast(room, { type: 'closed', why });
   for (const player of room.players.values()) if (player.connection) { player.connection.room = null; player.connection.player = null; }
   log(room, 'closed: ' + why + ' (' + rooms.size + ' rooms left)');
@@ -180,15 +184,50 @@ function cancelCountdown(room) {
 }
 
 /* ---------- the battle ---------- */
+const MATCH = settings.match;
+const secondsLeft = at => Math.max(0, Math.ceil((at - Date.now()) / 1000));
+// A player commands a seat when they sit in it (the computer may be playing it for them while they are gone).
+const commanding = (room, player) => !!player && player.seat != null && !!room.seats[player.seat] && room.seats[player.seat].playerId === player.id;
+const seatedPlayer = (room, seatIndex) => { const seat = room.seats[seatIndex]; return seat && seat.kind === 'person' && seat.playerId != null ? room.players.get(seat.playerId) || null : null; };
+// The people at their screens now, each in their own seat: they vote on speed changes and may pause or claim.
+const connectedCommanders = room => [...room.players.values()].filter(player => player.connection && commanding(room, player) && !room.missing.has(player.seat));
+// The match rules, for the page to show (it keeps no numbers of its own).
+const matchRules = () => ({ pauses: MATCH.pausesPerPlayer, pauseSeconds: MATCH.pauseSeconds, pauseEndableAfter: MATCH.pauseEndableAfterSeconds,
+  speedProposalSeconds: MATCH.speedProposalSeconds, dropWaitSeconds: MATCH.dropWaitSeconds, claimWinAfter: MATCH.claimWinAfterSeconds });
+// The battle stands still while a player's pause runs or while it waits for a dropped player.
+const battlePaused = room => !!room.pause || [...room.missing.values()].some(gone => !gone.computer);
+const applyPause = room => { if (room.battle) room.battle.setPaused(battlePaused(room)); };
+
+// Everything about the match a page shows: the speed, the pause, pauses left, who is missing, a speed proposal.
+// Every match message carries it, so a page that missed one is right again at the next.
+function matchState(room) {
+  const pause = room.pause, proposal = room.proposal;
+  return {
+    speed: room.speed, viewsPerSecond: room.battle ? room.battle.viewsPerSecond : settings.viewsPerSecondFor(room.speed),
+    paused: battlePaused(room),
+    pause: pause ? { by: pause.name, seat: pause.seat, endsIn: secondsLeft(pause.endsAt), endableIn: secondsLeft(pause.endableAt) } : null,
+    pausesLeft: room.pausesLeft.slice(),
+    missing: [...room.missing].map(([seat, gone]) => ({ seat, side: room.seats[seat].side, name: gone.name, computer: gone.computer,
+      takeOverIn: gone.computer ? null : secondsLeft(gone.since + MATCH.dropWaitSeconds * 1000), claimable: gone.claimable, claimIn: secondsLeft(gone.since + MATCH.claimWinAfterSeconds * 1000) })),
+    proposal: proposal ? { speed: proposal.speed, by: proposal.name, seat: proposal.seat, endsIn: secondsLeft(proposal.endsAt),
+      accepted: [...proposal.accepted].map(id => { const voter = room.players.get(id); return voter ? voter.seat : null; }).filter(seat => seat != null) } : null,
+  };
+}
+const sendMatch = (room, message) => broadcast(room, Object.assign(message, { match: matchState(room) }));
+
 function startBattle(room) {
   room.countdownTimer = null;
   if (room.state !== 'countdown' || !rooms.has(room.code)) return;
   room.state = 'battle'; touch(room);
+  room.pausesLeft = room.seats.map(() => MATCH.pausesPerPlayer);
+  room.pause = null; room.missing = new Map(); room.proposal = null;
   const seats = room.seats.map(seat => ({ side: seat.side, kind: seat.kind, playerId: seat.playerId }));
   try {
     room.battle = createBattle({
       seed: room.seed, speed: room.speed, seats,
       send: (seatIndex, text) => sendTo(room.players.get(seats[seatIndex].playerId), text),
+      // A dropped player's view is not built while they are gone: they get a whole one when they come back.
+      wantsView: seatIndex => { const player = seatedPlayer(room, seatIndex); return !!(player && player.connection); },
       onEnd: result => endBattle(room, result),
       log: text => log(room, text),
     });
@@ -196,27 +235,36 @@ function startBattle(room) {
     log(room, 'could not start the battle: ' + (problem && problem.stack || problem));
     return closeRoom(room, 'The server could not start the battle');
   }
-  const seatList = lobbyState(room).seats;
-  for (const player of room.players.values()) {
-    const seat = player.seat != null && room.seats[player.seat].playerId === player.id ? player.seat : null;
-    sendTo(player, { type: 'start', seed: room.seed, seat, side: seat != null ? room.seats[seat].side : null, speed: room.speed,
-      seats: seatList, ticksPerSecond: settings.ticksPerSecond, viewsPerSecond: settings.viewsPerSecond, version: VERSION });
-  }
+  for (const player of room.players.values()) sendTo(player, startMessage(room, player, false));
   log(room, 'battle started, seed ' + room.seed + ', speed ' + room.speed + ', seats ' + room.seats.map(seat => seat.kind).join('/'));
   room.battle.start();
+}
+// What a page needs to start (or, rejoined, to start again from) a network battle: the seed makes its map.
+function startMessage(room, player, rejoined) {
+  const seat = commanding(room, player) ? player.seat : null;
+  return { type: 'start', seed: room.seed, seat, side: seat != null ? room.seats[seat].side : null, speed: room.speed,
+    seats: lobbyState(room).seats, ticksPerSecond: settings.ticksPerSecond, viewsPerSecond: room.battle.viewsPerSecond, version: VERSION,
+    rules: matchRules(), match: matchState(room), rejoined: !!rejoined, over: room.state === 'ended' };
 }
 
 function endBattle(room, result) {
   room.state = 'ended';
+  clearMatchTimers(room);
+  room.pause = null; room.proposal = null;
   if (result.failed) return closeRoom(room, 'The battle stopped because of a server error');
   room.closeTimer = setTimeout(() => closeRoom(room, 'The battle is over'), settings.roomEndLingerSeconds * 1000);
+}
+function clearMatchTimers(room) {
+  if (room.pause) clearTimeout(room.pause.timer);
+  if (room.proposal) clearTimeout(room.proposal.timer);
+  for (const gone of room.missing.values()) { clearTimeout(gone.takeOverTimer); clearTimeout(gone.claimTimer); }
 }
 
 function giveOrder(room, player, connection, message) {
   const id = isId(message.id) ? message.id : null;
   const ack = (ok, why) => sendTo(player, why ? { type: 'ack', id, ok, why } : { type: 'ack', id, ok });
   if (room.state !== 'battle' || !room.battle) return ack(false, 'The battle has not started');
-  if (player.seat == null || room.seats[player.seat].playerId !== player.id) return ack(false, 'You are not commanding anyone');
+  if (!commanding(room, player)) return ack(false, 'You are not commanding anyone');
   if (!connection.orderLimiter.take()) return ack(false, 'Too many orders at once');
   const problem = orderProblem(message.order, room.battle.Sim);
   if (problem) return ack(false, problem);
@@ -227,21 +275,180 @@ function giveOrder(room, player, connection, message) {
   if (result.ok && result.answer) sendTo(player, { type: 'ack', id, ok: true, answer: result.answer }); else ack(result.ok, result.why);
 }
 
-// For now any seated player may pause or resume (milestone 4 brings limits).
-function setPause(room, player, paused) {
-  if (room.state !== 'battle' || !room.battle) return sendTo(player, { type: 'error', code: 'wrong-state', message: 'There is no battle to pause.' });
-  if (player.seat == null) return sendTo(player, { type: 'error', code: 'not-seated', message: 'Only a commander can pause.' });
+// Only a commander in a running battle may pause, ask for a speed or claim the win. Says why not, else returns true.
+function mayAct(room, player, what) {
+  if (room.state !== 'battle' || !room.battle) { sendTo(player, { type: 'error', code: 'wrong-state', message: 'There is no battle to ' + what + '.' }); return false; }
+  if (!commanding(room, player)) { sendTo(player, { type: 'error', code: 'not-seated', message: 'Only a commander can ' + what + '.' }); return false; }
+  return true;
+}
+
+/* pauses: a number each, each at most so long; anyone may end another's pause once it is old enough */
+function requestPause(room, player, wanted) {
+  if (!mayAct(room, player, wanted ? 'pause' : 'resume')) return;
   touch(room);
-  room.battle.setPaused(paused);
-  broadcast(room, { type: 'paused', paused: !!paused, by: player.name, time: room.battle.sim.time });
+  const refuse = (code, text) => sendTo(player, { type: 'error', code, message: text, match: matchState(room) });
+  if (wanted) {
+    if (battlePaused(room)) return refuse('paused', 'The battle is already paused.');
+    if (room.pausesLeft[player.seat] <= 0) return refuse('no-pauses', 'You have used all ' + MATCH.pausesPerPlayer + ' of your pauses.');
+    room.pausesLeft[player.seat]--;
+    const now = Date.now();
+    room.pause = { playerId: player.id, name: player.name, seat: player.seat, endsAt: now + MATCH.pauseSeconds * 1000, endableAt: now + MATCH.pauseEndableAfterSeconds * 1000,
+      timer: setTimeout(() => endPause(room, null, 'time'), MATCH.pauseSeconds * 1000) };
+    applyPause(room);
+    log(room, 'paused by player ' + player.id + ' (' + room.pausesLeft[player.seat] + ' pauses left)');
+    return sendMatch(room, { type: 'paused', paused: true, by: player.name, reason: 'player', time: room.battle.sim.time });
+  }
+  if (!room.pause) {
+    const waiting = [...room.missing.values()].find(gone => !gone.computer);
+    if (waiting) return refuse('waiting', 'The battle waits for ' + waiting.name + ' to come back.');
+    return;                                    // not paused: nothing to do
+  }
+  // The player who paused may carry on at once; anyone else once the pause is old enough.
+  if (room.pause.playerId !== player.id && Date.now() < room.pause.endableAt) return refuse('too-soon', 'You can end ' + room.pause.name + '\'s pause in ' + secondsLeft(room.pause.endableAt) + ' s.');
+  endPause(room, player.name, 'player');
+}
+// why: 'player' (someone resumed) or 'time' (the pause ran out).
+function endPause(room, byName, why) {
+  if (!room.pause) return;
+  clearTimeout(room.pause.timer); room.pause = null;
+  applyPause(room);
+  if (room.battle) sendMatch(room, { type: 'paused', paused: battlePaused(room), by: byName, reason: why, time: room.battle.sim.time });
+}
+
+/* drops: the battle waits for the player, then the computer takes their seat; they can come back and take it again */
+// onPurpose: the player left the battle themselves (not a dropped connection): the computer takes the seat at once.
+function seatGone(room, player, onPurpose) {
+  if (room.proposal) endProposal(room, 'cancelled', null);
+  if (!commanding(room, player) || room.missing.has(player.seat)) return;
+  const seat = player.seat, now = Date.now();
+  // A pause running now gives way to the wait (the pause it used stays used).
+  if (room.pause) { clearTimeout(room.pause.timer); room.pause = null; }
+  room.missing.set(seat, { playerId: player.id, name: player.name, since: now, computer: false, claimable: false, overdue: false,
+    takeOverTimer: setTimeout(() => takeOverSeat(room, seat), MATCH.dropWaitSeconds * 1000),
+    claimTimer: setTimeout(() => claimableNow(room, seat), MATCH.claimWinAfterSeconds * 1000) });
+  applyPause(room);
+  sendMatch(room, { type: 'seatLeft', seat, player: player.id, name: player.name, onPurpose: !!onPurpose, time: room.battle.sim.time });
+  if (onPurpose) { clearTimeout(room.missing.get(seat).takeOverTimer); takeOverSeat(room, seat); }
+}
+function takeOverSeat(room, seat) {
+  const gone = room.missing.get(seat);
+  if (!gone || gone.computer || room.state !== 'battle' || !room.battle) return;
+  gone.takeOverTimer = null;
+  // With nobody left at a screen the computer would only play itself: the battle waits instead, until someone is back.
+  if (!connectedCommanders(room).length) { gone.overdue = true; return; }
+  gone.computer = true; gone.overdue = false;
+  room.battle.takeOver(seat);
+  log(room, 'the computer takes over seat ' + seat + ' from player ' + gone.playerId);
+  applyPause(room);
+  sendMatch(room, { type: 'takenOver', seat, name: gone.name });
+}
+function claimableNow(room, seat) {
+  const gone = room.missing.get(seat);
+  if (!gone || room.state !== 'battle') return;
+  gone.claimTimer = null; gone.claimable = true;
+  sendMatch(room, { type: 'claimable', seat, name: gone.name });
+}
+// A player who had dropped is back in their seat: the computer hands it back and their next view tells everything.
+function seatBack(room, player) {
+  room.battle.resetView(player.seat);
+  const gone = room.missing.get(player.seat);
+  if (!gone) return;
+  clearTimeout(gone.takeOverTimer); clearTimeout(gone.claimTimer);
+  room.missing.delete(player.seat);
+  if (gone.computer) room.battle.handBack(player.seat);
+  log(room, 'player ' + player.id + ' is back in seat ' + player.seat + (gone.computer ? ', taken back from the computer' : ''));
+  // Seats whose wait ran out while nobody was here go to the computer now.
+  for (const [seat, other] of room.missing) if (other.overdue) takeOverSeat(room, seat);
+  applyPause(room);
+  sendMatch(room, { type: 'seatBack', seat: player.seat, name: player.name, fromComputer: gone.computer });
+}
+// The other side's player has been gone long enough: a commander may end the battle as their side's win.
+function claimWin(room, player) {
+  if (!mayAct(room, player, 'claim the win')) return;
+  const side = room.seats[player.seat].side;
+  const absent = [...room.missing].find(([seat, gone]) => gone.claimable && room.seats[seat].side !== side);
+  if (!absent) return sendTo(player, { type: 'error', code: 'cannot-claim', message: 'You can claim the win only when your opponent has been gone for ' + Math.round(MATCH.claimWinAfterSeconds / 60) + ' minutes.' });
+  touch(room);
+  log(room, 'player ' + player.id + ' claims the win: player ' + absent[1].playerId + ' has left');
+  room.battle.claimWin(side, player.name, absent[1].name);
+}
+
+/* speed: fixed from the lobby; a change mid-match needs everyone at their screens to accept it */
+function proposeSpeed(room, player, value) {
+  if (!mayAct(room, player, 'change the speed')) return;
+  const speed = speedFrom(value, null);
+  const refuse = (code, text) => sendTo(player, { type: 'error', code, message: text, match: matchState(room) });
+  if (speed === null) return refuse('bad-message', 'No such speed.');
+  if (speed === room.speed) return refuse('same-speed', 'The battle already runs at that speed.');
+  if (room.proposal) return refuse('proposal-open', 'A speed change is already waiting for an answer.');
+  touch(room);
+  if (connectedCommanders(room).length <= 1) return changeSpeed(room, speed, player.name);
+  room.proposal = { speed, playerId: player.id, name: player.name, seat: player.seat, accepted: new Set([player.id]), endsAt: Date.now() + MATCH.speedProposalSeconds * 1000,
+    timer: setTimeout(() => endProposal(room, 'lapsed', null), MATCH.speedProposalSeconds * 1000) };
+  sendMatch(room, { type: 'speedProposal', speed, by: player.name, seat: player.seat });
+}
+function answerSpeed(room, player, accept) {
+  const proposal = room.proposal;
+  if (!proposal || room.state !== 'battle' || !connectedCommanders(room).includes(player)) return;
+  touch(room);
+  if (!accept) return endProposal(room, 'declined', player.name);
+  proposal.accepted.add(player.id);
+  if (connectedCommanders(room).every(voter => proposal.accepted.has(voter.id))) {
+    clearTimeout(proposal.timer); room.proposal = null;
+    changeSpeed(room, proposal.speed, proposal.name);
+  } else sendMatch(room, { type: 'speedProposal', speed: proposal.speed, by: proposal.name, seat: proposal.seat });
+}
+// outcome: 'declined' (by someone), 'lapsed' (no answer in time) or 'cancelled' (a player dropped).
+function endProposal(room, outcome, byName) {
+  const proposal = room.proposal; if (!proposal) return;
+  clearTimeout(proposal.timer); room.proposal = null;
+  sendMatch(room, { type: 'speedProposalEnded', outcome, speed: proposal.speed, by: byName, askedBy: proposal.name });
+}
+function changeSpeed(room, speed, byName) {
+  room.speed = speed; room.battle.setSpeed(speed);
+  log(room, 'speed now ' + speed + ' (' + room.battle.viewsPerSecond + ' views a second)');
+  sendMatch(room, { type: 'speedChanged', speed, by: byName, viewsPerSecond: room.battle.viewsPerSecond });
+}
+
+/* coming back: a player who dropped (or reloaded the page) takes their seat again with their token */
+function rejoinRoom(connection, message) {
+  const room = rooms.get(cleanCode(message.code));
+  if (!room) return sendError(connection, 'no-room', 'That battle is no longer on the server: it has ended, or the server restarted.');
+  const tokens = (Array.isArray(message.tokens) ? message.tokens : [message.token]).filter(token => typeof token === 'string').slice(0, 8);
+  const owners = [...room.players.values()].filter(player => tokens.some(token => sameToken(token, player.token)));
+  // A player whose seat is free to take back; or, with takeOver (the same tab after a reload), one still connected.
+  const player = owners.find(owner => !owner.connection) || (message.takeOver === true ? owners[0] : null);
+  if (!player) {
+    if (room.state === 'lobby' && !owners.length) return joinRoom(connection, message);     // nobody keeps a lobby seat: join afresh
+    return sendError(connection, owners.length ? 'in-use' : 'bad-token', owners.length ? 'You are already in this battle in another window or tab.' : 'That seat is not yours to take back.');
+  }
+  if (player.connection) {
+    // The same player on a new connection (a reload, a new network) before the server saw the old one go: it is let go.
+    const old = player.connection;
+    old.room = null; old.player = null;
+    old.send(encode({ type: 'closed', why: 'This battle was opened in another window' }));
+    if (old.close) old.close();
+  }
+  player.connection = connection; connection.room = room; connection.player = player;
+  room.emptySince = null; touch(room);
+  log(room, 'player ' + player.id + ' rejoined (' + room.state + ')');
+  sendTo(player, { type: 'joined', code: room.code, player: player.id, host: room.hostId === player.id, token: player.token, seed: room.seed, version: VERSION, rejoined: true });
+  if (room.state === 'battle' && room.battle) {
+    sendTo(player, startMessage(room, player, true));
+    if (commanding(room, player)) seatBack(room, player);
+  } else if (room.state === 'ended' && room.battle) {
+    sendTo(player, startMessage(room, player, true));
+    const end = room.battle.endMessageFor();
+    if (end) sendTo(player, end);
+  } else sendLobby(room);
 }
 
 /* ---------- the front door for room messages ---------- */
 // Every message after hello comes here. Anything a client can trigger is inside try/catch, in index.js.
 function handle(connection, message) {
-  if (message.type === 'create' || message.type === 'join') {
+  if (message.type === 'create' || message.type === 'join' || message.type === 'rejoin') {
     if (connection.room) return sendError(connection, 'in-room', 'You are already in a room. Leave it first.');
-    return message.type === 'create' ? createRoom(connection, message) : joinRoom(connection, message);
+    return message.type === 'create' ? createRoom(connection, message) : message.type === 'join' ? joinRoom(connection, message) : rejoinRoom(connection, message);
   }
   if (message.type === 'ping') return connection.send(encode({ type: 'pong', at: message.at }));
   const room = connection.room, player = connection.player;
@@ -249,7 +456,10 @@ function handle(connection, message) {
   switch (message.type) {
     case 'leave': return disconnect(connection, 'left');
     case 'order': return giveOrder(room, player, connection, message);
-    case 'pause': return setPause(room, player, message.paused);
+    case 'pause': return requestPause(room, player, message.paused !== false);
+    case 'speed': return proposeSpeed(room, player, message.speed);
+    case 'speedAnswer': return answerSpeed(room, player, message.accept === true);
+    case 'claimWin': return claimWin(room, player);
   }
   if (room.state !== 'lobby' && room.state !== 'countdown') return sendError(connection, 'wrong-state', 'The battle has already started.');
   touch(room);
@@ -287,4 +497,8 @@ function stats() {
   };
 }
 
-module.exports = { handle, disconnect, stats, roomCount: () => rooms.size, sendError };
+// The server is stopping (a new version is being deployed, or the machine is going to sleep): every room is closed
+// with a message saying so, so no page waits for a battle that is gone. Battles are not kept through a restart.
+function closeAll(why) { for (const room of [...rooms.values()]) closeRoom(room, why); }
+
+module.exports = { handle, disconnect, stats, closeAll, roomCount: () => rooms.size, sendError };

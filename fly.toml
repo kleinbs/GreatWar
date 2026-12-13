@@ -1,0 +1,43 @@
+# Fly.io settings for the game server (server/README.md, "Deploy"). The page itself stays on GitHub Pages.
+# Deployed by .github/workflows/server.yml on every push to main that touches the server or the game rules,
+# or by hand from the repo root:  flyctl deploy --remote-only --ha=false
+app = "empire-of-the-infantry"
+primary_region = "iad"
+# Fly sends this when it stops the machine (a deploy, or nobody connected): the server tells every page first.
+kill_signal = "SIGINT"
+kill_timeout = "5s"
+
+[build]
+  dockerfile = "server/Dockerfile"
+
+[env]
+  PORT = "8080"
+  # The player's address comes in the Fly-Client-IP header (for the connections-per-address limit).
+  TRUST_PROXY = "1"
+  ALLOWED_ORIGINS = "https://kleinbs.github.io"
+
+# One small machine that sleeps when nobody plays (costs nothing then) and wakes on the first connection.
+# Battles live in the machine's memory, so there must only ever be one machine (deploy with --ha=false).
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 40
+    hard_limit = 60
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

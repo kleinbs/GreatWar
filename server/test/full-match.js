@@ -4,12 +4,15 @@
 // from that copy alone: march on the nearest enemy it can see (or toward the enemy's edge), charge when close, buy
 // replacement armies. Checks: no crash, no NaN in any copy, the fog holds (no enemy secret, no enemy points), the end
 // message comes with stats and a reveal that lifts the fog. Also measures the bytes a view takes, raw and deflated.
+// Part way through, the east player's page "reloads": a new connection takes the seat back with the rejoin token and
+// a new copy of the map, so the end and its reveal are checked for a player who came back too.
 //   cd server && node test/full-match.js           (SEED=11, MAX_GAME_SECONDS=3600, SPEED=16; SHOW_SERVER_LOG=1 to watch)
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const { startServer, getJson, Client, sleep } = require('./helpers');
 const { loadRules } = require('../game-code');
 
 const VERSION = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'VERSION'), 'utf8').trim();
+const RELOAD_AT = +process.env.RELOAD_AT || 90;
 const SEED = +process.env.SEED || 11, MAX_GAME_SECONDS = +process.env.MAX_GAME_SECONDS || 3600, SPEED = +process.env.SPEED || 16;
 const failures = [];
 const check = (ok, what) => { console.log((ok ? '  ok    ' : '  FAIL  ') + what); if (!ok) failures.push(what); };
@@ -47,13 +50,11 @@ async function run(port) {
   host.send({ type: 'ready', ready: true }); guest.send({ type: 'ready', ready: true });
 
   const players = [{ client: host, side: 0 }, { client: guest, side: 1 }];
-  for (const player of players) {
-    player.views = 0; player.problems = []; player.rawBytes = 0; player.deflatedBytes = 0; player.deflatedSamples = 0; player.rawSampled = 0;
-    player.okOrders = 0; player.refused = 0; player.end = null; player.maxSeen = 0;
+  const listen = player => {
     player.client.onMessage = message => {
       try {
         if (message.type === 'start') {
-          player.rules = loadRules(); player.seat = message.seat;
+          player.rules = loadRules(); player.seat = message.seat; player.viewsPerSecond = message.viewsPerSecond;
           player.copy = player.rules.Sim.create(message.seed);
         } else if (message.type === 'view' && player.copy) {
           player.views++;
@@ -78,6 +79,11 @@ async function run(port) {
         }
       } catch (problem) { player.problems.push('client failed: ' + (problem && problem.stack || problem)); }
     };
+  };
+  for (const player of players) {
+    player.views = 0; player.problems = []; player.rawBytes = 0; player.deflatedBytes = 0; player.deflatedSamples = 0; player.rawSampled = 0;
+    player.okOrders = 0; player.refused = 0; player.end = null; player.maxSeen = 0;
+    listen(player);
   }
   await Promise.all(players.map(player => player.client.waitFor(message => message.type === 'start', 5000)));
   console.log('battle on seed ' + SEED + ' at ' + SPEED + 'x');
@@ -103,10 +109,25 @@ async function run(port) {
     for (const gun of copy.guns) if (gun.alive && gun.side === player.side && !gun.order && gun.state === 'limbered') send(player, { type: 'gunMove', unit: gun.id, x: player.side === 0 ? C.W / 2 - 500 : C.W / 2 + 500, y: gun.y, deploy: true });
   };
   const startedAt = Date.now();
-  let lastReport = 0;
+  let lastReport = 0, reloaded = false;
+  const eastToken = (await guest.waitFor(message => message.type === 'joined')).token;
   while (!players.every(player => player.end) && players[0].copy.time < MAX_GAME_SECONDS) {
     players.forEach(command); orderCycle++;
     await sleep(1000);
+    if (!reloaded && players[0].copy.time > RELOAD_AT) {
+      // The east page reloads: its old connection goes, a new one takes the seat back and starts a new copy.
+      reloaded = true;
+      const east = players[1], timeBefore = east.copy.time;
+      east.client.close();
+      const again = new Client(port, 'east again');
+      await again.hello(VERSION, 'East');
+      east.client = again; east.copy = null; listen(east);
+      again.send({ type: 'rejoin', code: joined.code, tokens: [eastToken], takeOver: true });
+      const restart = await again.waitFor(message => message.type === 'start', 5000);
+      await sleep(500);
+      check(restart.rejoined && restart.seat === 1 && east.copy && east.copy.time >= timeBefore && east.copy.armies.some(army => army.side === 1 && army.alive && army.dots.length),
+        'the east page reloads at game time ' + timeBefore.toFixed(0) + ' s, takes its seat back and its new copy is whole again');
+    }
     if (Date.now() - lastReport > 30000) {
       lastReport = Date.now();
       const strength = players.map(player => player.copy.armies.filter(army => army.alive && army.side === player.side).reduce((total, army) => total + army.dots.length, 0));
@@ -138,12 +159,12 @@ async function run(port) {
   }
   const views = players.reduce((total, player) => total + player.views, 0), raw = players.reduce((total, player) => total + player.rawBytes, 0);
   const sampledRaw = players.reduce((total, player) => total + player.rawSampled, 0), deflated = players.reduce((total, player) => total + player.deflatedBytes, 0);
-  const perView = raw / views, deflatedPerView = perView * deflated / sampledRaw;
-  console.log('\nmeasured: ' + (perView / 1024).toFixed(1) + ' KB a view on average (' + (deflatedPerView / 1024).toFixed(1) + ' KB deflated); at 10 views a second, ' +
-    (perView * 10 / 1024).toFixed(0) + ' KB/s a player (' + (deflatedPerView * 10 / 1024).toFixed(0) + ' KB/s deflated)');
+  const perView = raw / views, deflatedPerView = perView * deflated / sampledRaw, rate = players[0].viewsPerSecond;
+  console.log('\nmeasured: ' + (perView / 1024).toFixed(1) + ' KB a view on average (' + (deflatedPerView / 1024).toFixed(1) + ' KB deflated); at ' + rate + ' views a second, ' +
+    (perView * rate / 1024).toFixed(0) + ' KB/s a player (' + (deflatedPerView * rate / 1024).toFixed(0) + ' KB/s deflated)');
   const stats = await getJson(port, '/stats').catch(() => null);
   if (stats && stats.battleNumbers[0]) console.log('server: ' + stats.battleNumbers[0].msPerTick.toFixed(2) + ' ms a tick, ' + stats.battleNumbers[0].msPerView.toFixed(2) + ' ms a view');
-  host.close(); guest.close();
+  host.close(); players[1].client.close();
 }
 
 main();

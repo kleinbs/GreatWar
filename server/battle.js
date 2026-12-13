@@ -12,11 +12,14 @@ const TICK = 1 / settings.ticksPerSecond;
 // send(seatIndex, text): sends an already-encoded message to the person in that seat, if connected;
 //   returns the bytes sent, or 0 when nobody got it.
 // onEnd(): called once, after the end message went out.
-function createBattle({ seed, speed, seats, send, onEnd, log }) {
+// wantsView(seatIndex) (optional): false when nobody is there to get that seat's view (a dropped player): it is not
+//   built at all, and the player starts again from a full view when they come back (resetView).
+function createBattle({ seed, speed, seats, send, onEnd, log, wantsView }) {
   const { Sim, AI } = loadRules();
   const sim = Sim.create(seed);
   // The room's seats become the sim's seats: who fights for which side.
   sim.seats = seats.map(seat => ({ side: seat.side }));
+  // The computer players: one for each computer seat, and one for each person's seat it has taken over (takeOver).
   const computers = [];
   seats.forEach((seat, index) => { if (seat.kind === 'computer') computers.push(AI.create(sim, seat.side, index)); });
   // Each seat's view memory (Sim.viewFor): what that player has already been told, so marks and events go once and
@@ -25,7 +28,8 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
   const viewOf = (side, seatState) => Sim.viewFor(sim, side, seatState.memory);
 
   const battle = {
-    sim, Sim, speed, paused: false, ended: false, ticks: 0,
+    sim, Sim, speed, paused: false, ended: false, ticks: 0, viewsPerSecond: settings.viewsPerSecondFor(speed),
+    claimed: null,       // { side, by, absent }: the battle was won by a claim, the other side having left
     // Measurements, written to the log and to /stats.
     measure: { tickMs: 0, tickCount: 0, worstTickMs: 0, viewMs: 0, viewCount: 0, viewBytes: 0, deflatedBytes: 0, deflatedSamples: 0, droppedTicks: 0, since: Date.now() },
   };
@@ -45,6 +49,7 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
     seats.forEach((seat, index) => {
       const forPerson = seat.kind === 'person';
       if (!forPerson && !settings.measureComputerViews) return;
+      if (forPerson && wantsView && !wantsView(index)) return;
       const started = process.hrtime.bigint();
       const text = '{"type":"view","tick":' + battle.ticks + ',"view":' + JSON.stringify(viewOf(seat.side, seatStates[index])) + '}';
       battle.measure.viewMs += Number(process.hrtime.bigint() - started) / 1e6;
@@ -67,7 +72,7 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
         if (owedTicks >= 1) { battle.measure.droppedTicks += Math.floor(owedTicks); owedTicks = 0; }   // too far behind: let the rest go
       }
       viewClock += elapsed;
-      if (viewClock >= 1 / settings.viewsPerSecond || sim.winner !== null) { viewClock = 0; sendViews(); }
+      if (viewClock >= 1 / battle.viewsPerSecond || sim.winner !== null) { viewClock = 0; sendViews(); }
       if (sim.winner !== null && !battle.ended) finish();
       if (now - logClock >= settings.logEverySeconds * 1000) { logClock = now; log(summary()); }
     } catch (problem) {
@@ -77,17 +82,24 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
     }
   }
 
+  let endFacts = null;      // what every end message says: the winner, the clock, the stats, the strength left
   function finish() {
     battle.ended = true; stop();
     let stats = null;
     try { stats = JSON.parse(JSON.stringify(Sim.battleStats(sim))); } catch (problem) { log('battleStats failed: ' + problem); }
+    endFacts = { winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], claimed: battle.claimed };
     // The full reveal: every unit on the field, both sides, now that the fog no longer matters.
     // Each person's own reveal goes on from what they were already sent; a side nobody watched gets a whole one.
     const reveal = [0, 1].map(side => { const index = seats.findIndex(seat => seat.side === side && seat.kind === 'person'); return viewOf(side, index >= 0 ? seatStates[index] : { memory: {} }); });
-    const text = encode({ type: 'end', winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], reveal });
-    seats.forEach((seat, index) => { if (seat.kind === 'person') send(index, text); });
-    log(summary() + ' ended, winner ' + sim.winner);
+    const text = encode(Object.assign({ type: 'end' }, endFacts, { reveal }));
+    seats.forEach((seat, index) => { if (seat.kind === 'person' && (!wantsView || wantsView(index))) send(index, text); });
+    log(summary() + ' ended, winner ' + sim.winner + (battle.claimed ? ' (claimed: the other side left)' : ''));
     onEnd({ failed: false, text });
+  }
+  // The end again, for a player who comes back after it: their page starts from nothing, so the reveal is whole.
+  function endMessageFor() {
+    if (!endFacts) return null;
+    return encode(Object.assign({ type: 'end' }, endFacts, { reveal: [0, 1].map(side => viewOf(side, { memory: {} })) }));
   }
 
   function start() {
@@ -122,6 +134,25 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
   // The player in a seat starts again from nothing (a new connection): their next view tells everything they may know.
   function resetView(seatIndex) { if (seatStates[seatIndex]) seatStates[seatIndex].memory = {}; }
 
+  // The computer takes a person's seat (they have been gone too long), with the game's own computer opponent, which
+  // plays under the same fog and gives the same orders a player can. handBack gives the seat back to the person.
+  function takeOver(seatIndex) {
+    if (!seats[seatIndex] || computers.some(computer => computer.seat === seatIndex)) return;
+    computers.push(AI.create(sim, seats[seatIndex].side, seatIndex));
+  }
+  function handBack(seatIndex) {
+    for (let i = computers.length - 1; i >= 0; i--) if (computers[i].seat === seatIndex && seats[seatIndex].kind === 'person') computers.splice(i, 1);
+  }
+  const computerPlays = seatIndex => computers.some(computer => computer.seat === seatIndex);
+  // The other side has left for good: `side` wins now. The end goes out at the next wake.
+  function claimWin(side, by, absent) {
+    if (battle.ended || sim.winner !== null) return false;
+    battle.claimed = { side, by, absent };
+    sim.winner = side;
+    return true;
+  }
+  function setSpeed(newSpeed) { battle.speed = newSpeed; battle.viewsPerSecond = settings.viewsPerSecondFor(newSpeed); }
+
   function summary() {
     const measure = battle.measure;
     const seconds = Math.max(0.001, (Date.now() - measure.since) / 1000);
@@ -132,7 +163,7 @@ function createBattle({ seed, speed, seats, send, onEnd, log }) {
       (measure.droppedTicks ? ', ' + measure.droppedTicks + ' ticks dropped' : '');
   }
 
-  Object.assign(battle, { start, stop, order, summary, resetView, setPaused: paused => { battle.paused = !!paused; } });
+  Object.assign(battle, { start, stop, order, summary, resetView, takeOver, handBack, computerPlays, claimWin, setSpeed, endMessageFor, setPaused: paused => { battle.paused = !!paused; } });
   return battle;
 }
 
