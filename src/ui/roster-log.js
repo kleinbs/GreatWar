@@ -57,10 +57,39 @@
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
   // The view carries only the events this side may know of: its own, and the enemy's it witnessed (sim/view.js).
   function logEvent(ev) {
-    const text = (ev.plain ? '' : ev.side === mySide ? 'your ' : 'enemy ') + ev.text;
+    const { text, big } = eventText(ev);
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
-    addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
-    if (ev.big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
+    addLog(ev.side, text, { cls: big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
+    if (big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
+  }
+  // An event as the player at this screen should read it. The battle writes each event from the point of view of the
+  // side it happened to ("1st Scout is strafing an enemy column"), and a few offensive ones from the west's ("offensive
+  // planned against your 3rd Army" when the east plans it). Here it gets "your" or "enemy" in front, and its own
+  // "enemy" words turned round when it is the other side's event ("enemy 1st Scout is strafing your column").
+  // The battle's own text stays as it is, so nothing the battle keeps changes.
+  const OWNER_BIG = /^zero hour:|the offensive has broken in$|before zero hour: the offensive goes on|halted short of enemy infantry/;
+  function eventText(ev) {
+    let text = ev.text;
+    const own = ev.side === mySide;
+    // The offensive events were written for the west: on the east's own events, "your" target means the enemy's.
+    if (ev.side === 1 && ev.secret) text = text.replace(/^(offensive planned against|offensive against|barrage has opened on|countdown has started against) your /, '$1 enemy ').replace(/^your (.+ (has been driven from its trench|before zero hour))/, 'enemy $1');
+    // Flagged for the west only (big: side === 0): big for whoever owns it.
+    const big = OWNER_BIG.test(text) ? own : !!ev.big;
+    if (ev.plain) return { text, big };
+    text = text.replace(/^a (shell convoy for )/, '$1');
+    if (own) return { text: (/^(enemy |zero hour)/.test(text) ? '' : 'your ') + text, big };
+    // The other side's event: its "enemy" is the player at this screen.
+    if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
+    else text = 'enemy ' + text;
+    text = text.replace(/ lost (.+) to the enemy$/, ' lost $1 to you')
+      .replace(/\b(?:an|the) enemy (guns|trench|line|column|shell convoy|supply train)\b/g, 'your $1')
+      .replace(/ from (\d+) enemy batteries/, ' from $1 of your batteries')
+      .replace(/\benemy (infantry|batteries|trench)\b/g, 'your $1')
+      .replace(/ \(([^()]+) ahead\)$/, ' (your $1 ahead)')
+      .replace(/\bthe enemy behind it\b/, 'your troops behind it')
+      .replace(/\bthe enemy\b/g, 'your troops')
+      .replace(/^enemy (.+) has been lost to your troops$/, 'the enemy has lost the $1 to you');      // a town or depot
+    return { text, big };
   }
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {

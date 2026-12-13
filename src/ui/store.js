@@ -25,9 +25,10 @@
   function buyItem(item) {
     const why = Sim.cantBuy(sim, mySide, item);
     if (why) { toast(why + '. You earn a point for every 10 enemy troops killed.'); return; }
-    const unit = sendOrder('buy', null, { item });
-    if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
-    refreshPanel(); refreshBar(); refreshStore();
+    sendOrder('buy', null, { item }, unit => {
+      if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
+      refreshPanel(); refreshBar(); refreshStore();
+    });
   }
   function cmdHome() { leavePlan(selectedPlanes()); selectedPlanes().forEach(plane => sendOrder('planeHome', plane)); refreshPanel(); }
   // Point the selected deployed batteries at an enemy army, an enemy battery or a spot on the map.

@@ -67,6 +67,8 @@
   "ui/stats.js",
   "ui/new-game.js",
   "ui/keys.js",
+  "ui/net.js",
+  "ui/lobby.js",
   "ui/main-loop.js"
  ]
 }

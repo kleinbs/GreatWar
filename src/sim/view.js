@@ -13,7 +13,7 @@
   // `memory` is a plain object the caller keeps for one viewer (pass {} the first time, and a new {} on a reconnect):
   // viewFor writes into it what that viewer has already been told, so marks and events are sent once and what the
   // viewer saw of the enemy's works is remembered as it was seen. Without it a view tells everything known just now.
-  const VIEW_FORMAT = 1;
+  const VIEW_FORMAT = 2;
   const FAR = 1e300;                                        // Infinity does not survive JSON: sent as FAR
   const viewKeys = new WeakMap(); let nextViewKey = 1;      // a key for battle objects (orders, charges, corpses), kept outside the battle
   const keyOf = object => { let key = viewKeys.get(object); if (!key) { key = nextViewKey++; viewKeys.set(object, key); } return key; };
@@ -41,18 +41,28 @@
   // Nested objects that keep their identity on the client as long as they do in the battle (the UI keeps a WeakSet of orders).
   const keepKeys = (out, object, fields) => { for (const field of fields) if (out[field] && object[field] && typeof object[field] === 'object') out[field].$k = keyOf(object[field]); };
 
-  // Points packed two 16-bit numbers each, to an eighth of a unit, as base64 text: a battle has thousands of dots.
-  const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', PACK_OFFSET = 4096, PACK_SCALE = 8;
+  // Points packed two 16-bit numbers each, to half a unit, as base64 text: a battle has thousands of dots. (Half a
+  // unit is far finer than a pixel at any zoom; a coarser grid also lets most men stand still from one view to the next.)
+  const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', PACK_OFFSET = 4096, PACK_SCALE = 2;
   const BASE64_INDEX = new Uint8Array(128), BASE64_CODE = new Uint8Array(64);
   for (let i = 0; i < 64; i++) { BASE64_INDEX[BASE64.charCodeAt(i)] = i; BASE64_CODE[i] = BASE64.charCodeAt(i); }
-  function packPoints(points) {
-    const count = points.length, bytes = new Uint8Array(count * 4);
+  // Each point as two whole numbers (x, y), the grid steps the text carries.
+  function pointCodes(points) {
+    const count = points.length, codes = new Uint16Array(count * 2);
     for (let i = 0; i < count; i++) {
       const point = points[i];
       let x = (point.x + PACK_OFFSET) * PACK_SCALE + 0.5, y = (point.y + PACK_OFFSET) * PACK_SCALE + 0.5;
-      x = x > 0 ? (x < 65535 ? x | 0 : 65535) : 0; y = y > 0 ? (y < 65535 ? y | 0 : 65535) : 0;
-      bytes[i * 4] = x & 255; bytes[i * 4 + 1] = x >> 8; bytes[i * 4 + 2] = y & 255; bytes[i * 4 + 3] = y >> 8;
+      codes[i * 2] = x > 0 ? (x < 65535 ? x | 0 : 65535) : 0; codes[i * 2 + 1] = y > 0 ? (y < 65535 ? y | 0 : 65535) : 0;
     }
+    return codes;
+  }
+  function codeBytes(codes) {
+    const bytes = new Uint8Array(codes.length * 2);
+    for (let i = 0; i < codes.length; i++) { bytes[i * 2] = codes[i] & 255; bytes[i * 2 + 1] = codes[i] >> 8; }
+    return bytes;
+  }
+  const packPoints = points => base64Text(codeBytes(pointCodes(points)));
+  function base64Text(bytes) {
     const chars = new Uint16Array(Math.ceil(bytes.length / 3) * 4);
     for (let i = 0, j = 0; i < bytes.length; i += 3, j += 4) {
       const triple = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0), left = bytes.length - i;
@@ -63,15 +73,38 @@
     for (let i = 0; i < chars.length; i += 8192) text += String.fromCharCode.apply(null, chars.subarray(i, i + 8192));
     return text;
   }
-  // Back to points, reusing the objects already in `into` so a dot keeps its object from one view to the next.
-  function unpackPoints(text, into) {
-    const out = into || [];
+  // Points that moved only a little since the viewer's last copy: each point's step on the grid from there, x then y,
+  // as signed bytes in base64 (most men stand still or take a step, which the socket's deflate packs well).
+  // Returns null when some point moved too far (then the whole list goes again).
+  function packMoves(codes, before) {
+    const steps = new Int8Array(codes.length);
+    for (let i = 0; i < codes.length; i++) { const step = codes[i] - before[i]; if (step < -127 || step > 127) return null; steps[i] = step; }
+    return base64Text(new Uint8Array(steps.buffer));
+  }
+  function base64Bytes(text) {
     let padding = 0; while (padding < 2 && text[text.length - 1 - padding] === '=') padding++;
     const byteCount = text.length / 4 * 3 - padding, bytes = new Uint8Array(byteCount);
     for (let i = 0, j = 0; i < text.length; i += 4) {
       const triple = (BASE64_INDEX[text.charCodeAt(i)] << 18) | (BASE64_INDEX[text.charCodeAt(i + 1)] << 12) | (BASE64_INDEX[text.charCodeAt(i + 2)] << 6) | BASE64_INDEX[text.charCodeAt(i + 3)];
       if (j < byteCount) bytes[j++] = (triple >> 16) & 255; if (j < byteCount) bytes[j++] = (triple >> 8) & 255; if (j < byteCount) bytes[j++] = triple & 255;
     }
+    return bytes;
+  }
+  // The client half of packMoves: each point of `points` (the viewer's copy) moved by its steps.
+  function applyMoves(text, points) {
+    const steps = new Int8Array(base64Bytes(text).buffer);
+    if (steps.length !== points.length * 2) return points;          // not the list these moves were made from: keep it
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i];
+      point.x = (Math.round((point.x + PACK_OFFSET) * PACK_SCALE) + steps[i * 2]) / PACK_SCALE - PACK_OFFSET;
+      point.y = (Math.round((point.y + PACK_OFFSET) * PACK_SCALE) + steps[i * 2 + 1]) / PACK_SCALE - PACK_OFFSET;
+    }
+    return points;
+  }
+  // Back to points, reusing the objects already in `into` so a dot keeps its object from one view to the next.
+  function unpackPoints(text, into) {
+    const out = into || [];
+    const bytes = base64Bytes(text), byteCount = bytes.length;
     const count = Math.floor(byteCount / 4);
     out.length = count;
     for (let i = 0; i < count; i++) {
@@ -105,7 +138,7 @@
   function viewMemory(memory, sim, side) {
     if (memory.sim === sim && memory.side === side) return memory;
     Object.assign(memory, {
-      sim, side, lastSeen: new Map(), packed: new Map(), shownEnemies: new Set(), deadSince: new Map(), eventCursor: 0, reportCursor: 0,
+      sim, side, views: 0, lastSeen: new Map(), packed: new Map(), sentText: new Map(), sentFields: new Map(), shownEnemies: new Set(), deadSince: new Map(), eventCursor: 0, reportCursor: 0,
       impactCursor: 0, impactsWaiting: [], corpsesSent: new WeakSet(), ruinsSent: new Set(),
       forest: sim.forest ? Float32Array.from(sim.forest.startDensity) : null, forestVer: -1, forestWaiting: false,
       track: sim.track ? new Float32Array(sim.track.w.length) : null, works: new Map(), breaks: new Map(), lanes: new Map(), pontoons: new Map(),
@@ -140,20 +173,57 @@
     // How near the nearest enemy army or battery is, only when that one is in sight.
     if (!out.near) { out.nearDist = FAR; out.nearPt = null; }
     if (!out.gunNear) out.gunDist = FAR;
-    out.dots = packPoints(army.dots); out.ranks = packPoints(army.ranks); out.body = packPoints(army.body);
+    out.dots = pointCodes(army.dots); out.ranks = pointCodes(army.ranks); out.body = pointCodes(army.body);     // packed by sendPoints
     if (army.roads) out.roads = army.roads.map(road => sim.roads.indexOf(road));
     keepKeys(out, army, ['order', 'charge', 'job', 'rout', 'fallback']);
     return out;
   }
-  // Dots, ranks and line shape the viewer already has (a trench line barely moves) are not sent again:
-  // the unit lists them under `same`, and applyView keeps what it had.
-  function sameAsBefore(memory, out) {
-    const before = memory.packed.get(out.id), now = { dots: out.dots, ranks: out.ranks, body: out.body };
-    memory.packed.set(out.id, now);
-    if (!before) return;
-    const same = [];
-    for (const key of ['dots', 'ranks', 'body']) if (now[key] !== undefined && now[key] === before[key]) { same.push(key); delete out[key]; }
+  // Dots, ranks and line shape (as grid codes from pointCodes) go to the viewer as little as they can: not at all when
+  // the viewer already has them (a trench line barely moves; the unit lists them under `same` and applyView keeps what
+  // it had), as each point's small step from the viewer's copy when the count is the same ({ moves }), else in full.
+  const sameCodes = (first, second) => { if (first.length !== second.length) return false; for (let i = 0; i < first.length; i++) if (first[i] !== second[i]) return false; return true; };
+  function sendPoints(memory, out) {
+    const before = memory.packed.get(out.id) || {}, now = {}, same = [];
+    for (const key of ['dots', 'ranks', 'body']) {
+      const codes = out[key]; if (!(codes instanceof Uint16Array)) continue;
+      now[key] = codes;
+      const old = before[key];
+      if (old && sameCodes(old, codes)) { same.push(key); delete out[key]; continue; }
+      const moves = old && old.length === codes.length && codes.length ? packMoves(codes, old) : null;
+      out[key] = moves !== null ? { moves } : base64Text(codeBytes(codes));
+    }
+    memory.packed.set(out.id, Object.assign(before, now));
     if (same.length) out.same = same;
+  }
+  // A unit's fields the viewer already has from the last time it was sent are left out and listed under `same` (merge
+  // keeps them). Always sent: what tells units apart and what any reader of a lone view needs (id, side, alive, seat, x, y).
+  const ALWAYS_SENT = new Set(['id', 'side', 'alive', 'seat', 'x', 'y', 'same', 'dots', 'ranks', 'body']);
+  function leaveOutSameFields(memory, key, out) {
+    let before = memory.sentFields.get(key);
+    if (!before) memory.sentFields.set(key, before = new Map());
+    const same = out.same || [];
+    for (const field of before.keys()) if (!(field in out)) before.delete(field);     // gone from the unit: the viewer's copy drops it too
+    for (const field in out) {
+      if (ALWAYS_SENT.has(field)) continue;
+      const value = out[field], text = value !== null && typeof value === 'object' ? JSON.stringify(value) : value;
+      if (before.has(field) && before.get(field) === text) { same.push(field); delete out[field]; } else before.set(field, text);
+    }
+    if (same.length) out.same = same;
+  }
+  // Parts of the view that are often the same as last time (the sight grid, the tally, wrecks, old trenches): left out
+  // then, and listed under view.same; applyView keeps what it had. The tally (only read by the stats card) goes at most
+  // once a second of battle time.
+  const SEND_EVERY = { stats: 1 };
+  function leaveOutSame(memory, view, keys) {
+    const same = [];
+    for (const key of keys) {
+      if (view[key] === undefined) continue;
+      const sent = memory.sentText.get(key);
+      if (sent && SEND_EVERY[key] && !view.over && view.time - sent.time < SEND_EVERY[key]) { same.push(key); delete view[key]; continue; }
+      const text = JSON.stringify(view[key]);
+      if (sent && sent.text === text) { same.push(key); delete view[key]; } else memory.sentText.set(key, { text, time: view.time });
+    }
+    if (same.length) view.same = same;
   }
   const OWN_GUN_SKIP = new Set(['ai', 'lastHitBy']), OWN_PLANE_SKIP = new Set(['ai']);
 
@@ -162,7 +232,8 @@
     memory = viewMemory(memory || {}, sim, side);
     const over = sim.winner !== null, enemy = 1 - side;
     const sight = vision(sim, side, null, true), canSee = (x, y) => seen(sight, x, y);
-    const view = { format: VIEW_FORMAT, side, time: sim.time, winner: sim.winner, over };
+    // seq numbers the views to one viewer, so applyView can tell the same view laid twice (its moves must not move twice).
+    const view = { format: VIEW_FORMAT, seq: ++memory.views, side, time: sim.time, winner: sim.winner, over };
     view.sight = { st: sight.st, nx: sight.nx, ny: sight.ny, runs: packGrid(sight.v) };
 
     // Which enemy units are in sight, by the same tests the map uses.
@@ -195,8 +266,8 @@
         if (!spotted.has(unit)) continue;
         const copy = copyKeys(unit, seenKeys, refs);
         if (packDots) {
-          copy.dots = packPoints(unit.dots.filter(dot => canSee(dot.x, dot.y)));
-          copy.ranks = packPoints(unit.ranks); copy.body = packPoints(unit.body);
+          copy.dots = pointCodes(unit.dots.filter(dot => canSee(dot.x, dot.y)));
+          copy.ranks = pointCodes(unit.ranks); copy.body = pointCodes(unit.body);
           if (unit.charge) copy.charge = { phase: unit.charge.phase, morale: roundNumber(unit.charge.morale), home: plainCopy(unit.charge.home), $k: keyOf(unit.charge) };
           if (unit.rout) copy.rout = {};
           if (unit.job && /^working/.test(unit.job.state)) copy.job = { state: 'working' };
@@ -206,11 +277,12 @@
       return out;
     };
     view.armies = listUnits(sim.armies, army => ownArmy(sim, army, refs), SEEN_ARMY_KEYS, true);
-    for (const army of view.armies) if (army.alive) sameAsBefore(memory, army);
+    for (const army of view.armies) if (army.alive) sendPoints(memory, army);
     view.guns = listUnits(sim.guns, gun => ownUnit(gun, refs, OWN_GUN_SKIP), SEEN_GUN_KEYS, false);
     for (const gun of view.guns) { const battleGun = sim.guns.find(other => other.id === gun.id); if (battleGun && battleGun.side !== side && !over && storming(sim, battleGun)) gun.stormUntil = roundNumber(sim.time + 1); }
     for (const gun of view.guns) if (gun.order) gun.order.$k = keyOf(sim.guns.find(other => other.id === gun.id).order);
     view.planes = listUnits(sim.planes, plane => ownUnit(plane, refs, OWN_PLANE_SKIP), SEEN_PLANE_KEYS, false);
+    for (const [kind, list] of [['a', view.armies], ['g', view.guns], ['p', view.planes]]) for (const unit of list) if (unit.alive) leaveOutSameFields(memory, kind + unit.id, unit);
     memory.shownEnemies = shownNow;
 
     // Trains: an enemy one while any car of it is in sight; wrecks, convoys and shells in flight, the enemy's only in sight.
@@ -266,6 +338,7 @@
       if (report.front) copy.front = copyKeys(report.front, SEEN_FRONT_KEYS);
       copy.i = memory.reportCursor; view.reports.push(copy);
     }
+    leaveOutSame(memory, view, ['sight', 'stats', 'wrecks', 'works', 'towns', 'depots']);
     return view;
   }
 
@@ -389,6 +462,9 @@
       target.impacts = []; target.corpses = []; target.events = []; target.reports = [];
     }
     const fixups = [];
+    // The same view laid again (seq unchanged) must leave the copy as it was: its moves are not made twice.
+    const repeat = view.seq != null && state.lastSeq === view.seq; state.lastSeq = view.seq;
+    const kept = new Set(view.same || []);         // parts left out because they had not changed
     // A value from the view as it goes on the target: FAR back to Infinity, { $u: id } to that unit (after all are in),
     // and nested objects that kept their key ($k) kept as the same object.
     const decode = (value, old, holder, key) => {
@@ -412,7 +488,8 @@
       if (before) for (const key of before) if (!(key in data) && !same.includes(key)) delete object[key];
       state.keys.set(object, keys);
     };
-    const pointsField = (value, old) => typeof value === 'string' ? unpackPoints(value, Array.isArray(old) ? old : []) : value;
+    const pointsField = (value, old) => typeof value === 'string' ? unpackPoints(value, Array.isArray(old) ? old : [])
+      : value && typeof value.moves === 'string' ? (repeat ? old : applyMoves(value.moves, Array.isArray(old) ? old : [])) : value;
     const ARMY_FIELDS = { dots: pointsField, ranks: pointsField, body: pointsField, roads: value => (value || []).map(index => target.roads[index]).filter(Boolean) };
     // Units keep their objects by id from one view to the next; those not in this view leave the lists.
     const sync = (kind, list, special) => (list || []).map(data => {
@@ -428,9 +505,9 @@
     target.trains = sync('t', view.trains);
     target.convoys = sync('c', view.convoys);
     target.plans = sync('o', view.plans);
-    target.works = sync('w', view.works);
+    if (!kept.has('works')) target.works = sync('w', view.works);
     target.breaks = sync('b', view.breaks);
-    target.trainWrecks = (view.wrecks || []).map(wreck => decode(wreck));
+    if (!kept.has('wrecks')) target.trainWrecks = (view.wrecks || []).map(wreck => decode(wreck));
     target.shells = (view.shells || []).map(shell => decode(shell));
     // References between units, now that every unit is in.
     const byId = new Map(); for (const list of [target.armies, target.guns, target.planes]) for (const unit of list) byId.set(unit.id, unit);
@@ -439,7 +516,7 @@
     for (const key of ['points', 'planEnd', 'planWon', 'gunsBought', 'planesBought', 'armiesBought', 'engBought', 'armyCount', 'engCount', 'roadsOpen', 'trainsLost', 'gunKills']) if (view[key]) target[key] = view[key].slice();
     target.nextReinf = view.nextReinf;
     target.rail.held = decode(view.rail.held); target.rail.owner = view.rail.owner;
-    target.stats = decode(view.stats);
+    if (!kept.has('stats')) target.stats = decode(view.stats);
     target.cutSegments = (view.cut || []).slice();
 
     // Who holds the towns, depots and bridges, as this side knows it.
@@ -493,10 +570,12 @@
     for (const fix of fixups.splice(0)) fix[0][fix[1]] = byId.get(fix[2]) || null;
 
     // What this side sees: the fog is drawn from it, and Sim.sees / Sim.seen on the target judge by it alone.
-    const sight = view.sight, cells = sight.nx * sight.ny;
-    if (!target.viewSight || target.viewSight.v.length !== cells) target.viewSight = { st: sight.st, nx: sight.nx, ny: sight.ny, v: new Uint8Array(cells), forest: target.forest };
-    unpackGrid(sight.runs, target.viewSight.v);
-    if (!state.blind || state.blind.v.length !== cells) state.blind = { st: sight.st, nx: sight.nx, ny: sight.ny, v: new Uint8Array(cells), forest: target.forest };
+    if (!kept.has('sight') || !target.viewSight) {
+      const sight = view.sight, cells = sight.nx * sight.ny;
+      if (!target.viewSight || target.viewSight.v.length !== cells) target.viewSight = { st: sight.st, nx: sight.nx, ny: sight.ny, v: new Uint8Array(cells), forest: target.forest };
+      unpackGrid(sight.runs, target.viewSight.v);
+      if (!state.blind || state.blind.v.length !== cells) state.blind = { st: sight.st, nx: sight.nx, ny: sight.ny, v: new Uint8Array(cells), forest: target.forest };
+    }
     target.sight = view.side === 0 ? [target.viewSight, state.blind] : [state.blind, target.viewSight];
     target.sightAt = view.time;
     return target;

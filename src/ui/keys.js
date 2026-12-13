@@ -53,13 +53,16 @@
   }
   $('keysBtn').addEventListener('click', () => toggleKeys());
   $('keysClose').addEventListener('click', () => toggleKeys(false));
-  function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
-  function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
+  // In a network game the host set the speed in the lobby, and only the server pauses (ui/lobby.js, togglePause).
+  const networkSpeedNote = () => toast('The host set this battle\'s speed (' + speedLabel(SPEEDS[speedIndex]) + ') in the lobby.');
+  function setSpeed(level) { if (networkGame) { networkSpeedNote(); return; } speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
+  function setPaused(isPaused) { if (networkGame) return; showPaused(isPaused); }
+  function showPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
   function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
-  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started) setPaused(!paused); });
-  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
+  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started && $('lobby').hidden) togglePause(); });
+  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { if (networkGame) { networkSpeedNote(); return; } speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
   $('marchDig').addEventListener('click', () => arm('dig'));
@@ -111,7 +114,8 @@
     const k = e.key.toLowerCase();
     if (!$('saveMap').hidden) { if (k === 'escape') closeSaveCard(); return; }
     if (!$('newgame').hidden) { if (k === ' ') { e.preventDefault(); playShownMap(true); } return; }   // Space fights on the map shown
-    if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
+    if (!$('lobby').hidden) return;                          // the lobby card: no battle keys behind it
+    if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else togglePause(); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;
     if (armed === 'plan' && draft && digit >= 1 && digit <= 3 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { planBarrage(BARRAGE_KEYS[digit - 1]); return; }

@@ -50,10 +50,13 @@
   function planConfirm() {
     if (!draft) return;
     const target = planTarget(); if (!target) { toast('Pick the target first: click an enemy trench.'); return; }
-    const result = sendOrder('planOffensive', null, { spec: draft });
-    if (!result.ok) { toast(result.why + '.'); return; }
-    $('planReport').hidden = true; reportHide = 0;
-    draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
+    const sentDraft = draft;
+    sendOrder('planOffensive', null, { spec: draft }, result => {
+      if (!result.ok) { toast(result.why + '.'); return; }
+      if (draft !== sentDraft) return;            // a network answer, after the player moved on
+      $('planReport').hidden = true; reportHide = 0;
+      draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
+    });
   }
   // Each unit of the draft with its role, and why it cannot take part if it cannot.
   function draftRows() {
@@ -129,7 +132,7 @@
   function planCmd(command, id) {
     const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, mySide)[0]; if (!plan || plan.side !== mySide) return;
     if (command === 'hold') { sendOrder('planHold', null, { plan: plan.id }); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
-    else if (command === 'go') { if (sendOrder('planGo', null, { plan: plan.id })) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
+    else if (command === 'go') sendOrder('planGo', null, { plan: plan.id }, done => { if (done) toast('Zero hour now: the assault armies go without their full rehearsal.'); });
     else if (command === 'off') sendOrder('planCancel', null, { plan: plan.id });
     refreshPlanBar();
   }

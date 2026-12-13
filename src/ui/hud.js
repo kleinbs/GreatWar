@@ -51,9 +51,15 @@
   // (12-08) Storm of steel for the selected batteries.
   function cmdStorm() {
     const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
-    const started = guns.filter(gun => sendOrder('gunStorm', gun));
-    if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
-    else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    const storming = [];
+    let answers = 0;
+    // Each battery's answer comes at once in single player, or from the server in a network game.
+    const answered = () => {
+      if (++answers < guns.length) return;
+      if (storming.length) toast(storming.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
+      else if (!networkGame) toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    };
+    for (const gun of guns) sendOrder('gunStorm', gun, null, done => { if (done) storming.push(gun); answered(); });
     refreshPanel();
   }
   function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === mySide && selected.has(gun.id)); }

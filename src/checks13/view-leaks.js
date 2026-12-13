@@ -56,7 +56,38 @@ function* allKeys(value, path) {
   if (value === null || typeof value !== 'object') return;
   for (const key of Object.keys(value)) { yield [key, path + '.' + key, value[key]]; yield* allKeys(value[key], path + '.' + key); }
 }
-const unpack = text => { const points = []; const bytes = Buffer.from(text || '', 'base64'); for (let i = 0; i + 3 < bytes.length; i += 4) points.push({ x: bytes.readUInt16LE(i) / 8 - 4096, y: bytes.readUInt16LE(i + 2) / 8 - 4096 }); return points; };
+const unpack = text => { const points = []; const bytes = Buffer.from(text || '', 'base64'); for (let i = 0; i + 3 < bytes.length; i += 4) points.push({ x: bytes.readUInt16LE(i) / 2 - 4096, y: bytes.readUInt16LE(i + 2) / 2 - 4096 }); return points; };
+// A view leaves out what the viewer already has (view.same, a unit's `same`, dots sent as { moves } from the last copy).
+// The checks below judge the whole view as the viewer ends up knowing it: this fills those parts back in from the
+// watcher's own record of what it was sent before.
+const KEPT_PARTS = ['sight', 'stats', 'wrecks', 'works', 'towns', 'depots'];
+function fillIn(watcher, view) {
+  const full = JSON.parse(JSON.stringify(view)), kept = watcher.kept;
+  for (const key of full.same || []) full[key] = kept.parts[key];
+  delete full.same;
+  for (const key of KEPT_PARTS) if (full[key] !== undefined) kept.parts[key] = full[key];
+  for (const [kind, list] of [['a', full.armies], ['g', full.guns], ['p', full.planes]]) for (const unit of list) {
+    if (unit.alive === false) continue;
+    const key = kind + unit.id, before = kept.units.get(key) || {};
+    for (const field of unit.same || []) if (field in before) unit[field] = before[field];
+    delete unit.same;
+    for (const field of ['dots', 'ranks', 'body']) {
+      const value = unit[field]; if (value === undefined) continue;
+      let codes;
+      if (typeof value === 'string') { const bytes = Buffer.from(value, 'base64'); codes = []; for (let i = 0; i + 1 < bytes.length; i += 2) codes.push(bytes.readUInt16LE(i)); }
+      else {
+        const old = kept.codes.get(key + field), steps = Buffer.from(value.moves, 'base64');
+        if (!old || old.length !== steps.length) { fail('apply', 0, watcher.side, view.time, 'moves for ' + key + ' ' + field + ' without a list of the same length before'); codes = old || []; }
+        else codes = old.map((code, i) => code + steps.readInt8(i));
+      }
+      kept.codes.set(key + field, codes);
+      const bytes = Buffer.alloc(codes.length * 2); codes.forEach((code, i) => bytes.writeUInt16LE(code, i * 2));
+      unit[field] = bytes.toString('base64');
+    }
+    kept.units.set(key, Object.assign({}, unit));
+  }
+  return full;
+}
 
 // What may be told of an enemy unit in sight (anything else is a leak).
 const ENEMY_KEYS = {
@@ -75,7 +106,7 @@ const close = (a, b) => Math.abs(a - b) < 0.6;
 
 // One viewer: its memory for viewFor, its copy of the map for applyView, and what the check itself has seen.
 function viewer(seed, side) {
-  return { side, memory: {}, target: Sim.create(seed), shownBefore: new Set(), lastSeen: new Map(), worksSeen: new Set(), breaksSeen: new Set(), laneSeen: new Map(), places: new Map(), depotState: new Map(), pontoons: new Set() };
+  return { side, memory: {}, kept: { parts: {}, units: new Map(), codes: new Map() }, target: Sim.create(seed), shownBefore: new Set(), lastSeen: new Map(), worksSeen: new Set(), breaksSeen: new Set(), laneSeen: new Map(), places: new Map(), depotState: new Map(), pontoons: new Set() };
 }
 
 function checkView(sim, watcher, view, seed, sight) {
@@ -101,8 +132,8 @@ function checkView(sim, watcher, view, seed, sight) {
       if (!spotted.has(unit.id)) leak('units', 'enemy ' + kind + ' ' + unit.id + ' (' + unit.name + ') sent while out of sight');
       for (const key of Object.keys(unit)) if (!ENEMY_KEYS[kind].has(key)) leak('units', 'enemy ' + kind + ' ' + unit.id + ' carries ' + key);
       if (kind === 'army') {
-        // (dots travel to an eighth of a unit: one right on the edge of a square may round across it)
-        for (const dot of unpack(unit.dots)) if (![[0, 0], [-0.07, -0.07], [0.07, -0.07], [-0.07, 0.07], [0.07, 0.07]].some(([dx, dy]) => canSee(dot.x + dx, dot.y + dy))) { leak('units', 'enemy army ' + unit.id + ' sends a dot out of sight at ' + dot.x.toFixed(0) + ',' + dot.y.toFixed(0)); break; }
+        // (dots travel to half a unit: one right on the edge of a square may round across it)
+        for (const dot of unpack(unit.dots)) if (![[0, 0], [-0.26, -0.26], [0.26, -0.26], [-0.26, 0.26], [0.26, 0.26]].some(([dx, dy]) => canSee(dot.x + dx, dot.y + dy))) { leak('units', 'enemy army ' + unit.id + ' sends a dot out of sight at ' + dot.x.toFixed(0) + ',' + dot.y.toFixed(0)); break; }
         if (unit.charge) for (const key of Object.keys(unit.charge)) if (!CHARGE_KEYS.has(key)) leak('units', 'enemy charge carries ' + key);
         if (unit.rout && Object.keys(unit.rout).length) leak('units', 'enemy rout carries ' + Object.keys(unit.rout));
         if (unit.job && Object.keys(unit.job).join() !== 'state') leak('units', 'enemy job carries ' + Object.keys(unit.job));
@@ -147,12 +178,12 @@ function checkView(sim, watcher, view, seed, sight) {
   for (const lane of sim.lanes) if (lane.kind === 'engineer' && lane.side !== side) {
     const seenPoints = watcher.laneSeen.get(lane.id) || new Set(); watcher.laneSeen.set(lane.id, seenPoints);
     const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
-    for (let i = 0; i < built; i++) if (canSee(lane.pts[i].x, lane.pts[i].y)) seenPoints.add(Math.round(lane.pts[i].x * 8) + ',' + Math.round(lane.pts[i].y * 8));
+    for (let i = 0; i < built; i++) if (canSee(lane.pts[i].x, lane.pts[i].y)) seenPoints.add(Math.round(lane.pts[i].x * 2) + ',' + Math.round(lane.pts[i].y * 2));
   }
   for (const lane of view.lanes) if (lane.side !== side) {
     if (lane.pts) leak('marks', 'enemy engineer road ' + lane.id + ' sent whole');
     const seenPoints = watcher.laneSeen.get(lane.id) || new Set();
-    for (const piece of lane.pieces || []) for (const point of unpack(piece)) if (!seenPoints.has(Math.round(point.x * 8) + ',' + Math.round(point.y * 8))) { leak('marks', 'enemy engineer road ' + lane.id + ' point never seen'); break; }
+    for (const piece of lane.pieces || []) for (const point of unpack(piece)) if (!seenPoints.has(Math.round(point.x * 2) + ',' + Math.round(point.y * 2))) { leak('marks', 'enemy engineer road ' + lane.id + ' point never seen'); break; }
   }
   for (const bridge of sim.bridges || []) if (bridge.kind === 'pontoon' && bridge.side !== side && canSee(bridge.x, bridge.y)) watcher.pontoons.add(bridge.id);
   for (const data of view.bridges) {
@@ -254,7 +285,7 @@ for (const seed of seeds) {
       const clock = process.hrtime.bigint(), view = Sim.viewFor(sim, watcher.side, watcher.memory), cost = Number(process.hrtime.bigint() - clock) / 1e6;
       if (hash(sim) !== before) fail('pure', seed, watcher.side, sim.time, 'viewFor changed the battle');
       if (view.over) continue;
-      checkView(sim, watcher, view, seed, sight);
+      checkView(sim, watcher, fillIn(watcher, view), seed, sight);
       checkApply(watcher, view, seed, sim.time);
       sizes.push(JSON.stringify(view).length); costs.push(cost);
       // Now and then a viewer that joins afresh (no memory) must be just as clean.
@@ -274,6 +305,7 @@ function checkFresh(sim, probe, view, seed, sight) {
   probe.worksSeen = new Set(sim.works.filter(work => work.side === probe.side || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })).map(work => work.id));
   probe.breaksSeen = new Set(sim.breaks.filter(roadBreak => canSee(roadBreak.x, roadBreak.y)).map(roadBreak => roadBreak.id));
   probe.laneSeen = new Map(); probe.pontoons = new Set();
+  view = fillIn(probe, view);
   const savedEvents = view.events; view.events = [];        // a fresh viewer's backlog of events is judged by what it sees now, which the main check does not model
   checkView(sim, probe, view, seed, sight);
   view.events = savedEvents;
