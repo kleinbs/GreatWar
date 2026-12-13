@@ -1,0 +1,16 @@
+{
+  "name": "empire-of-the-infantry-server",
+  "private": true,
+  "description": "The multiplayer game server for Empire of the Infantry: runs the same sim as the page, one battle per room.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test/two-clients.js",
+    "load": "node test/load.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "SEE LICENSE IN ../LICENSE",
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

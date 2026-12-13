@@ -47,6 +47,15 @@ the east side against the computer, which tests all of this in single player.
 The old order functions are still exported for the headless checks, but new UI and AI code should
 only use `Sim.command`.
 
+## Network play (`../server/`, `ui/net.js`)
+
+Multiplayer runs on a small Node server in `server/` at the repo root (see `server/README.md` and the
+wire protocol in `server/PROTOCOL.md`). It loads the built `sim.js` and `ai.js`, so a rule change here
+changes the server too: rebuild, and restart the server, whenever `VERSION` changes. The server runs the
+battle; each player's page gets a view of what its side may see and sends its orders as the same plain
+`{ type, unit, ... }` data `Sim.command` takes. `ui/net.js` is the page's side of that protocol (`Net`);
+single player never uses it.
+
 ## Where things live
 
 - **Tuning numbers:** all in `sim/tuning.js` (the `C` block). Change balance there first.
