@@ -7,10 +7,14 @@
 const AI = (() => {
   const C = Sim.C;
   let SIM = null;                // the battle the computer is thinking about just now
+  let SEAT = null;               // the seat the computer is playing just now (its orders go out in that seat's name)
 
-  function create(sim, side) {
-    return { sim, side, clock: 0, idle: 0, stale: 0, refFoe: 0, refMine: 0 };
+  // seat: which seat this computer plays; by default the first seat of its side.
+  function create(sim, side, seat) {
+    return { sim, side, seat: seat != null ? seat : Sim.firstSeat(sim, side), clock: 0, idle: 0, stale: 0, refFoe: 0, refMine: 0 };
   }
+  // Every order goes through Sim.command, like a player's: the computer can only order its own seat's units.
+  const sendOrder = (type, unit, fields) => Sim.command(SIM, SEAT, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
 
   // FILE ai/tactics.js : when to charge, road raids round a flank, and picking hills and towns to march to.
   // Is this the moment to go over the top? A dug-in enemy needs a clear edge in numbers;
@@ -66,20 +70,20 @@ const AI = (() => {
     if (army.entrenched) {
       if (raid.phase === 'back') { army.ai.raid = null; ai.nextRoadRaid = sim.time + 180; return false; }
       raid.phase = 'sit';
-      if (army.dots.length < Math.max(40, raid.startDots * 0.5) && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); raid.phase = 'back'; raid.moving = false; raid.waypoints = raid.way.slice().reverse().slice(1).concat([raid.home]); }
+      if (army.dots.length < Math.max(40, raid.startDots * 0.5) && !Sim.detOf(sim, army)) { sendOrder('entrench', army); raid.phase = 'back'; raid.moving = false; raid.waypoints = raid.way.slice().reverse().slice(1).concat([raid.home]); }
       return true;
     }
     if (army.digging) return true;
     if (army.mode === 'line') {
       // Just out of the trench: step back in column. Deployed again later means it ran into someone, so fight it out as usual.
-      if (!raid.moving) { raid.moving = true; const waypoint = raid.waypoints.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y, raid.waypoints.length === 0); return true; }
+      if (!raid.moving) { raid.moving = true; const waypoint = raid.waypoints.shift(); sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y, digIn: raid.waypoints.length === 0 }); return true; }
       if (army.order) return true;
       army.ai.raid = null; ai.nextRoadRaid = sim.time + 180; return false;
     }
     raid.moving = true;
     if (!army.order) {
-      if (raid.waypoints.length) { const waypoint = raid.waypoints.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y, raid.waypoints.length === 0); }
-      else Sim.entrench(sim, army);
+      if (raid.waypoints.length) { const waypoint = raid.waypoints.shift(); sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y, digIn: raid.waypoints.length === 0 }); }
+      else sendOrder('entrench', army);
     }
     return true;
   }
@@ -243,39 +247,39 @@ const AI = (() => {
     // falling, wire where the enemy is close enough to charge. Never the last points needed for an army.
     if (armies >= 4 && guns >= 3) {
       for (const army of mine) if (army.entrenched && !army.parent) {
-        if (!army.bunker && sim.time - (army.shelled || -999) < 20 && !Sim.cantFortify(sim, army, 'bunker')) { Sim.fortify(sim, army, 'bunker'); return; }
-        if (!(army.wire > 0.4) && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.COST_WIRE + 100 && !Sim.cantFortify(sim, army, 'wire')) { Sim.fortify(sim, army, 'wire'); return; }
+        if (!army.bunker && sim.time - (army.shelled || -999) < 20 && !Sim.cantFortify(sim, army, 'bunker')) { sendOrder('fortify', army, { what: 'bunker' }); return; }
+        if (!(army.wire > 0.4) && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.COST_WIRE + 100 && !Sim.cantFortify(sim, army, 'wire')) { sendOrder('fortify', army, { what: 'wire' }); return; }
       }
     }
     // A fall-back line for every army in a trench: the nearest old trench behind it, well clear of the enemy.
     for (const army of mine) if (army.entrenched && !army.parent && !army.fallback) {
       const back = side === 1 ? 1 : -1; let best = null, bestDist = 1100;
       for (const work of sim.works) { const dist = Sim.dist(work.x, work.y, army.x, army.y); if ((work.x - army.x) * back > 250 && dist < bestDist && foeDist(foes, work.x, work.y) > 500) { bestDist = dist; best = work; } }
-      if (best) Sim.setFallback(sim, army, best.x, best.y);
+      if (best) sendOrder('setFallback', army, { x: best.x, y: best.y });
     }
-    if (armies < 4 && canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+    if (armies < 4 && canBuy('army')) { sendOrder('buy', null, { item: 'army' }); return; }
     // An engineering company once it has a couple of batteries, a second one with a big army.
     const companies = sim.armies.filter(army => army.alive && army.side === side && army.engineer).length;
-    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { Sim.buy(sim, side, 'engineers'); return; }
-    if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { Sim.buy(sim, side, 'scout'); return; }
+    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { sendOrder('buy', null, { item: 'engineers' }); return; }
+    if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { sendOrder('buy', null, { item: 'scout' }); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;
     // Past four armies: once it has three batteries it alternates, another army then another battery, up to the limits.
     if (guns >= 3 && armies < C.ARMY_LIMIT && (guns >= C.GUN_MAX || guns - 3 >= (armies - 4) * 2)) {
-      if (canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+      if (canBuy('army')) { sendOrder('buy', null, { item: 'army' }); return; }
       if (guns < C.GUN_MAX && points < C.COST_ARMY) return;                 // saving for the army
     }
-    if (canBuy('gun')) { Sim.buy(sim, side, 'gun'); return; }
+    if (canBuy('gun')) { sendOrder('buy', null, { item: 'gun' }); return; }
     if (guns < C.GUN_MAX) return;                                        // saving for the next battery
     const theirs = sim.planes.filter(plane => plane.alive && plane.side !== side && plane.state !== 'landed' && Sim.sees(sim, side, plane));
     if (theirs.length) ai.airSeen = sim.time;
     if (sim.time - (ai.airSeen || -999) < 90 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && points >= 2 * C.COST_FIGHTER && planes.length + 2 <= C.PLANE_MAX) {
-      Sim.buy(sim, side, 'fighter'); Sim.buy(sim, side, 'fighter'); return;
+      sendOrder('buy', null, { item: 'fighter' }); sendOrder('buy', null, { item: 'fighter' }); return;
     }
     // (12-08) One fighter to strafe the enemy's supply columns, once the guns are bought and points are to spare.
-    if (!count('fighter') && points >= 2 * C.COST_FIGHTER && planes.length < C.PLANE_MAX && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6) { Sim.buy(sim, side, 'fighter'); return; }
+    if (!count('fighter') && points >= 2 * C.COST_FIGHTER && planes.length < C.PLANE_MAX && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6) { sendOrder('buy', null, { item: 'fighter' }); return; }
     // Guns at the limit and points to spare: another army for the line.
-    if (points >= C.COST_ARMY + 2 * C.COST_FIGHTER && canBuy('army')) Sim.buy(sim, side, 'army');
+    if (points >= C.COST_ARMY + 2 * C.COST_FIGHTER && canBuy('army')) sendOrder('buy', null, { item: 'army' });
   }
   // Where the enemy's supply comes up: the road nearest their armies, some way behind their front.
   function strafeSpot(sim, side, theirs) {
@@ -301,9 +305,9 @@ const AI = (() => {
         // Fighters go up in pairs when it has a pair: one on its own waits for the other to be repaired.
         const mates = sim.planes.filter(mate => mate.alive && mate.side === ai.side && mate.kind === 'fighter' && mate !== plane);
         if (plane.kind === 'fighter' && mates.some(mate => mate.state === 'landed' && mate.hp < C.FIGHTER.hp * 0.95)) continue;
-        if (!plane.next) Sim.planeTo(sim, plane, target.x, target.y); continue;
+        if (!plane.next) sendOrder('planeTo', plane, { x: target.x, y: target.y }); continue;
       }
-      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, target.x, target.y) > 400) Sim.planeTo(sim, plane, target.x, target.y);
+      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, target.x, target.y) > 400) sendOrder('planeTo', plane, { x: target.x, y: target.y });
     }
   }
   // The computer's batteries: buy when it can, set up behind the front, get out from under rifle fire,
@@ -318,13 +322,13 @@ const AI = (() => {
       if (notes.resting && gun.hp >= C.GUN_HP * 0.85) notes.resting = false;
       if (!notes.resting && gun.hp < C.GUN_HP * 0.4 && sim.time - Math.max(gun.shelled || -99, gun.rifled || -99) < 20) {
         notes.resting = true;
-        if (gun.state === 'deployed' || gun.state === 'setup') Sim.gunPack(sim, gun);
+        if (gun.state === 'deployed' || gun.state === 'setup') sendOrder('gunPack', gun);
       }
       if (notes.resting) {
         if (gun.state === 'limbered' && !gun.order && !notes.restSpot) {
           const back = ai.side === 1 ? 1 : -1;
           notes.restSpot = { x: Math.max(80, Math.min(C.W - 80, gun.x + back * 350)), y: gun.y };
-          Sim.gunMove(sim, gun, notes.restSpot.x, notes.restSpot.y, false);
+          sendOrder('gunMove', gun, { x: notes.restSpot.x, y: notes.restSpot.y, deploy: false });
         }
         continue;
       }
@@ -333,13 +337,13 @@ const AI = (() => {
         if (gun.order) continue;
         if (notes.wait > sim.time) continue;
         const spot = gunSpot(ai, gun, mine, foes);
-        if (spot && Sim.dist(spot.x, spot.y, gun.x, gun.y) > 40) Sim.gunMove(sim, gun, spot.x, spot.y, true);
-        else if (spot || foeDist(foes, gun.x, gun.y) > C.GUN_DANGER + 20) Sim.gunDeploy(sim, gun);
+        if (spot && Sim.dist(spot.x, spot.y, gun.x, gun.y) > 40) sendOrder('gunMove', gun, { x: spot.x, y: spot.y, deploy: true });
+        else if (spot || foeDist(foes, gun.x, gun.y) > C.GUN_DANGER + 20) sendOrder('gunDeploy', gun);
         notes.wait = sim.time + 10; notes.idle = 0;
       } else if (gun.state === 'deployed' || gun.state === 'setup') {
         // Enemy troops close enough to shoot the crews: pack up and pull back.
-        if (gun.underFire || foeDist(foes, gun.x, gun.y) < C.FIRE + 60) { Sim.gunPack(sim, gun); notes.wait = 0; continue; }
-        if (gun.state === 'deployed' && sim.time - (notes.aimed || -99) > 8) { notes.aimed = sim.time; Sim.gunTarget(sim, gun, notes.counterBatteryUntil > sim.time && notes.counterBatteryGun != null && sim.guns.some(other => other.id === notes.counterBatteryGun && other.alive) ? { gun: notes.counterBatteryGun } : gunAim(ai, gun, foes)); }
+        if (gun.underFire || foeDist(foes, gun.x, gun.y) < C.FIRE + 60) { sendOrder('gunPack', gun); notes.wait = 0; continue; }
+        if (gun.state === 'deployed' && sim.time - (notes.aimed || -99) > 8) { notes.aimed = sim.time; sendOrder('gunTarget', gun, { aim: notes.counterBatteryUntil > sim.time && notes.counterBatteryGun != null && sim.guns.some(other => other.id === notes.counterBatteryGun && other.alive) ? { gun: notes.counterBatteryGun } : gunAim(ai, gun, foes) }); }
         notes.idle = gun.firing ? 0 : (notes.idle || 0) + elapsed;
         // (12-08) Storm of steel when it counts: enemy coming over the top within reach, or a fat target caught in the open,
         // and only with a good stock of shells (the rest of the time it saves them).
@@ -347,14 +351,14 @@ const AI = (() => {
           const inReach = foe => !foe.ghost && Sim.gunReach(sim, gun, foe.x, foe.y);
           const charging = foes.some(foe => inReach(foe) && foe.charge && foe.charge.phase !== 'retreat');
           const exposed = foes.some(foe => inReach(foe) && !foe.entrenched && !foe.digging && foe.dots.length >= 150 && (foe.mode === 'column' || foe.rout));
-          if (charging || exposed) Sim.gunStorm(sim, gun);
+          if (charging || exposed) sendOrder('gunStorm', gun);
         }
         // Nothing in reach for a while: move up to where it can do some good.
-        if (notes.idle > 40) { Sim.gunPack(sim, gun); notes.idle = 0; continue; }
+        if (notes.idle > 40) { sendOrder('gunPack', gun); notes.idle = 0; continue; }
         // Shelled and badly hurt: shift a little way so their guns have to find it again.
         if (gun.hp < 45 && sim.time - (gun.shelled || -99) < 4 && !notes.shifted) {
           notes.shifted = true; const back = ai.side === 1 ? 1 : -1;
-          Sim.gunMove(sim, gun, gun.x + back * 150, gun.y + (sim.rand() < 0.5 ? -1 : 1) * 220, true);
+          sendOrder('gunMove', gun, { x: gun.x + back * 150, y: gun.y + (sim.rand() < 0.5 ? -1 : 1) * 220, deploy: true });
         }
       }
     }
@@ -388,20 +392,20 @@ const AI = (() => {
     for (const plane of sim.planes) if (plane.alive && plane.side === ai.side && plane.kind === 'scout' && plane.state !== 'returning' && !(plane.state === 'landed' && plane.next)) {
       let x = 0, y = 0, count = 0; for (const army of mine) { x += army.x; y += army.y; count++; }
       const targetX = Math.max(300, Math.min(C.W - 300, x / count + forward * 900));
-      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, targetX, y / count) > 400) Sim.planeTo(sim, plane, targetX, y / count);
+      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, targetX, y / count) > 400) sendOrder('planeTo', plane, { x: targetX, y: y / count });
     }
     for (const army of mine) {
       if (army.parent || army.charge || army.leaving > 0 || army.order || army.digging) continue;
       // An army dug in at a town stays to hold it. Any other comes out and moves on.
-      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) Sim.entrench(sim, army); continue; }
+      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) sendOrder('entrench', army); continue; }
       const town = pickTown(ai, army, mine, []);
-      if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; Sim.orderMove(sim, army, town.x - forward * 60, town.y, true); continue; }
+      if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; sendOrder('orderMove', army, { x: town.x - forward * 60, y: town.y, digIn: true }); continue; }
       const x = Math.max(260, Math.min(C.W - 260, army.x + forward * 500));
       if (Math.abs(x - army.x) < 60) continue;                                 // at the far edge: nothing more to do
       let nearestRoad = sim.roads[0];
       for (const candidate of sim.roads) if (Math.abs(Sim.roadY(candidate, x) - army.y) < Math.abs(Sim.roadY(nearestRoad, x) - army.y)) nearestRoad = candidate;
       // Keep the armies spread out as they started, drifting toward the nearest road only a little.
-      Sim.orderMove(sim, army, x, army.y + (Sim.roadY(nearestRoad, x) - army.y) * 0.15);
+      sendOrder('orderMove', army, { x, y: army.y + (Sim.roadY(nearestRoad, x) - army.y) * 0.15 });
     }
   }
 
@@ -414,8 +418,8 @@ const AI = (() => {
       for (const plan of livePlans) {
         if (plan.phase !== 'moving' && plan.phase !== 'barrage') continue;
         const target = foes.find(foe => foe.id === plan.target && !foe.ghost);
-        if (target && plan.startDefenders && target.dots.length > plan.startDefenders * 1.4 + 20) Sim.planCancel(sim, side, 'the enemy reinforced the trench', plan.id);
-        else if (plan.guns.filter(gunId => { const gun = sim.guns.find(candidate => candidate.id === gunId); return gun && gun.hp < 50 && sim.time - (gun.shelled || -99) < 6; }).length >= 2) Sim.planCancel(sim, side, 'our guns are being shelled', plan.id);
+        if (target && plan.startDefenders && target.dots.length > plan.startDefenders * 1.4 + 20) sendOrder('planCancel', null, { why: 'the enemy reinforced the trench', plan: plan.id });
+        else if (plan.guns.filter(gunId => { const gun = sim.guns.find(candidate => candidate.id === gunId); return gun && gun.hp < 50 && sim.time - (gun.shelled || -99) < 6; }).length >= 2) sendOrder('planCancel', null, { why: 'our guns are being shelled', plan: plan.id });
       }
     }
     if (!stalemate || ai.dugFor < 40 || Sim.planBlock(sim, side) || sim.time < (ai.planLook || 0)) return;
@@ -454,7 +458,7 @@ const AI = (() => {
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }
-    const result = Sim.planOffensive(sim, side, best.spec);
+    const result = sendOrder('planOffensive', null, { spec: best.spec });
     if (result.ok) result.plan.startDefenders = foe.dots.length;
   }
   // One of its trenches is under concentrated fire: bunkers if it can pay, and two batteries turned on the enemy guns it can see.
@@ -463,7 +467,7 @@ const AI = (() => {
     for (const army of mine) {
       if (!army.concWarn || sim.time - army.concWarn > 5 || army.ai.concDone === army.concWarn) continue;
       army.ai.concDone = army.concWarn;
-      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) Sim.fortify(sim, army, 'bunker');
+      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) sendOrder('fortify', army, { what: 'bunker' });
       const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
       let assigned = 0;
       for (const gun of sim.guns) if (gun.alive && gun.side === side && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {
@@ -487,7 +491,7 @@ const AI = (() => {
       if (Sim.cantJob(sim, company, kind, x, y, x2, y2)) return false;
       const key = kind + ':' + Math.round(x / 50) + ':' + Math.round(y / 50);
       if (taken.has(key)) return false;
-      if (!Sim.engineerJob(sim, company, kind, x, y, x2, y2)) return false;
+      if (!sendOrder('engineerJob', company, { kind, x, y, x2, y2 })) return false;
       taken.add(key); company.ai.jobAt = sim.time; return true;
     };
     // Is the straight way from a company to a spot clear of known enemies?
@@ -515,9 +519,9 @@ const AI = (() => {
       if (!company.rout && !(company.job && (company.job.kind === 'wreck' || company.job.kind === 'fixBridge')) && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
         company.ai.pulledAt = sim.time;
         if (company.entrenched) continue;                  // dug in: it holds its trench like any army
-        Sim.cancelJob(sim, company);
+        sendOrder('cancelJob', company);
         const foe = company.near; company.ai.jobAt = sim.time + 20;
-        if (foe) { const away = Math.atan2(company.y - foe.y, company.x - foe.x); Sim.orderMove(sim, company, company.x + Math.cos(away) * 450, company.y + Math.sin(away) * 450); }
+        if (foe) { const away = Math.atan2(company.y - foe.y, company.x - foe.x); sendOrder('orderMove', company, { x: company.x + Math.cos(away) * 450, y: company.y + Math.sin(away) * 450 }); }
         continue;
       }
       if (company.rout || company.job) continue;
@@ -594,7 +598,7 @@ const AI = (() => {
       // Nothing to do: stand by a damaged battery that has pulled back to mend (engineers speed repairs up),
       // otherwise wait behind the middle of our line, out of harm's way.
       const mending = !done && sim.guns.find(gun => gun.alive && gun.side === side && gun.ai && gun.ai.resting && !gun.order && safe(gun.x, gun.y, 450) && Sim.dist(gun.x, gun.y, company.x, company.y) < 1500);
-      if (mending && !company.order && Sim.dist(company.x, company.y, mending.x, mending.y) > C.GUN_REPAIR_ENG_RANGE * 0.6) { Sim.orderMove(sim, company, mending.x - back * 60, mending.y + 50); done = true; }
+      if (mending && !company.order && Sim.dist(company.x, company.y, mending.x, mending.y) > C.GUN_REPAIR_ENG_RANGE * 0.6) { sendOrder('orderMove', company, { x: mending.x - back * 60, y: mending.y + 50 }); done = true; }
       if (mending) done = true;
       if (!done && !company.order && sim.time - (notes.parkAt || -99) > 20) {
         notes.parkAt = sim.time;
@@ -602,7 +606,7 @@ const AI = (() => {
         if (line.length) {
           let x = 0, y = 0; line.forEach(army => { x += army.x; y += army.y; }); x /= line.length; y /= line.length;
           x = Math.max(120, Math.min(C.W - 120, x + back * 450));
-          if (Sim.dist(company.x, company.y, x, y) > 200 && safe(x, y, 450)) Sim.orderMove(sim, company, x, y);
+          if (Sim.dist(company.x, company.y, x, y) > 200 && safe(x, y, 450)) sendOrder('orderMove', company, { x, y });
         }
       }
     }
@@ -612,7 +616,7 @@ const AI = (() => {
     ai.clock += dt;
     if (ai.clock < 1) return;
     const elapsed = ai.clock; ai.clock = 0;
-    const sim = ai.sim; SIM = sim;
+    const sim = ai.sim; SIM = sim; SEAT = ai.seat;
     const everyone = sim.armies.filter(army => army.alive && army.side === ai.side);
     // Engineering companies have their own jobs (ai/engineers.js); the rest of this works the armies.
     const mine = everyone.filter(army => !army.engineer), engineers = everyone.filter(army => army.engineer);
@@ -647,7 +651,7 @@ const AI = (() => {
     // That only applies while there is an enemy in the open to go after. Against a dug-in line the computer holds its own.
     if (ai.stale > 120 && myTotal >= foeTotal * 0.9 && soft.length) {
       const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45) && !holdsBridge(ai, army));   // never the one holding a hill
-      if (d) { Sim.entrench(sim, d); d.ai.target = null; }
+      if (d) { sendOrder('entrench', d); d.ai.target = null; }
       ai.stale = 60;
     }
     // Trench against trench the computer does not just sit. Every so often it raids the enemy trench it
@@ -667,7 +671,7 @@ const AI = (() => {
       const route = raider && roadRaidRoute(ai, raider, foes);
       if (route) {
         raider.ai.raid = { phase: 'go', way: route, waypoints: route.slice(), startDots: raider.dots.length, home: { x: raider.x, y: raider.y } };
-        raider.ai.target = null; Sim.entrench(sim, raider);
+        raider.ai.target = null; sendOrder('entrench', raider);
         ai.nextRoadRaid = sim.time + 300;
       }
     }
@@ -683,17 +687,17 @@ const AI = (() => {
         if (army.firing) {
           anyEngaged = true; notes.quiet = 0;
           // Trench against trench is a stalemate: with a clear edge in numbers, go over the top.
-          if (goodCharge(army) && sim.time - (notes.charged || -99) > 45) { Sim.charge(sim, army); notes.charged = sim.time; continue; }
+          if (goodCharge(army) && sim.time - (notes.charged || -99) > 45) { sendOrder('charge', army); notes.charged = sim.time; continue; }
         }
         // Enemy nearby but out of range: bend the trench forward to reach them.
-        else if (army.intel.near && !dugIn(army.intel.near) && army.intel.nearDist < 650 && sim.time - (notes.rebend || -99) > 30) { Sim.bendToEnemy(sim, army); notes.rebend = sim.time; }
+        else if (army.intel.near && !dugIn(army.intel.near) && army.intel.nearDist < 650 && sim.time - (notes.rebend || -99) > 30) { sendOrder('bendToEnemy', army); notes.rebend = sim.time; }
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
         const keepBridge = holdsBridge(ai, army) && army.intel.nearDist < 1400;          // a bridge is held while the enemy is about
-        if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { Sim.entrench(sim, army); notes.target = null; }
+        if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { sendOrder('entrench', army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
-        if (!keepBridge && !army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
+        if (!keepBridge && !army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { sendOrder('entrench', army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
         continue;
       }
       if (army.digging) { if (army.firing) anyEngaged = true; continue; }
@@ -702,23 +706,23 @@ const AI = (() => {
       if (!army.engineer && (!army.intel.near || army.intel.nearDist > 500) && sim.time - (notes.charged || -99) > 20) {
         const gun = sim.guns.find(other => other.alive && other.side !== ai.side && Sim.sees(sim, ai.side, other) && Sim.dist(other.x, other.y, army.x, army.y) < C.OPEN_CHARGE_RANGE
           && !foes.some(foe => Sim.dist(foe.x, foe.y, other.x, other.y) < 250));
-        if (gun && Sim.charge(sim, army, gun)) { notes.charged = sim.time; anyEngaged = true; continue; }
+        if (gun && sendOrder('charge', army, { target: gun.id })) { notes.charged = sim.time; anyEngaged = true; continue; }
       }
       // In contact: fight it out, and dig in if outnumbered here.
       if (army.mode === 'line' && army.intel.near && army.intel.nearDist < C.FIRE + 150 && !army.firing) {
         // Deployed but out of range: walk the line forward, unless they are dug in. Then dig in opposite them.
-        if (dugIn(army.intel.near)) Sim.entrench(sim, army);
-        else if (!army.order) Sim.orderMove(sim, army, army.intel.near.x, army.intel.near.y);
+        if (dugIn(army.intel.near)) sendOrder('entrench', army);
+        else if (!army.order) sendOrder('orderMove', army, { x: army.intel.near.x, y: army.intel.near.y });
         continue;
       }
       if (army.mode === 'line' && army.firing) {
         anyEngaged = true;
-        if (goodCharge(army) && sim.time - (notes.charged || -99) > 45) { Sim.charge(sim, army); notes.charged = sim.time; continue; }
-        if (dugIn(army.intel.near)) { Sim.entrench(sim, army); continue; }      // never stand in the open shooting at a trench
+        if (goodCharge(army) && sim.time - (notes.charged || -99) > 45) { sendOrder('charge', army); notes.charged = sim.time; continue; }
+        if (dugIn(army.intel.near)) { sendOrder('entrench', army); continue; }      // never stand in the open shooting at a trench
         let foeLocal = 0, myLocal = 0;
         for (const foe of foes) if (Sim.dist(foe.x, foe.y, army.x, army.y) < C.FIRE + 250) foeLocal += foe.dots.length;
         for (const friend of mine) if (Sim.dist(friend.x, friend.y, army.x, army.y) < 450) myLocal += friend.dots.length;
-        if (myLocal < foeLocal * 0.85 && !army.flanked) Sim.entrench(sim, army);
+        if (myLocal < foeLocal * 0.85 && !army.flanked) sendOrder('entrench', army);
         continue;
       }
       if (army.withdraw || (army.order && army.order.entrench)) continue;
@@ -730,7 +734,7 @@ const AI = (() => {
         if (bridge) {
           const spot = bridgeSpot(ai, army, bridge);
           notes.bridge = bridge.id; (notes.bridgeTried = notes.bridgeTried || {})[bridge.id] = sim.time + 150; notes.target = null; notes.plan = null;
-          Sim.orderMove(sim, army, spot.x, spot.y, true);
+          sendOrder('orderMove', army, { x: spot.x, y: spot.y, digIn: true });
           continue;
         }
       }
@@ -740,7 +744,7 @@ const AI = (() => {
         const place = pickTown(ai, army, mine, foes);
         if (place) {
           notes.town = place.id; (notes.townTried = notes.townTried || {})[place.id] = sim.time + 120; notes.target = null; notes.plan = null;
-          Sim.orderMove(sim, army, place.x + (ai.side === 1 ? 60 : -60), place.y, true);
+          sendOrder('orderMove', army, { x: place.x + (ai.side === 1 ? 60 : -60), y: place.y, digIn: true });
           continue;
         }
       }
@@ -751,7 +755,7 @@ const AI = (() => {
         if (k != null) {
           const place = summits(sim)[k];
           notes.hill = k; (notes.hillTried = notes.hillTried || {})[k] = sim.time + 90; notes.target = null; notes.plan = null;
-          Sim.orderMove(sim, army, place.x, place.y, true);
+          sendOrder('orderMove', army, { x: place.x, y: place.y, digIn: true });
           continue;
         }
       }
@@ -761,7 +765,7 @@ const AI = (() => {
       const target = notes.target ? foeById(notes.target) : null;
       const stale = !target || notes.planAge > 12 || (notes.at && Sim.dist(target.x, target.y, notes.at.x, notes.at.y) > 200);
       if (!stale) {
-        if (!army.order && notes.plan && notes.plan.length) { const waypoint = notes.plan.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y); }
+        if (!army.order && notes.plan && notes.plan.length) { const waypoint = notes.plan.shift(); sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y }); }
         else if (!army.order) notes.target = null;
         continue;
       }
@@ -793,16 +797,16 @@ const AI = (() => {
           notes.plan = inFront ? [flankPoint, rearPoint] : [rearPoint];
         } else notes.plan = [{ x: best.x, y: best.y }];
         const waypoint = notes.plan.shift();
-        Sim.orderMove(sim, army, waypoint.x, waypoint.y);
+        sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y });
       } else {
         // Nothing worth attacking alone: close up on the strongest friend, or dig in if threatened.
         notes.target = null; notes.plan = null;
         const biggest = mine[0];
-        if (army.intel.near && army.intel.nearDist < 650 && army.intel.near.dots.length > men * 1.1) Sim.entrench(sim, army);
+        if (army.intel.near && army.intel.nearDist < 650 && army.intel.near.dots.length > men * 1.1) sendOrder('entrench', army);
         else if (!soft.length && army.intel.near) {
           // Everyone opposite is dug in: take up a line just out of their range and dig in too.
           const p = army.intel.nearPt || army.intel.near, d = army.intel.nearDist, want = C.FIRE + 150;
-          if (d < want + 110) Sim.entrench(sim, army);
+          if (d < want + 110) sendOrder('entrench', army);
           else {
             // Take up the line on the best ground on offer: a height within reach of them beats the flat.
             const enemyDist = Sim.dist(army.x, army.y, p.x, p.y) || 1, baseAngle = Math.atan2(army.y - p.y, army.x - p.x);
@@ -814,14 +818,14 @@ const AI = (() => {
               const height = ground(x, y);
               if (height > bestHeight) { bestHeight = height; bestX = x; bestY = y; }
             }
-            Sim.orderMove(sim, army, bestX, bestY, true);
+            sendOrder('orderMove', army, { x: bestX, y: bestY, digIn: true });
           }
         }
         else if (biggest !== army && Sim.dist(army.x, army.y, biggest.x, biggest.y) > 420) {
           const angle = Math.atan2(army.y - biggest.y, army.x - biggest.x);
-          Sim.orderMove(sim, army, biggest.x + Math.cos(angle) * 330, biggest.y + Math.sin(angle) * 330);
+          sendOrder('orderMove', army, { x: biggest.x + Math.cos(angle) * 330, y: biggest.y + Math.sin(angle) * 330 });
           notes.planAge = 6;
-        } else Sim.halt(sim, army);
+        } else sendOrder('halt', army);
       }
     }
     ai.idle = anyEngaged ? 0 : ai.idle + elapsed;

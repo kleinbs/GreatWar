@@ -13,7 +13,7 @@
       const held = sim.rail.held[side]; if (!held) continue;
       const y0 = 0, y1 = C.H;
       ctx.beginPath(); let first = true;
-      for (let y = y0; y <= y1; y += 25) { const x = Sim.railX(sim, y) + (side === 0 ? -9 : 9); if (side !== 0 && !canSee(x, y)) { first = true; continue; } first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
+      for (let y = y0; y <= y1; y += 25) { const x = Sim.railX(sim, y) + (side === 0 ? -9 : 9); if (side !== mySide && !canSee(x, y)) { first = true; continue; } first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
       ctx.strokeStyle = side === 0 ? 'rgba(45,105,190,0.75)' : 'rgba(190,60,48,0.75)'; ctx.lineWidth = Math.max(3, 2 * onePixel); ctx.stroke();
     }
     // Rail depots: a long goods shed and a platform beside the track, with a siding.
@@ -32,11 +32,11 @@
     drawTrains();
   }
   // Is a train (or a car of it) where you can see it? Your own always.
-  const trainShown = train => train.side === 0 || Sim.trainCars(sim, train).some(car => car.y > 0 && car.y < C.H && canSee(car.x, car.y));
+  const trainShown = train => train.side === mySide || Sim.trainCars(sim, train).some(car => car.y > 0 && car.y < C.H && canSee(car.x, car.y));
   // The enemy train under a point on the map, for aiming guns at it.
   function trainAt(wx, wy, side) {
     let best = null, bestDist = 26 / cam.scale;
-    for (const train of sim.trains) if (train.alive && train.side === side && (side === 0 || trainShown(train))) { const d = Sim.trainDist(sim, train, wx, wy); if (d < bestDist) { bestDist = d; best = train; } }
+    for (const train of sim.trains) if (train.alive && train.side === side && (side === mySide || trainShown(train))) { const d = Sim.trainDist(sim, train, wx, wy); if (d < bestDist) { bestDist = d; best = train; } }
     return best;
   }
   // Trains: supply trains (an engine and four wagons) and armoured trains (an armoured engine between two gun wagons),
@@ -44,7 +44,7 @@
   function drawTrains() {
     const size = 1 / cam.scale;
     for (const wreck of sim.trainWrecks) {
-      if (wreck.side !== 0 && !canSee(wreck.x, wreck.y)) continue;
+      if (wreck.side !== mySide && !canSee(wreck.x, wreck.y)) continue;
       const angle = Math.atan2(25, Sim.railX(sim, wreck.y + 25) - wreck.x) + wreck.angle, age = sim.time - wreck.t;
       ctx.save(); ctx.translate(wreck.x, wreck.y); ctx.rotate(angle);
       ctx.fillStyle = 'rgba(20,18,16,0.9)'; ctx.fillRect(-16, -8, 32, 16);
@@ -57,7 +57,7 @@
       const cars = Sim.trainCars(sim, train), armoured = train.kind === 'armoured';
       const moving = armoured ? !(train.target && train.state !== 'leaving') : sim.time < train.t1 || sim.time > train.t1 + 5;
       cars.forEach((car, k) => {
-        if (car.y < 0 || car.y > C.H || (train.side !== 0 && !canSee(car.x, car.y))) return;
+        if (car.y < 0 || car.y > C.H || (train.side !== mySide && !canSee(car.x, car.y))) return;
         const angle = Math.atan2(25, Sim.railX(sim, car.y + 25) - car.x);
         // The engine: the leading car coming in; going back a supply train is pushed, engine last.
         const isEngine = armoured ? k === 1 : (train.arrived ? k === cars.length - 1 : k === 0);
@@ -90,7 +90,7 @@
       }
       if (armoured && cam.scale > 0.35 && middle.y > 0 && middle.y < C.H) {
         ctx.font = '600 ' + 11 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
-        const text = (train.side === 0 ? 'Your' : 'Enemy') + ' armoured train', width = ctx.measureText(text).width + 10 * size;
+        const text = (train.side === mySide ? 'Your' : 'Enemy') + ' armoured train', width = ctx.measureText(text).width + 10 * size;
         ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.fillRect(middle.x - width / 2, middle.y - 72 * size, width, 16 * size);
         ctx.fillStyle = train.side === 0 ? '#9cc3ff' : '#ffb0a6'; ctx.fillText(text, middle.x, middle.y - 60 * size); ctx.textAlign = 'start';
       }
@@ -146,7 +146,7 @@
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
     for (const town of [...sim.towns, ...loneDepots]) {
       // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
-      if (town.owner === 0 || townSeen.get(town.id) === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
+      if (town.owner === mySide || townSeen.get(town.id) === mySide || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground && !town.isDepot ? Sim.townLayout(sim, town) : null;
@@ -216,7 +216,7 @@
         for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
         ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === 0 ? ' · yours' : owner === 1 ? ' · enemy' : '');
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? ' · yours' : owner === enemySide() ? ' · enemy' : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);

@@ -26,20 +26,20 @@
     for (const plane of sim.planes) if (plane.alive && plane.side === ai.side && plane.kind === 'scout' && plane.state !== 'returning' && !(plane.state === 'landed' && plane.next)) {
       let x = 0, y = 0, count = 0; for (const army of mine) { x += army.x; y += army.y; count++; }
       const targetX = Math.max(300, Math.min(C.W - 300, x / count + forward * 900));
-      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, targetX, y / count) > 400) Sim.planeTo(sim, plane, targetX, y / count);
+      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, targetX, y / count) > 400) sendOrder('planeTo', plane, { x: targetX, y: y / count });
     }
     for (const army of mine) {
       if (army.parent || army.charge || army.leaving > 0 || army.order || army.digging) continue;
       // An army dug in at a town stays to hold it. Any other comes out and moves on.
-      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) Sim.entrench(sim, army); continue; }
+      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) sendOrder('entrench', army); continue; }
       const town = pickTown(ai, army, mine, []);
-      if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; Sim.orderMove(sim, army, town.x - forward * 60, town.y, true); continue; }
+      if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; sendOrder('orderMove', army, { x: town.x - forward * 60, y: town.y, digIn: true }); continue; }
       const x = Math.max(260, Math.min(C.W - 260, army.x + forward * 500));
       if (Math.abs(x - army.x) < 60) continue;                                 // at the far edge: nothing more to do
       let nearestRoad = sim.roads[0];
       for (const candidate of sim.roads) if (Math.abs(Sim.roadY(candidate, x) - army.y) < Math.abs(Sim.roadY(nearestRoad, x) - army.y)) nearestRoad = candidate;
       // Keep the armies spread out as they started, drifting toward the nearest road only a little.
-      Sim.orderMove(sim, army, x, army.y + (Sim.roadY(nearestRoad, x) - army.y) * 0.15);
+      sendOrder('orderMove', army, { x, y: army.y + (Sim.roadY(nearestRoad, x) - army.y) * 0.15 });
     }
   }
 
@@ -52,8 +52,8 @@
       for (const plan of livePlans) {
         if (plan.phase !== 'moving' && plan.phase !== 'barrage') continue;
         const target = foes.find(foe => foe.id === plan.target && !foe.ghost);
-        if (target && plan.startDefenders && target.dots.length > plan.startDefenders * 1.4 + 20) Sim.planCancel(sim, side, 'the enemy reinforced the trench', plan.id);
-        else if (plan.guns.filter(gunId => { const gun = sim.guns.find(candidate => candidate.id === gunId); return gun && gun.hp < 50 && sim.time - (gun.shelled || -99) < 6; }).length >= 2) Sim.planCancel(sim, side, 'our guns are being shelled', plan.id);
+        if (target && plan.startDefenders && target.dots.length > plan.startDefenders * 1.4 + 20) sendOrder('planCancel', null, { why: 'the enemy reinforced the trench', plan: plan.id });
+        else if (plan.guns.filter(gunId => { const gun = sim.guns.find(candidate => candidate.id === gunId); return gun && gun.hp < 50 && sim.time - (gun.shelled || -99) < 6; }).length >= 2) sendOrder('planCancel', null, { why: 'our guns are being shelled', plan: plan.id });
       }
     }
     if (!stalemate || ai.dugFor < 40 || Sim.planBlock(sim, side) || sim.time < (ai.planLook || 0)) return;
@@ -92,7 +92,7 @@
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }
-    const result = Sim.planOffensive(sim, side, best.spec);
+    const result = sendOrder('planOffensive', null, { spec: best.spec });
     if (result.ok) result.plan.startDefenders = foe.dots.length;
   }
   // One of its trenches is under concentrated fire: bunkers if it can pay, and two batteries turned on the enemy guns it can see.
@@ -101,7 +101,7 @@
     for (const army of mine) {
       if (!army.concWarn || sim.time - army.concWarn > 5 || army.ai.concDone === army.concWarn) continue;
       army.ai.concDone = army.concWarn;
-      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) Sim.fortify(sim, army, 'bunker');
+      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) sendOrder('fortify', army, { what: 'bunker' });
       const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
       let assigned = 0;
       for (const gun of sim.guns) if (gun.alive && gun.side === side && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {

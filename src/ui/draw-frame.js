@@ -49,7 +49,7 @@
     const dot = Math.max(1.5 / cam.scale, Math.min(3.6, 4.4 / Math.sqrt(cam.scale) * 0.5));
     // The fallen stay on the field for a while, so you can see where the fighting was.
     for (const corpse of sim.corpses) {
-      if (corpse.side !== 0 && !canSee(corpse.x, corpse.y)) continue;
+      if (corpse.side !== mySide && !canSee(corpse.x, corpse.y)) continue;
       const age = sim.time - corpse.t;
       ctx.globalAlpha = Math.max(0.18, 0.7 - age / 120);
       ctx.fillStyle = COLOURS.dead[corpse.side];
@@ -114,7 +114,7 @@
           drawTrench(army, army.entrenched ? 1 : army.digging ? army.dig : 1, army.leaving > 0 ? 0.45 : 1);
           if (!army.digAt) drawFort(army, army.wire, army.bunker, army.entrenched ? 1 : 0.5);
           // Your own trench shows its strength when it is selected or stretched thin.
-          if (army.side === 0 && !army.digAt) { const h = Sim.trenchHold(army); if (h < C.THIN_OK || selected.has(army.id)) { drawTrench(army, army.entrenched ? 1 : army.dig, 0.95, holdColour(h)); } }
+          if (army.side === mySide && !army.digAt) { const h = Sim.trenchHold(army); if (h < C.THIN_OK || selected.has(army.id)) { drawTrench(army, army.entrenched ? 1 : army.dig, 0.95, holdColour(h)); } }
         } else {
           ctx.strokeStyle = COLOURS.side[army.side]; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.2 / cam.scale;
           ctx.beginPath(); ctx.moveTo(cx - sideX * army.width / 2, cy - sideY * army.width / 2); ctx.lineTo(cx + sideX * army.width / 2, cy + sideY * army.width / 2); ctx.stroke();
@@ -123,11 +123,11 @@
       }
       ctx.fillStyle = COLOURS.side[army.side];
       const dots = army.dots;
-      if (army.side === 0) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
+      if (army.side === mySide) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
       else for (let i = 0; i < dots.length; i++) if (canSee(dots[i].x, dots[i].y)) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
 
       // Rifle fire: glowing tracers towards every army it is shooting at, muzzle flashes, and dirt kicked up where rounds land.
-      const shotsAtGuns = (army.gunShots || []).filter(target => army.side === 0 || spottedIds.has(target.id));
+      const shotsAtGuns = (army.gunShots || []).filter(target => army.side === mySide || spottedIds.has(target.id));
       if ((army.firing || shotsAtGuns.length) && !paused && dots.length) {
         const targets = (army.firing ? army.targets || [] : []).map(target => sim.armies.find(b => b.id === target.id)).filter(b => b && b.alive && b.dots.length);
         if (army.firing && !targets.length && army.near && army.near.alive && army.near.dots.length) targets.push(army.near);
@@ -257,8 +257,8 @@
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle';
     for (const army of live) {
       if (!shown(army)) continue;
-      const own = army.side === 0;
-      const tired = army.side === 0 || showEnemyNumbers ? Sim.stamina(sim, army) : 1;
+      const own = army.side === mySide;
+      const tired = army.side === mySide || showEnemyNumbers ? Sim.stamina(sim, army) : 1;
       const status = [shortState(army), tired < 0.25 ? 'exhausted' : tired < 0.55 ? 'tired' : ''].filter(Boolean).join(' · ');
       let text = shortName(army);
       if (own || showEnemyNumbers) text += ' · ' + (army.dots.length * C.MEN_PER_DOT / 1000).toFixed(1) + 'k';

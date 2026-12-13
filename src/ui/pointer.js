@@ -23,7 +23,7 @@
     }
     drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: queuing(e), alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
     if (armed === 'plan' && e.button === 0) {
-      const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
+      const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, enemySide());
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
     }
     if ((armed === 'road' || armed === 'trench') && e.button === 0) { drag.engFrom = toWorld(p.x, p.y); return; }
@@ -82,9 +82,9 @@
     if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
     if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
       if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
-      const ownUnit = planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0);
+      const ownUnit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
       if (ownUnit) { planToggle(ownUnit, gesture.shift); return; }
-      if (armyAt(worldPos.x, worldPos.y, 1)) { toast('Pick a trench: that enemy army is not dug in.'); return; }
+      if (armyAt(worldPos.x, worldPos.y, enemySide())) { toast('Pick a trench: that enemy army is not dug in.'); return; }
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
@@ -93,9 +93,9 @@
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
-      for (const army of sim.armies) if (army.alive && army.side === 0 && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
-      for (const gun of sim.guns) if (gun.alive && gun.side === 0 && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
-      for (const plane of sim.planes) if (plane.alive && plane.side === 0 && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
+      for (const army of sim.armies) if (army.alive && army.side === mySide && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
+      for (const gun of sim.guns) if (gun.alive && gun.side === mySide && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
+      for (const plane of sim.planes) if (plane.alive && plane.side === mySide && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
       refreshPanel(); return;
     }
     if (gesture.moved) return;                                    // it was a pan
@@ -103,37 +103,37 @@
     if (armed === 'dig' && (gesture.button === 0 || gesture.button === 2)) { cmdMove(worldPos.x, worldPos.y, true); arm(null); return; }
     if (armed === 'fallback' && (gesture.button === 0 || gesture.button === 2)) {
       const armies = selectedArmies(), clicked = armyAt(worldPos.x, worldPos.y);
-      if (clicked && armies.includes(clicked)) { armies.forEach(a => Sim.setFallback(sim, a, null)); toast('Fall-back line cleared.'); }
+      if (clicked && armies.includes(clicked)) { armies.forEach(a => sendOrder('setFallback', a, { x: null })); toast('Fall-back line cleared.'); }
       else {
         let centreX = 0, centreY = 0; armies.forEach(a => { centreX += a.x; centreY += a.y; }); centreX /= armies.length || 1; centreY /= armies.length || 1;
-        armies.forEach(a => Sim.setFallback(sim, a, worldPos.x + (armies.length > 1 ? (a.x - centreX) * 0.6 : 0), worldPos.y + (armies.length > 1 ? (a.y - centreY) * 0.6 : 0)));
+        armies.forEach(a => sendOrder('setFallback', a, { x: worldPos.x + (armies.length > 1 ? (a.x - centreX) * 0.6 : 0), y: worldPos.y + (armies.length > 1 ? (a.y - centreY) * 0.6 : 0) }));
       }
       arm(null); refreshPanel(); return;
     }
     if (!$('store').hidden && gesture.button === 0) toggleStore(false);
     // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
     // unless it lands on one of your own units, which selects it instead.
-    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide));
     if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
-      if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
+      if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => sendOrder('planeTo', plane, { x: worldPos.x + i * 60, y: worldPos.y + i * 40 })); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
-      const foe = armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
-      const enemyTrain = foe ? null : trainAt(worldPos.x, worldPos.y, 1);
+      const foe = armyAt(worldPos.x, worldPos.y, enemySide()) || gunAt(worldPos.x, worldPos.y, enemySide());
+      const enemyTrain = foe ? null : trainAt(worldPos.x, worldPos.y, enemySide());
       const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && (foe || enemyTrain);
       if (onFoe) cmdFire(worldPos.x, worldPos.y);
       if (onFoe && !selectedArmies().length) { refreshPanel(); return; }
       cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;
     }
     if (gesture.button !== 0) return;
-    const hit = planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0);
+    const hit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
     if (hit) {
       if (gesture.shift) { selected.has(hit.id) ? selected.delete(hit.id) : selected.add(hit.id); }
       else { selected.clear(); selected.add(hit.id); }
       inspected = null;
     } else {
-      const foe = planeAt(worldPos.x, worldPos.y, 1) || armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
+      const foe = planeAt(worldPos.x, worldPos.y, enemySide()) || armyAt(worldPos.x, worldPos.y, enemySide()) || gunAt(worldPos.x, worldPos.y, enemySide());
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
       inspected = null;
       if (!gesture.shift) selected.clear();

@@ -6,7 +6,7 @@
   function buyPlane(sim, side, kind) {
     const specs = kind === 'scout' ? C.SCOUT : C.FIGHTER, base = airfield(sim, side);
     const number = sim.planes.filter(plane => plane.side === side && plane.kind === kind).length + 1;
-    const plane = { id: sim.nextId++, plane: true, kind, side, name: ordinal(number) + (kind === 'scout' ? ' Scout' : ' Fighter'), x: base.x, y: base.y, heading: side === 0 ? 0 : Math.PI,
+    const plane = { id: sim.nextId++, plane: true, kind, side, seat: firstSeat(sim, side), name: ordinal(number) + (kind === 'scout' ? ' Scout' : ' Fighter'), x: base.x, y: base.y, heading: side === 0 ? 0 : Math.PI,
       hp: specs.hp, state: 'landed', order: null, next: null, target: null, alive: true, firing: false, ai: {} };
     sim.planes.push(plane);
     sim.planesBought[side]++;

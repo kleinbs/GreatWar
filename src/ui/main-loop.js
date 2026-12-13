@@ -26,12 +26,12 @@
   }
 
   function endGame() {
-    const won = sim.winner === 0;
-    $('endTitle').textContent = won ? 'Victory' : sim.winner === 1 ? 'Defeat' : 'Mutual ruin';
+    const won = sim.winner === mySide;
+    $('endTitle').textContent = won ? 'Victory' : sim.winner === enemySide() ? 'Defeat' : 'Mutual ruin';
     const seconds = Math.floor(sim.time);
-    $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, 0)) + ' troops left standing'
-      : sim.winner !== 1 ? 'Both armies are destroyed. Nobody is left standing'
-      : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, 1)) + ' troops left standing') +
+    $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, mySide)) + ' troops left standing'
+      : sim.winner !== enemySide() ? 'Both armies are destroyed. Nobody is left standing'
+      : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('end').hidden = false; refreshBar(); refreshBanner();

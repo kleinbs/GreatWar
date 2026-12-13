@@ -47,7 +47,7 @@
     army.dots = staying;
     const party = blankArmy(sim, army.side, going.length, army.name + ' assault', army.x + Math.cos(army.facing) * bendAt(army, 0), army.y + Math.sin(army.facing) * bendAt(army, 0), army.facing);
     Object.assign(party, {
-      mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id,
+      mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id, seat: army.seat,
       near: enemy, nearDist: enemyDist, nearPt: enemyPoint,
       charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false }, over: over || null }
     });

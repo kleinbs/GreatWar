@@ -11,7 +11,7 @@
     if (!marks) return;
     for (const army of sim.armies) {
       if (!army.alive || army.mode !== 'line' || !army.entrenched) continue;
-      if (army.side !== 0 && !spottedIds.has(army.id)) continue;         // enemy trenches go on the map only once you have seen them
+      if (army.side !== mySide && !spottedIds.has(army.id)) continue;         // enemy trenches go on the map only once you have seen them
       const points = trenchPoints(army, 1);
       if (points.length < 2) continue;
       const key = points.filter((_, k) => k % 6 === 0).map(point => Math.round(point.x / 8) + ',' + Math.round(point.y / 8)).join(';');

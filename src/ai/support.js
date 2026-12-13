@@ -63,39 +63,39 @@
     // falling, wire where the enemy is close enough to charge. Never the last points needed for an army.
     if (armies >= 4 && guns >= 3) {
       for (const army of mine) if (army.entrenched && !army.parent) {
-        if (!army.bunker && sim.time - (army.shelled || -999) < 20 && !Sim.cantFortify(sim, army, 'bunker')) { Sim.fortify(sim, army, 'bunker'); return; }
-        if (!(army.wire > 0.4) && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.COST_WIRE + 100 && !Sim.cantFortify(sim, army, 'wire')) { Sim.fortify(sim, army, 'wire'); return; }
+        if (!army.bunker && sim.time - (army.shelled || -999) < 20 && !Sim.cantFortify(sim, army, 'bunker')) { sendOrder('fortify', army, { what: 'bunker' }); return; }
+        if (!(army.wire > 0.4) && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.COST_WIRE + 100 && !Sim.cantFortify(sim, army, 'wire')) { sendOrder('fortify', army, { what: 'wire' }); return; }
       }
     }
     // A fall-back line for every army in a trench: the nearest old trench behind it, well clear of the enemy.
     for (const army of mine) if (army.entrenched && !army.parent && !army.fallback) {
       const back = side === 1 ? 1 : -1; let best = null, bestDist = 1100;
       for (const work of sim.works) { const dist = Sim.dist(work.x, work.y, army.x, army.y); if ((work.x - army.x) * back > 250 && dist < bestDist && foeDist(foes, work.x, work.y) > 500) { bestDist = dist; best = work; } }
-      if (best) Sim.setFallback(sim, army, best.x, best.y);
+      if (best) sendOrder('setFallback', army, { x: best.x, y: best.y });
     }
-    if (armies < 4 && canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+    if (armies < 4 && canBuy('army')) { sendOrder('buy', null, { item: 'army' }); return; }
     // An engineering company once it has a couple of batteries, a second one with a big army.
     const companies = sim.armies.filter(army => army.alive && army.side === side && army.engineer).length;
-    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { Sim.buy(sim, side, 'engineers'); return; }
-    if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { Sim.buy(sim, side, 'scout'); return; }
+    if (guns >= 2 && companies < (armies >= 6 ? 2 : 1) && canBuy('engineers')) { sendOrder('buy', null, { item: 'engineers' }); return; }
+    if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { sendOrder('buy', null, { item: 'scout' }); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;
     // Past four armies: once it has three batteries it alternates, another army then another battery, up to the limits.
     if (guns >= 3 && armies < C.ARMY_LIMIT && (guns >= C.GUN_MAX || guns - 3 >= (armies - 4) * 2)) {
-      if (canBuy('army')) { Sim.buy(sim, side, 'army'); return; }
+      if (canBuy('army')) { sendOrder('buy', null, { item: 'army' }); return; }
       if (guns < C.GUN_MAX && points < C.COST_ARMY) return;                 // saving for the army
     }
-    if (canBuy('gun')) { Sim.buy(sim, side, 'gun'); return; }
+    if (canBuy('gun')) { sendOrder('buy', null, { item: 'gun' }); return; }
     if (guns < C.GUN_MAX) return;                                        // saving for the next battery
     const theirs = sim.planes.filter(plane => plane.alive && plane.side !== side && plane.state !== 'landed' && Sim.sees(sim, side, plane));
     if (theirs.length) ai.airSeen = sim.time;
     if (sim.time - (ai.airSeen || -999) < 90 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && points >= 2 * C.COST_FIGHTER && planes.length + 2 <= C.PLANE_MAX) {
-      Sim.buy(sim, side, 'fighter'); Sim.buy(sim, side, 'fighter'); return;
+      sendOrder('buy', null, { item: 'fighter' }); sendOrder('buy', null, { item: 'fighter' }); return;
     }
     // (12-08) One fighter to strafe the enemy's supply columns, once the guns are bought and points are to spare.
-    if (!count('fighter') && points >= 2 * C.COST_FIGHTER && planes.length < C.PLANE_MAX && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6) { Sim.buy(sim, side, 'fighter'); return; }
+    if (!count('fighter') && points >= 2 * C.COST_FIGHTER && planes.length < C.PLANE_MAX && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6) { sendOrder('buy', null, { item: 'fighter' }); return; }
     // Guns at the limit and points to spare: another army for the line.
-    if (points >= C.COST_ARMY + 2 * C.COST_FIGHTER && canBuy('army')) Sim.buy(sim, side, 'army');
+    if (points >= C.COST_ARMY + 2 * C.COST_FIGHTER && canBuy('army')) sendOrder('buy', null, { item: 'army' });
   }
   // Where the enemy's supply comes up: the road nearest their armies, some way behind their front.
   function strafeSpot(sim, side, theirs) {
@@ -121,9 +121,9 @@
         // Fighters go up in pairs when it has a pair: one on its own waits for the other to be repaired.
         const mates = sim.planes.filter(mate => mate.alive && mate.side === ai.side && mate.kind === 'fighter' && mate !== plane);
         if (plane.kind === 'fighter' && mates.some(mate => mate.state === 'landed' && mate.hp < C.FIGHTER.hp * 0.95)) continue;
-        if (!plane.next) Sim.planeTo(sim, plane, target.x, target.y); continue;
+        if (!plane.next) sendOrder('planeTo', plane, { x: target.x, y: target.y }); continue;
       }
-      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, target.x, target.y) > 400) Sim.planeTo(sim, plane, target.x, target.y);
+      if (!plane.order || Sim.dist(plane.order.x, plane.order.y, target.x, target.y) > 400) sendOrder('planeTo', plane, { x: target.x, y: target.y });
     }
   }
   // The computer's batteries: buy when it can, set up behind the front, get out from under rifle fire,
@@ -138,13 +138,13 @@
       if (notes.resting && gun.hp >= C.GUN_HP * 0.85) notes.resting = false;
       if (!notes.resting && gun.hp < C.GUN_HP * 0.4 && sim.time - Math.max(gun.shelled || -99, gun.rifled || -99) < 20) {
         notes.resting = true;
-        if (gun.state === 'deployed' || gun.state === 'setup') Sim.gunPack(sim, gun);
+        if (gun.state === 'deployed' || gun.state === 'setup') sendOrder('gunPack', gun);
       }
       if (notes.resting) {
         if (gun.state === 'limbered' && !gun.order && !notes.restSpot) {
           const back = ai.side === 1 ? 1 : -1;
           notes.restSpot = { x: Math.max(80, Math.min(C.W - 80, gun.x + back * 350)), y: gun.y };
-          Sim.gunMove(sim, gun, notes.restSpot.x, notes.restSpot.y, false);
+          sendOrder('gunMove', gun, { x: notes.restSpot.x, y: notes.restSpot.y, deploy: false });
         }
         continue;
       }
@@ -153,13 +153,13 @@
         if (gun.order) continue;
         if (notes.wait > sim.time) continue;
         const spot = gunSpot(ai, gun, mine, foes);
-        if (spot && Sim.dist(spot.x, spot.y, gun.x, gun.y) > 40) Sim.gunMove(sim, gun, spot.x, spot.y, true);
-        else if (spot || foeDist(foes, gun.x, gun.y) > C.GUN_DANGER + 20) Sim.gunDeploy(sim, gun);
+        if (spot && Sim.dist(spot.x, spot.y, gun.x, gun.y) > 40) sendOrder('gunMove', gun, { x: spot.x, y: spot.y, deploy: true });
+        else if (spot || foeDist(foes, gun.x, gun.y) > C.GUN_DANGER + 20) sendOrder('gunDeploy', gun);
         notes.wait = sim.time + 10; notes.idle = 0;
       } else if (gun.state === 'deployed' || gun.state === 'setup') {
         // Enemy troops close enough to shoot the crews: pack up and pull back.
-        if (gun.underFire || foeDist(foes, gun.x, gun.y) < C.FIRE + 60) { Sim.gunPack(sim, gun); notes.wait = 0; continue; }
-        if (gun.state === 'deployed' && sim.time - (notes.aimed || -99) > 8) { notes.aimed = sim.time; Sim.gunTarget(sim, gun, notes.counterBatteryUntil > sim.time && notes.counterBatteryGun != null && sim.guns.some(other => other.id === notes.counterBatteryGun && other.alive) ? { gun: notes.counterBatteryGun } : gunAim(ai, gun, foes)); }
+        if (gun.underFire || foeDist(foes, gun.x, gun.y) < C.FIRE + 60) { sendOrder('gunPack', gun); notes.wait = 0; continue; }
+        if (gun.state === 'deployed' && sim.time - (notes.aimed || -99) > 8) { notes.aimed = sim.time; sendOrder('gunTarget', gun, { aim: notes.counterBatteryUntil > sim.time && notes.counterBatteryGun != null && sim.guns.some(other => other.id === notes.counterBatteryGun && other.alive) ? { gun: notes.counterBatteryGun } : gunAim(ai, gun, foes) }); }
         notes.idle = gun.firing ? 0 : (notes.idle || 0) + elapsed;
         // (12-08) Storm of steel when it counts: enemy coming over the top within reach, or a fat target caught in the open,
         // and only with a good stock of shells (the rest of the time it saves them).
@@ -167,14 +167,14 @@
           const inReach = foe => !foe.ghost && Sim.gunReach(sim, gun, foe.x, foe.y);
           const charging = foes.some(foe => inReach(foe) && foe.charge && foe.charge.phase !== 'retreat');
           const exposed = foes.some(foe => inReach(foe) && !foe.entrenched && !foe.digging && foe.dots.length >= 150 && (foe.mode === 'column' || foe.rout));
-          if (charging || exposed) Sim.gunStorm(sim, gun);
+          if (charging || exposed) sendOrder('gunStorm', gun);
         }
         // Nothing in reach for a while: move up to where it can do some good.
-        if (notes.idle > 40) { Sim.gunPack(sim, gun); notes.idle = 0; continue; }
+        if (notes.idle > 40) { sendOrder('gunPack', gun); notes.idle = 0; continue; }
         // Shelled and badly hurt: shift a little way so their guns have to find it again.
         if (gun.hp < 45 && sim.time - (gun.shelled || -99) < 4 && !notes.shifted) {
           notes.shifted = true; const back = ai.side === 1 ? 1 : -1;
-          Sim.gunMove(sim, gun, gun.x + back * 150, gun.y + (sim.rand() < 0.5 ? -1 : 1) * 220, true);
+          sendOrder('gunMove', gun, { x: gun.x + back * 150, y: gun.y + (sim.rand() < 0.5 ? -1 : 1) * 220, deploy: true });
         }
       }
     }

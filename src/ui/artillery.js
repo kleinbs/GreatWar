@@ -4,7 +4,7 @@
     const onePixel = 1 / cam.scale;
     // Shells in flight, and the flash and smoke where they burst. (Lasting craters are drawn with the ground.)
     for (const shell of sim.shells) {
-      if (shell.side !== 0 && !canSee(shell.x0 + (shell.x - shell.x0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), shell.y0 + (shell.y - shell.y0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)))) continue;
+      if (shell.side !== mySide && !canSee(shell.x0 + (shell.x - shell.x0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), shell.y0 + (shell.y - shell.y0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)))) continue;
       const progress = Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), flightLength = Math.hypot(shell.x - shell.x0, shell.y - shell.y0);
       const x = shell.x0 + (shell.x - shell.x0) * progress, y = shell.y0 + (shell.y - shell.y0) * progress - Math.sin(Math.PI * progress) * flightLength * 0.18;
       ctx.fillStyle = 'rgba(30,28,24,0.9)'; ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, 2 * onePixel), 0, 7); ctx.fill();
@@ -29,7 +29,7 @@
       }
       // How well it has ranged in: a ring round the spot it is shelling, the size of where its shells land.
       // It starts wide and amber and draws in, turning green, as the gunners range in. Your own batteries only.
-      if (gun.side === 0 && gun.state === 'deployed' && gun.aimSpot && sim.time - (gun.shotAt || -99) < 12) {
+      if (gun.side === mySide && gun.state === 'deployed' && gun.aimSpot && sim.time - (gun.shotAt || -99) < 12) {
         const progress = Math.min(1, gun.laid / C.GUN_ZERO_TIME), ringRadius = gun.aimSpot.scatter * 1.3 + C.GUN_BLAST * 0.5;
         const colour = progress >= 1 ? '72,150,70' : progress > 0.5 ? '200,170,40' : '220,120,40';
         ctx.save(); ctx.strokeStyle = 'rgba(' + colour + ',0.85)'; ctx.fillStyle = 'rgba(' + colour + ',0.08)'; ctx.lineWidth = 2 * onePixel; ctx.setLineDash([6 * onePixel, 5 * onePixel]);
@@ -38,7 +38,7 @@
         ctx.restore();
       }
       // Where it is shooting: a thin line to the target for your own selected guns.
-      const target = gun.side === 0 && isSelected ? gun.aim || (gun.state === 'deployed' && gun.target) : null;
+      const target = gun.side === mySide && isSelected ? gun.aim || (gun.state === 'deployed' && gun.target) : null;
       if (target) {
         const aimedAt = target.gun != null ? sim.guns.find(candidate => candidate.id === target.gun && candidate.alive) : target.army != null ? sim.armies.find(candidate => candidate.id === target.army && candidate.alive) : target.train != null ? sim.trains.find(candidate => candidate.id === target.train && candidate.alive) : target;
         if (aimedAt) { ctx.save(); ctx.strokeStyle = 'rgba(200,60,40,0.7)'; ctx.lineWidth = 1.5 * onePixel; ctx.setLineDash([3 * onePixel, 6 * onePixel]); ctx.beginPath(); ctx.moveTo(gun.x, gun.y); ctx.lineTo(aimedAt.x, aimedAt.y); ctx.stroke(); ctx.restore();
@@ -78,7 +78,7 @@
         ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2.5 * onePixel; ctx.beginPath(); ctx.arc(gun.x, gun.y, size * 3.2, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); ctx.stroke();
       }
       // (12-08) Shell meter beside your own batteries: brass when stocked, red when nearly out, glowing during a storm of steel.
-      if (gun.side === 0) {
+      if (gun.side === mySide) {
         const meterH = size * 4.6, meterW = Math.max(5 * onePixel, size * 0.75), meterX = gun.x + size * (gun.state === 'limbered' ? 2 : 4.4), meterY = gun.y - meterH / 2, share = Math.max(0, Math.min(1, gun.ammo / C.GUN_AMMO));
         const stormNow = Sim.storming(sim, gun);
         if (stormNow) { ctx.fillStyle = 'rgba(255,170,60,' + (0.35 + 0.25 * Math.sin(now / 90)) + ')'; ctx.fillRect(meterX - meterW, meterY - meterW, meterW * 3, meterH + meterW * 2); }
@@ -96,7 +96,7 @@
   }
   function gunLabels() {
     for (const gun of sim.guns) if (gun.alive && shown(gun)) {
-      const rangingText = gun.side === 0 ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
+      const rangingText = gun.side === mySide ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
       const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : Sim.storming(sim, gun) ? 'STORM OF STEEL' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
       const text = gun.name.replace(' Battery', ' Bty') + ' · ' + status;
       const point = toScreen(gun.x, gun.y), size = Math.max(10, 7 / cam.scale) * cam.scale, labelY = point.y - size * (gun.state === 'limbered' ? 2 : 3.4) - 10;

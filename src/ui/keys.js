@@ -117,13 +117,13 @@
     if (armed === 'plan' && draft && digit >= 1 && digit <= 3 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { planBarrage(BARRAGE_KEYS[digit - 1]); return; }
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (armed === 'plan' && draft) { e.preventDefault(); planConfirm(); return; }
-      const p0 = Sim.plansOf(sim, 0)[0];
+      const p0 = Sim.plansOf(sim, mySide)[0];
       if (p0 && (p0.phase === 'moving' || p0.phase === 'barrage')) { e.preventDefault(); planCmd('go'); return; }
     }
     if (digit && (e.shiftKey || e.ctrlKey || e.metaKey)) {
       // Save the selection as a group.
       e.preventDefault();
-      const ids = [...selected].filter(id => [...sim.armies, ...sim.guns, ...sim.planes].some(u => u.id === id && u.side === 0 && u.alive));
+      const ids = [...selected].filter(id => [...sim.armies, ...sim.guns, ...sim.planes].some(u => u.id === id && u.side === mySide && u.alive));
       if (!ids.length) { groups.delete(digit); toast('Group ' + digit + ' cleared.'); }
       else { for (const set of groups.values()) ids.forEach(id => set.delete(id)); groups.set(digit, new Set(ids)); toast('Group ' + digit + ' saved: press ' + digit + ' to select it, twice to find it.'); }
       refreshRoster(); return;
@@ -148,7 +148,7 @@
     else if (k === 'm') cmdStorm();
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
-    else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }
+    else if (k === 'p') { if (Sim.plansOf(sim, mySide).length) planCmd('hold'); }
     else if (k === 'q') cmdHome();
     else if (k === 'x') arm('fire');
     else if (k === 'e') cmdEntrench();
@@ -170,7 +170,7 @@
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {
       e.preventDefault();
-      const own = sim.armies.filter(a => a.alive && a.side === 0 && !a.parent); if (!own.length) return;
+      const own = sim.armies.filter(a => a.alive && a.side === mySide && !a.parent); if (!own.length) return;
       const cur = own.findIndex(a => selected.has(a.id));
       selected.clear(); selected.add(own[(cur + 1) % own.length].id); refreshPanel(); refreshRoster();
     }

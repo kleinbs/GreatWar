@@ -10,7 +10,7 @@
     for (const lane of sim.lanes) {
       const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
       let points = lane.pts, count = built;
-      if (lane.kind === 'engineer' && lane.side !== 0) {
+      if (lane.kind === 'engineer' && lane.side !== mySide) {
         let seenAt = laneSeen.get(lane.id); if (!seenAt || seenAt.length !== lane.pts.length) { const fresh = new Uint8Array(lane.pts.length); if (seenAt) fresh.set(seenAt.subarray(0, Math.min(seenAt.length, fresh.length))); seenAt = fresh; laneSeen.set(lane.id, seenAt); }
         for (let i = 0; i < built; i++) if (!seenAt[i] && canSee(lane.pts[i].x, lane.pts[i].y)) seenAt[i] = 1;
         // Draw the seen stretches only.
@@ -27,7 +27,7 @@
         ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke();
         ctx.strokeStyle = lane.kind === 'engineer' ? 'rgba(214,198,150,0.9)' : 'rgba(226,214,176,0.85)'; ctx.lineWidth = 3.2; ctx.stroke();
       }
-      if (lane.kind === 'engineer' && lane.side === 0 && built < lane.pts.length) {
+      if (lane.kind === 'engineer' && lane.side === mySide && built < lane.pts.length) {
         const rest = lane.pts.slice(Math.max(0, built - 1));
         roadStroke(rest, rest.length); ctx.setLineDash([7 / cam.scale, 7 / cam.scale]); ctx.strokeStyle = 'rgba(29,79,145,0.75)'; ctx.lineWidth = 2 / cam.scale; ctx.stroke(); ctx.setLineDash([]);
       }
@@ -37,7 +37,7 @@
   // (Brian 12-10) Your roads that are cut off from your supply glow a soft, pulsing red. Only your own: the map never
   // shows which of the enemy's roads are cut.
   function drawCutRoads(now) {
-    const cut = Sim.cutRoads(sim, 0), net = sim.net; if (!cut || !cut.includes(1)) return;
+    const cut = Sim.cutRoads(sim, mySide), net = sim.net; if (!cut || !cut.includes(1)) return;
     const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
     ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
     for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
@@ -48,7 +48,7 @@
   // Broken stretches: torn-up road, craters and spoil, once you have seen them.
   function drawBreaks() {
     for (const roadBreak of sim.breaks) {
-      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === 0 || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
+      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === mySide || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
       let seed = roadBreak.id * 977;
       const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       ctx.fillStyle = 'rgba(86,70,48,0.85)'; ctx.beginPath(); ctx.ellipse(roadBreak.x, roadBreak.y, C.BREAK_LEN / 2, 17, 0, 0, 7); ctx.fill();
@@ -65,7 +65,7 @@
   function drawDepotState() {
     const size = 1 / cam.scale;
     for (const depot of sim.depots) {
-      if (depot.owner !== 0 && !canSee(depot.x, depot.y)) continue;
+      if (depot.owner !== mySide && !canSee(depot.x, depot.y)) continue;
       if (depot.wrecked) {
         // Rubble and smoke over the shed.
         ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
@@ -76,7 +76,7 @@
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       // (Playtest 12) Just below the depot's name label (drawn at depot.y + 44, ui/rail-towns.js), not on top of it.
       const top = depot.y + 44 + Math.max(15, 15 * size) + 3 * size, y = top + 12 * size;
-      const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
+      const text = (depot.owner === mySide ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
       ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, top, width, 16 * size);
       ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
       ctx.textAlign = 'start';
@@ -85,7 +85,7 @@
   // Your engineers' jobs: a line to the work, the outline of a trench being dug, and a progress ring.
   function drawJobs() {
     const size = 1 / cam.scale;
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.job) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === mySide && army.job) {
       const job = army.job, site = Sim.jobSite(sim, army, job); if (!site) continue;
       const isSelected = selected.has(army.id);
       if (job.kind === 'trench') {
@@ -105,7 +105,7 @@
       ctx.fillText(JOB_ICON[job.kind] || '⛏', site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
     // Queued jobs: numbered rings, chained from the current job in order (the line only for a selected company).
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.jobQueue && army.jobQueue.length) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === mySide && army.jobQueue && army.jobQueue.length) {
       const isSelected = selected.has(army.id);
       let previous = army.job ? Sim.jobSite(sim, army, army.job) : army;
       if (army.job && army.job.kind === 'road') { const lane = sim.lanes.find(other => other.id === army.job.laneId); if (lane) previous = lane.pts[lane.pts.length - 1]; }
@@ -127,7 +127,7 @@
       });
     }
     // Enemy engineers at work, where you can see them, show a small pick.
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && /^working/.test(army.job.state) && spottedIds.has(army.id)) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== mySide && army.job && /^working/.test(army.job.state) && spottedIds.has(army.id)) {
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
@@ -212,7 +212,7 @@
       const engineer = queueEngineer(from), x2 = to ? to.x : null, y2 = to ? to.y : null;
       const why = Sim.cantQueue(sim, engineer, kind, from.x, from.y, x2, y2);
       if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
-      Sim.queueJob(sim, engineer, kind, from.x, from.y, x2, y2);
+      sendOrder('queueJob', engineer, { kind, x: from.x, y: from.y, x2, y2 });
       queue.delete(engineer.id);
       addMarker('way', (to || from).x, (to || from).y);
       const waiting = (engineer.jobQueue || []).length;
@@ -223,7 +223,7 @@
     const point = from || to, engineer = engineers.slice().sort((first, second) => Sim.dist(first.x, first.y, point.x, point.y) - Sim.dist(second.x, second.y, point.x, point.y))[0];
     const why = Sim.cantJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
     if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
-    Sim.engineerJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
+    sendOrder('engineerJob', engineer, { kind, x: from.x, y: from.y, x2: to ? to.x : null, y2: to ? to.y : null });
     queue.delete(engineer.id);
     const job = engineer.job, lane = job && job.kind === 'road' ? sim.lanes.find(other => other.id === job.laneId) : null, end = lane ? lane.pts[lane.pts.length - 1] : (to || from);
     addMarker('dig', end.x, end.y);
@@ -232,7 +232,7 @@
     toast(engineer.name + ': ' + Sim.jobName(engineer.job) + joins + '.', 'blue');
     refreshPanel(); refreshBar();
   }
-  function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
+  function cmdCancelJob() { selectedEngineers().forEach(army => sendOrder('cancelJob', army)); refreshPanel(); refreshBar(); }
   const ENG_HINT = {
     road: 'Drag from a road to where the new road should go · it bends round hills · Shift adds to the queue · Esc cancels',
     roadwork: 'Click a road to break it, a broken stretch to repair it, a bridge to blow or repair it, or open river to float a pontoon bridge · Shift adds to the queue · Esc cancels',
@@ -253,7 +253,7 @@
     $('eActions').hidden = !only;
     if (!only) return;
     for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
-    disableIf($('engWire'), sim.points[0] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
-    disableIf($('engBunker'), sim.points[0] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
+    disableIf($('engWire'), sim.points[mySide] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
+    disableIf($('engBunker'), sim.points[mySide] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
     $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
