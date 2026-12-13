@@ -77,7 +77,7 @@
   const workSeen = new Set();
   function drawWorks() {
     for (const work of sim.works) {
-      if (!workSeen.has(work.id)) { if (work.side === 0 || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
+      if (!workSeen.has(work.id)) { if (work.side === mySide || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
       ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
       drawFort(work, work.wire, work.bunker, 0.8);
     }

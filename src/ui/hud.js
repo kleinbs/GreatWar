@@ -2,8 +2,8 @@
   /* ---------- HUD ---------- */
   function refreshBar() {
     // The enemy's side of the bar counts only what you can see through the fog right now, never their true total.
-    const blueCount = Sim.strength(sim, 0), gameOver = sim.winner !== null;
-    const redCount = gameOver ? Sim.strength(sim, 1) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== 0 && spottedIds.has(army.id) ? army.dots.length : 0), 0);
+    const blueCount = Sim.strength(sim, mySide), gameOver = sim.winner !== null;
+    const redCount = gameOver ? Sim.strength(sim, enemySide()) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== mySide && spottedIds.has(army.id) ? army.dots.length : 0), 0);
     const showRed = gameOver || showEnemyNumbers;
     $('blueMen').textContent = men(blueCount); $('redMen').textContent = !showRed ? '?' : gameOver ? men(redCount) : redCount ? men(redCount) + ' in sight' : 'none in sight';
     $('redMen').title = gameOver ? '' : showRed ? 'Enemy troops you can see right now. The rest are hidden in the fog.' : 'Tick "Enemy numbers" to count the enemy troops you can see.';
@@ -11,17 +11,17 @@
     $('balance').style.opacity = showRed && redCount ? 1 : 0.45;
     const t = Math.floor(sim.time);
     $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
-    const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
-    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
+    const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[mySide];
+    const shortOf = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
     $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army is' : ' armies are') + ' short of supply' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
-    const myTowns = sim.towns.filter(town => Sim.holderOf(town) === 0 && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === 0 && town.city);
-    const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === 0 ? Sim.townPoints(town) : 0), 0);
-    const held = sim.depots.filter(depot => Sim.holderOf(depot) === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
+    const myTowns = sim.towns.filter(town => Sim.holderOf(town) === mySide && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === mySide && town.city);
+    const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === mySide ? Sim.townPoints(town) : 0), 0);
+    const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
     $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
-    const points = Math.floor(sim.points[0]);
+    const points = Math.floor(sim.points[mySide]);
     $('points').textContent = points.toLocaleString('en-US');
-    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, 0, entry.item));
+    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item));
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = paused ? 'Resume' : 'Pause';
@@ -36,10 +36,10 @@
   }
 
   // Your batteries in the selection, and the battery (or enemy battery) under a point on the map.
-  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === 0 && selected.has(plane.id)); }
+  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === mySide && selected.has(plane.id)); }
   function planeAt(wx, wy, side) {
     let best = null, bestDist = Math.max(22, 18 / cam.scale) ** 2;
-    for (const plane of sim.planes) if (plane.alive && plane.side === (side || 0) && (plane.side === 0 || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
+    for (const plane of sim.planes) if (plane.alive && plane.side === (side == null ? mySide : side) && (plane.side === mySide || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
     return best;
   }
   function planePanel(plane, foe) {
@@ -51,15 +51,15 @@
   // (12-08) Storm of steel for the selected batteries.
   function cmdStorm() {
     const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
-    const started = guns.filter(gun => Sim.gunStorm(sim, gun));
+    const started = guns.filter(gun => sendOrder('gunStorm', gun));
     if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
     else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
     refreshPanel();
   }
-  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === 0 && selected.has(gun.id)); }
+  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === mySide && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
-    for (const gun of sim.guns) if (gun.alive && gun.side === (side || 0) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
+    for (const gun of sim.guns) if (gun.alive && gun.side === (side == null ? mySide : side) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'

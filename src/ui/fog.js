@@ -6,7 +6,7 @@
   const canSee = (x, y) => !vision || Sim.seen(vision, x, y);
   function updateFog() {
     if (vision && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
-    visionAt = sim.time; vision = Sim.vision(sim, 0, vision);
+    visionAt = sim.time; vision = Sim.vision(sim, mySide, vision);
     if (!fogCanvas || fogCanvas.width !== vision.nx) { fogCanvas = document.createElement('canvas'); fogCanvas.width = vision.nx; fogCanvas.height = vision.ny; }
     const sheet = fogCanvas.getContext('2d'), pixels = sheet.createImageData(vision.nx, vision.ny);
     // Soften the edge: each square's fog is the average of the squares round it, twice over.
@@ -74,13 +74,13 @@
   }
   function spotEnemies() {
     spottedIds.clear();
-    for (const army of sim.armies) if (army.alive && army.side !== 0) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
-    for (const gun of sim.guns) if (gun.alive && gun.side !== 0 && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
-    for (const plane of sim.planes) if (plane.alive && plane.side !== 0 && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
+    for (const army of sim.armies) if (army.alive && army.side !== mySide) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
+    for (const gun of sim.guns) if (gun.alive && gun.side !== mySide && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
+    for (const plane of sim.planes) if (plane.alive && plane.side !== mySide && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
     for (const id of spottedIds) lastSeen.set(id, sim.time);
     updateGhosts();
   }
-  const shown = unit => unit.side === 0 || spottedIds.has(unit.id);
+  const shown = unit => unit.side === mySide || spottedIds.has(unit.id);
   function drawFog() {
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(fogCanvas, 0, 0, vision.nx * vision.st, vision.ny * vision.st); ctx.restore();

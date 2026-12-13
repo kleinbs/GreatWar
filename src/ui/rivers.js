@@ -32,7 +32,7 @@
     const onePixel = 1 / cam.scale;
     for (const bridge of sim.bridges) {
       const to = bridge.ends[1], acrossX = -Math.sin(bridge.angle), acrossY = Math.cos(bridge.angle);
-      const standing = bridge.known[0];
+      const standing = bridge.known[mySide];
       ctx.save(); ctx.translate(bridge.x, bridge.y); ctx.rotate(bridge.angle);
       const half = bridge.length / 2;
       if (bridge.kind === 'pontoon') {
@@ -61,7 +61,7 @@
       }
       ctx.restore();
       // Who holds it: a small pennant at the bridge, in the holder's colour, where you can see it (always for yours).
-      if (bridge.owner >= 0 && (bridge.owner === 0 || canSee(bridge.x, bridge.y))) {
+      if (bridge.owner >= 0 && (bridge.owner === mySide || canSee(bridge.x, bridge.y))) {
         const poleX = to.x + acrossX * 16, poleY = to.y + acrossY * 16, size = Math.max(1, onePixel * 1.4);
         ctx.strokeStyle = '#3a2f22'; ctx.lineWidth = 1.5 * size; ctx.beginPath(); ctx.moveTo(poleX, poleY); ctx.lineTo(poleX, poleY - 20 * size); ctx.stroke();
         ctx.fillStyle = COLOURS.side[bridge.owner]; ctx.beginPath(); ctx.moveTo(poleX, poleY - 20 * size); ctx.lineTo(poleX + 12 * size, poleY - 16 * size); ctx.lineTo(poleX, poleY - 12 * size); ctx.closePath(); ctx.fill();
@@ -73,7 +73,7 @@
     if (!sim.bridges || cam.scale < 0.75) return;
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (const bridge of sim.bridges) {
-      const state = !bridge.known[0] ? 'blown' : bridge.owner === 0 ? 'yours' : bridge.owner === 1 && canSee(bridge.x, bridge.y) ? 'enemy' : '';
+      const state = !bridge.known[mySide] ? 'blown' : bridge.owner === mySide ? 'yours' : bridge.owner === enemySide() && canSee(bridge.x, bridge.y) ? 'enemy' : '';
       const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + state : '');
       const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();

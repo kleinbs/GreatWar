@@ -13,8 +13,8 @@ replaced, and `window.GAME_VERSION` / `window.GAME_BUILD` are set before the gam
 | Folder | Module | Rule |
 |---|---|---|
 | `sim/` | `Sim` — the game rules | No DOM, no canvas, no drawing. Deterministic from the seed. |
-| `ai/`  | `AI` — the computer opponent | Reads the sim under the same fog as the player and only issues the orders a player can (`Sim.*`). |
-| `ui/`  | the page — drawing and controls | Reads the sim and calls `Sim.*` orders; never changes rules. |
+| `ai/`  | `AI` — the computer opponent | Reads the sim under the same fog as the player and only gives the orders a player can, through `Sim.command`. |
+| `ui/`  | the page — drawing and controls | Reads the sim and gives orders through `Sim.command`; never changes rules. |
 
 Each module is one closure split across files: `begin.js` opens it, `end.js` (or the last file)
 closes it, and the files in between are joined in the order listed in `files.json`. Every function
@@ -22,6 +22,30 @@ in a module can call every other function in the same module without imports. On
 `sim/end.js` returns is visible to `ai/` and `ui/` as `Sim.something`.
 
 Every file starts with a `// FILE` line that says what it holds.
+
+## Seats and orders (`sim/seats.js`)
+
+A **seat** is one commander, a person or the computer, and fights for one side: `sim.seats[n].side`.
+Today there are two seats, seat 0 on side 0 (west, blue) and seat 1 on side 1 (east, red). Every
+army, battery and aircraft carries `seat`, the seat that commands it; units bought with `buy` belong
+to the seat that bought them.
+
+Every order goes through one front door: `Sim.command(sim, seat, order)`, where `order` is
+`{ type, unit, ... }` with `unit` an id, never a live object. It checks that the seat commands that
+unit (or, for side-wide orders such as `buy` and the offensive orders, that the seat exists), then
+calls the same rule function as before (`orderMove`, `entrench`, `gunMove`, ...) and returns what it
+returns, or `false` when the order is refused. The order names are the keys of `ORDERS` in
+`sim/seats.js` (`Sim.ORDER_TYPES`). The UI sends its orders with `sendOrder(type, unit, fields)` in
+`ui/begin.js` as seat `mySeat`; the computer with `sendOrder` in `ai/begin.js` as its own seat. This
+is what a network game needs: a player's orders can then come over the wire as plain data and be
+checked in one place.
+
+The UI shows everything from the point of view of `mySide` (`ui/begin.js`): what is "yours", what
+fog you see, whose points. Colours stay by side (west blue, east red). `?side=1` in the address plays
+the east side against the computer, which tests all of this in single player.
+
+The old order functions are still exported for the headless checks, but new UI and AI code should
+only use `Sim.command`.
 
 ## Where things live
 
@@ -41,7 +65,8 @@ Every file starts with a `// FILE` line that says what it holds.
    `files.json` before `sim/step.js`.
 3. `sim/setup.js` `create()`: add its starting state (for example `sim.tanks = []`).
 4. `sim/step.js`: call `updateTanks(sim, dt)`.
-5. `sim/end.js`: export the commands the player and the computer use.
+5. `sim/seats.js`: add each new order to `ORDERS`, so the player and the computer can give it through
+   `Sim.command` (and later over the network). `sim/end.js`: export any queries the UI needs.
 6. New `ui/tanks.js` to draw it (call it from `draw()` in `ui/draw-frame.js`) and, if needed,
    `ai/tanks.js` for the computer. List both in `files.json`.
 
@@ -52,7 +77,8 @@ Every file starts with a `// FILE` line that says what it holds.
 - `node review-checks.js`, `checks3/`, `checks4/`, `checks5/` — targeted rule checks.
 - `node fingerprint.js [dir] [seeds] [seconds]` — hashes the battle state every 60 s for fixed
   seeds. Run it before and after a change that should not alter play (a refactor); the outputs
-  must match exactly. It hashes values only, so renaming a field or variable keeps the hash.
+  must match exactly. It hashes values only, so renaming a field or variable keeps the hash. It leaves
+  out `seat` and `seats` (who commands what), which are bookkeeping, not play.
 
 ## Naming
 

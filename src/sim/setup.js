@@ -21,7 +21,7 @@
   // Every field an army has, for a formation of n dots (the dots themselves are added by the caller).
   function blankArmy(sim, side, count, name, x, y, heading) {
     return {
-      id: sim.nextId++, side, startDots: count, name,
+      id: sim.nextId++, side, seat: firstSeat(sim, side), startDots: count, name,
       x, y, heading, facing: heading, mode: 'column', width: naturalWidth(count), depth: C.LINE_DEPTH, bend: null, pin: null,
       order: null, withdraw: false, trail: [],
       dig: 0, digging: false, entrenched: false, leaving: 0,
@@ -59,7 +59,7 @@
 
   function create(seed) {
     const sim = {
-      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null,
+      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null, seats: defaultSeats(),
       roads: [], nextReinf: C.REINF_EVERY, roadsOpen: [C.ROADS, C.ROADS],
       rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],

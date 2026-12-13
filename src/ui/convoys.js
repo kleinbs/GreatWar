@@ -33,7 +33,7 @@
   function drawConvoys() {
     const size = Math.max(1.4, 1 / cam.scale);
     for (const convoy of sim.convoys) {
-      if (convoy.side !== 0 && !canSee(convoy.x, convoy.y)) continue;
+      if (convoy.side !== mySide && !canSee(convoy.x, convoy.y)) continue;
       const headX = Math.cos(convoy.heading), headY = Math.sin(convoy.heading);
       for (let wagon = 0; wagon < 3; wagon++) {
         const x = convoy.x - headX * wagon * 11 * size, y = convoy.y - headY * wagon * 11 * size;

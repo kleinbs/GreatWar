@@ -50,14 +50,14 @@
   function placeOf(text, side) {
     const units = [...sim.armies, ...sim.guns, ...sim.planes].filter(unit => unit.side === side && text.includes(unit.name)).sort((first, second) => second.name.length - first.name.length);
     const unit = units[0]; if (!unit) return null;
-    if (side !== 0 && unit.alive && !spottedIds.has(unit.id)) return null;
+    if (side !== mySide && unit.alive && !spottedIds.has(unit.id)) return null;
     if (unit.dots && unit.dots.length) { let x = 0, y = 0; unit.dots.forEach(dot => { x += dot.x; y += dot.y; }); return { x: x / unit.dots.length, y: y / unit.dots.length }; }
     return unit.x != null ? { x: unit.x, y: unit.y } : null;
   }
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
   // An enemy event reaches the log only if you could see the unit it happened to.
   function witnessed(ev) {
-    if (ev.side === 0) return true;
+    if (ev.side === mySide) return true;
     if (ev.secret) return false;                          // the enemy's plans are its own: you see only the shells
     if (ev.town != null) return canSee(ev.x, ev.y);
     const unit = [...sim.armies, ...sim.guns, ...sim.planes].filter(candidate => candidate.side === ev.side && ev.text.includes(candidate.name)).sort((first, second) => second.name.length - first.name.length)[0];
@@ -65,22 +65,22 @@
   }
   function logEvent(ev) {
     if (!witnessed(ev)) return;
-    const text = (ev.plain ? '' : ev.side === 0 ? 'your ' : 'enemy ') + ev.text;
+    const text = (ev.plain ? '' : ev.side === mySide ? 'your ' : 'enemy ') + ev.text;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
-    addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== 0 || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
+    addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
     if (ev.big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
   }
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
     for (const unit of [...sim.armies, ...sim.guns, ...sim.planes]) {
-      if (!unit.alive || unit.side !== 0 || unit.parent) continue;
+      if (!unit.alive || unit.side !== mySide || unit.parent) continue;
       for (const [kind, , severity] of warningsOf(unit)) {
         if (severity !== 'bad' || !ALERT_TEXT[kind]) continue;
         const key = unit.id + ':' + kind, lastTime = alerts.get(key);
         alerts.set(key, sim.time);
         if (lastTime != null && sim.time - lastTime < 30) continue;
-        const place = placeOf(unit.name, 0), text = 'your ' + unit.name + ALERT_TEXT[kind];
-        addLog(0, text, { cls: 'alert', x: place && place.x, y: place && place.y });
+        const place = placeOf(unit.name, mySide), text = 'your ' + unit.name + ALERT_TEXT[kind];
+        addLog(mySide, text, { cls: 'alert', x: place && place.x, y: place && place.y });
         toast('⚠ ' + text.charAt(0).toUpperCase() + text.slice(1), 'red');
       }
     }
@@ -94,7 +94,7 @@
   let hangarKey = '';
   function refreshHangar() {
     const box = $('hangar'); if (!box) return;
-    const planes = sim.planes.filter(plane => plane.alive && plane.side === 0);
+    const planes = sim.planes.filter(plane => plane.alive && plane.side === mySide);
     box.hidden = !planes.length;
     const key = planes.map(plane => plane.id).join(',');
     if (key !== hangarKey) {
@@ -113,14 +113,14 @@
   // Bring an aircraft on to the map from off it (its tile or its roster line). Not yet repaired: it goes as soon as it is.
   function launchPlane(plane) {
     const at = launchSpot(), waiting = plane.state === 'landed' && plane.hp < (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp;
-    Sim.planeTo(sim, plane, at.x, at.y);
+    sendOrder('planeTo', plane, { x: at.x, y: at.y });
     toast(plane.name + (waiting ? ' will launch when repaired' : ' is taking off'), 'blue');
   }
   const touchScreen = () => matchMedia('(pointer: coarse)').matches;
   const tapWord = () => touchScreen() ? 'tap' : 'click';
   // Where an aircraft goes when launched from its tile: over the middle of your armies, a little forward.
   function launchSpot() {
-    const mine = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
+    const mine = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent);
     let x = 0, y = 0; for (const army of mine) { x += army.x; y += army.y; }
     return mine.length ? { x: x / mine.length + 250, y: y / mine.length } : { x: 600, y: C.H / 2 };
   }
@@ -130,10 +130,10 @@
     refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
-      ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)],
-      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === 0)]
+      ['Armies', sim.armies.filter(army => army.alive && army.side === mySide && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && army.side === mySide && army.engineer)],
+      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === mySide)],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === mySide)]
     ];
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }

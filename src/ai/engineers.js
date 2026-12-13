@@ -12,7 +12,7 @@
       if (Sim.cantJob(sim, company, kind, x, y, x2, y2)) return false;
       const key = kind + ':' + Math.round(x / 50) + ':' + Math.round(y / 50);
       if (taken.has(key)) return false;
-      if (!Sim.engineerJob(sim, company, kind, x, y, x2, y2)) return false;
+      if (!sendOrder('engineerJob', company, { kind, x, y, x2, y2 })) return false;
       taken.add(key); company.ai.jobAt = sim.time; return true;
     };
     // Is the straight way from a company to a spot clear of known enemies?
@@ -40,9 +40,9 @@
       if (!company.rout && !(company.job && (company.job.kind === 'wreck' || company.job.kind === 'fixBridge')) && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
         company.ai.pulledAt = sim.time;
         if (company.entrenched) continue;                  // dug in: it holds its trench like any army
-        Sim.cancelJob(sim, company);
+        sendOrder('cancelJob', company);
         const foe = company.near; company.ai.jobAt = sim.time + 20;
-        if (foe) { const away = Math.atan2(company.y - foe.y, company.x - foe.x); Sim.orderMove(sim, company, company.x + Math.cos(away) * 450, company.y + Math.sin(away) * 450); }
+        if (foe) { const away = Math.atan2(company.y - foe.y, company.x - foe.x); sendOrder('orderMove', company, { x: company.x + Math.cos(away) * 450, y: company.y + Math.sin(away) * 450 }); }
         continue;
       }
       if (company.rout || company.job) continue;
@@ -119,7 +119,7 @@
       // Nothing to do: stand by a damaged battery that has pulled back to mend (engineers speed repairs up),
       // otherwise wait behind the middle of our line, out of harm's way.
       const mending = !done && sim.guns.find(gun => gun.alive && gun.side === side && gun.ai && gun.ai.resting && !gun.order && safe(gun.x, gun.y, 450) && Sim.dist(gun.x, gun.y, company.x, company.y) < 1500);
-      if (mending && !company.order && Sim.dist(company.x, company.y, mending.x, mending.y) > C.GUN_REPAIR_ENG_RANGE * 0.6) { Sim.orderMove(sim, company, mending.x - back * 60, mending.y + 50); done = true; }
+      if (mending && !company.order && Sim.dist(company.x, company.y, mending.x, mending.y) > C.GUN_REPAIR_ENG_RANGE * 0.6) { sendOrder('orderMove', company, { x: mending.x - back * 60, y: mending.y + 50 }); done = true; }
       if (mending) done = true;
       if (!done && !company.order && sim.time - (notes.parkAt || -99) > 20) {
         notes.parkAt = sim.time;
@@ -127,7 +127,7 @@
         if (line.length) {
           let x = 0, y = 0; line.forEach(army => { x += army.x; y += army.y; }); x /= line.length; y /= line.length;
           x = Math.max(120, Math.min(C.W - 120, x + back * 450));
-          if (Sim.dist(company.x, company.y, x, y) > 200 && safe(x, y, 450)) Sim.orderMove(sim, company, x, y);
+          if (Sim.dist(company.x, company.y, x, y) > 200 && safe(x, y, 450)) sendOrder('orderMove', company, { x, y });
         }
       }
     }

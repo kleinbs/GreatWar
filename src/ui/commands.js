@@ -4,26 +4,27 @@
     const guns = selectedGuns(); if (!guns.length) return;
     let centreX = 0, centreY = 0; guns.forEach(gun => { centreX += gun.x; centreY += gun.y; }); centreX /= guns.length; centreY /= guns.length;
     const packing = guns.filter(gun => gun.state !== 'limbered').length;
-    for (const gun of guns) Sim.gunMove(sim, gun, wx + (gun.x - centreX) * 0.6, wy + (gun.y - centreY) * 0.6, deploy);
+    for (const gun of guns) sendOrder('gunMove', gun, { x: wx + (gun.x - centreX) * 0.6, y: wy + (gun.y - centreY) * 0.6, deploy });
     if (packing) toast((packing === 1 && guns.length === 1 ? guns[0].name + ' limbers up' : packing + ' batteries limber up') + ' first. That takes ' + C.GUN_TEARDOWN + ' seconds.');
   }
   // foe: the enemy unit that was right clicked, if any; the march becomes an attack on it.
   function cmdMove(wx, wy, digIn, skipGuns, foe) {
     leavePlan([...selectedArmies(), ...(skipGuns ? [] : selectedGuns()), ...selectedPlanes()]);
     if (!skipGuns) moveGuns(wx, wy, digIn);
-    selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, wx + i * 60, wy + i * 40));
+    selectedPlanes().forEach((plane, i) => sendOrder('planeTo', plane, { x: wx + i * 60, y: wy + i * 40 }));
     const armies = selectedArmies();
     if (!armies.length) { if ((!skipGuns && selectedGuns().length) || selectedPlanes().length) addMarker(digIn ? 'dig' : 'move', wx, wy); refreshPanel(); return; }
     let centreX = 0, centreY = 0; armies.forEach(army => { centreX += army.x; centreY += army.y; }); centreX /= armies.length; centreY /= armies.length;
     let blocked = 0;
     for (const army of armies) {
       queue.delete(army.id);
-      if (army.job) Sim.cancelJob(sim, army, true);         // a march order takes engineers off their job
+      if (army.job) sendOrder('cancelJob', army, { quiet: true });         // a march order takes engineers off their job
       // Attacking: every army heads for the enemy itself, not a spot offset like a march in formation.
       const targetX = foe ? wx + (army.x - centreX) * 0.3 : wx + (army.x - centreX), targetY = foe ? wy + (army.y - centreY) * 0.3 : wy + (army.y - centreY);
-      const moved = Sim.orderMove(sim, army, targetX, targetY, digIn);
+      // An attack on a battery follows it if it moves off.
+      const moved = sendOrder('orderMove', army, { x: targetX, y: targetY, digIn, follow: foe && foe.gun ? foe.id : null });
       if (!moved) blocked++;
-      else if (foe && army.order) { attackOrders.add(army.order); if (foe.gun) army.order.gun = foe.id; }   // a battery is followed if it moves off
+      else if (foe && army.order) attackOrders.add(army.order);
     }
     if (blocked === armies.length && !armies.some(army => army.charge)) addMarker('no', wx, wy);
     else addMarker(foe ? 'attack' : digIn ? 'dig' : 'move', wx, wy, foe);
@@ -36,7 +37,7 @@
     if (!point || armed) return null;
     const armies = selectedArmies().filter(army => !army.rout);
     if (!armies.length || armies.every(army => army.entrenched || army.leaving > 0)) return null;
-    if (armyAt(point.x, point.y, 1) || gunAt(point.x, point.y, 1)) return null;     // an enemy under the mouse means attack
+    if (armyAt(point.x, point.y, enemySide()) || gunAt(point.x, point.y, enemySide())) return null;     // an enemy under the mouse means attack
     const work = Sim.workAt(sim, point.x, point.y, Math.max(22, 14 / cam.scale));
     return work && workSeen.has(work.id) ? work : null;
   }
@@ -50,11 +51,11 @@
     let blocked = 0;
     armies.forEach((army, i) => {
       queue.delete(army.id);
-      if (army.job) Sim.cancelJob(sim, army, true);
+      if (army.job) sendOrder('cancelJob', army, { quiet: true });
       // One army: the stretch nearest the click. Several: the trench split evenly between them.
       const lateral = armies.length === 1 ? along(wx, wy) : (-0.5 + (i + 0.5) / armies.length) * work.width;
       const spot = Sim.closestOnLine(work, work.x + rightX * lateral, work.y + rightY * lateral);
-      if (!Sim.orderOccupy(sim, army, work, spot.x, spot.y, armies.length > 1 ? work.width / armies.length : null)) blocked++;
+      if (!sendOrder('orderOccupy', army, { work: work.id, x: spot.x, y: spot.y, share: armies.length > 1 ? work.width / armies.length : null })) blocked++;
     });
     const centre = Sim.closestOnLine(work, wx, wy);
     if (blocked === armies.length) addMarker('no', centre.x, centre.y); else addMarker('dig', centre.x, centre.y);
@@ -87,11 +88,11 @@
     for (const army of armies) {
       const x = wx + (army.x - centreX), y = wy + (army.y - centreY);
       const stops = queue.get(army.id) || [];
-      if (!army.order && !stops.length) Sim.orderMove(sim, army, x, y, digIn);
+      if (!army.order && !stops.length) sendOrder('orderMove', army, { x, y, digIn });
       else {
         if (stops.length && stops[stops.length - 1].dig) stops[stops.length - 1].dig = false;   // only the last stop can be a dig-in
         stops.push({ x, y, dig: !!digIn }); queue.set(army.id, stops);
-        if (army.order) army.order.entrench = false;
+        if (army.order) sendOrder('dropDigIn', army);
       }
     }
     addMarker('way', wx, wy); refreshPanel();
@@ -102,9 +103,9 @@
       const army = sim.armies.find(other => other.id === id);
       if (!army || !army.alive || army.charge || army.entrenched || army.digging || !stops.length) { queue.delete(id); continue; }
       if (army.order) continue;
-      if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(0, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
+      if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(mySide, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
       const nextStop = stops.shift();
-      Sim.orderMove(sim, army, nextStop.x, nextStop.y, nextStop.dig);
+      sendOrder('orderMove', army, { x: nextStop.x, y: nextStop.y, digIn: nextStop.dig });
       if (!stops.length) queue.delete(id);
     }
   }
@@ -114,13 +115,13 @@
     selectedArmies().forEach(army => queue.delete(army.id));
     if (guns.length) {
       const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
-      guns.forEach(gun => allUp ? Sim.gunPack(sim, gun) : Sim.gunDeploy(sim, gun));
+      guns.forEach(gun => allUp ? sendOrder('gunPack', gun) : sendOrder('gunDeploy', gun));
     }
     const armies = selectedArmies(); if (!armies.length) { refreshPanel(); return; }
     const allIn = armies.every(army => army.entrenched);
     for (const army of armies) {
-      if (allIn) Sim.entrench(sim, army);
-      else if (armies.length === 1 || (!army.entrenched && !army.digging)) Sim.entrench(sim, army);
+      if (allIn) sendOrder('entrench', army);
+      else if (armies.length === 1 || (!army.entrenched && !army.digging)) sendOrder('entrench', army);
     }
     refreshPanel();
   }
@@ -162,14 +163,14 @@
   function cmdRetreat() {
     const armies = selectedArmies(); if (!armies.length) return;
     leavePlan(armies);
-    let retreated = 0; armies.forEach(army => { if (Sim.retreat(sim, army)) retreated++; });
+    let retreated = 0; armies.forEach(army => { if (sendOrder('retreat', army)) retreated++; });
     if (!retreated) toast('That army cannot retreat now: it is charging, or already running.');
     refreshPanel();
   }
   function cmdFortify(what) {
     const armies = selectedArmies(); if (!armies.length) return;
     let fortified = 0, why = '';
-    armies.forEach(army => { const reason = Sim.cantFortify(sim, army, what); if (reason) why = why || reason; else if (Sim.fortify(sim, army, what)) fortified++; });
+    armies.forEach(army => { const reason = Sim.cantFortify(sim, army, what); if (reason) why = why || reason; else if (sendOrder('fortify', army, { what })) fortified++; });
     if (!fortified) toast(why + '.');
     refreshPanel(); refreshBar();
   }
@@ -177,9 +178,9 @@
     const armies = selectedArmies(); if (!armies.length) return;
     leavePlan(armies);
     const charging = armies.filter(army => army.charge || Sim.detOf(sim, army));
-    if (charging.length) charging.forEach(army => Sim.fallBack(sim, army));
+    if (charging.length) charging.forEach(army => sendOrder('fallBack', army));
     else {
-      let sent = 0; armies.forEach(army => { if (Sim.charge(sim, army)) sent++; });
+      let sent = 0; armies.forEach(army => { if (sendOrder('charge', army)) sent++; });
       if (!sent) toast(armies.some(army => Sim.chargeWait(sim, army) > 0) ? 'That army is still reorganising after its last charge. It needs a minute between charges.' : 'That army cannot charge now. It needs an enemy close enough (troops or guns within ' + C.OPEN_CHARGE_RANGE + ' in the open, ' + C.CHARGE_RANGE + ' from a trench) and no charge already under way.');
     }
     refreshPanel();
@@ -202,8 +203,8 @@
   }
   // Reshape a trench, and say so when an end snapped onto another of your trenches.
   function shapeTrench(army, shape) {
-    const result = Sim.shapeTo(sim, army, shape);
+    const result = sendOrder('shapeTo', army, { points: shape });
     if (!result) { toast(NO_SHAPE); return; }
     if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
   }
-  function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { Sim.halt(sim, army); queue.delete(army.id); }); selectedGuns().forEach(gun => { gun.order = null; gun.next = null; }); refreshPanel(); }
+  function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { sendOrder('halt', army); queue.delete(army.id); }); selectedGuns().forEach(gun => sendOrder('gunHalt', gun)); refreshPanel(); }

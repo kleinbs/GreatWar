@@ -17,11 +17,11 @@
   }
   const escapeText = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
   function statsHtml(final) {
-    const stats = Sim.battleStats(sim), [you, them] = stats.lost, open = final || showEnemyNumbers;
+    const stats = Sim.battleStats(sim), you = stats.lost[mySide], them = stats.lost[enemySide()], open = final || showEnemyNumbers;
     const num = n => Math.round(n).toLocaleString('en-US');
     const hidden = '<span class="small">hidden</span>';
     const row = (label, a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + label + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
-    let rows = row('Troops standing', num(stats.standing[0]), open ? num(stats.standing[1]) : hidden);
+    let rows = row('Troops standing', num(stats.standing[mySide]), open ? num(stats.standing[enemySide()]) : hidden);
     rows += row('Men lost', num(you.men), num(them.men), 'strong');
     for (const cause in CAUSE_NAMES) if (you.byCause[cause] || them.byCause[cause]) rows += row(CAUSE_NAMES[cause], num(you.byCause[cause]), num(them.byCause[cause]), 'sub');
     rows += row('Reinforcements received', num(you.reinforced), open ? num(them.reinforced) : hidden);
@@ -29,10 +29,10 @@
     for (const [key, label] of units) if (you[key] || them[key] || key === 'armies' || key === 'guns') rows += row(label, you[key], them[key]);
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
-    rows += row('Points earned', num(stats.earned[0]), open ? num(stats.earned[1]) : hidden);
+    rows += row('Points earned', num(stats.earned[mySide]), open ? num(stats.earned[enemySide()]) : hidden);
     let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
     const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
-    const best = stats.ranked[0], theirBest = stats.ranked[1];
+    const best = stats.ranked[mySide], theirBest = stats.ranked[enemySide()];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
     html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';

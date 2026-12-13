@@ -409,7 +409,7 @@ const Sim = (() => {
   // Every field an army has, for a formation of n dots (the dots themselves are added by the caller).
   function blankArmy(sim, side, count, name, x, y, heading) {
     return {
-      id: sim.nextId++, side, startDots: count, name,
+      id: sim.nextId++, side, seat: firstSeat(sim, side), startDots: count, name,
       x, y, heading, facing: heading, mode: 'column', width: naturalWidth(count), depth: C.LINE_DEPTH, bend: null, pin: null,
       order: null, withdraw: false, trail: [],
       dig: 0, digging: false, entrenched: false, leaving: 0,
@@ -447,7 +447,7 @@ const Sim = (() => {
 
   function create(seed) {
     const sim = {
-      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null,
+      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null, seats: defaultSeats(),
       roads: [], nextReinf: C.REINF_EVERY, roadsOpen: [C.ROADS, C.ROADS],
       rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
@@ -2333,6 +2333,8 @@ const Sim = (() => {
   }
 
   function halt(sim, army) { if (army.rout) return; army.order = null; army.withdraw = false; }
+  // Keep marching but do not dig in on arrival (a further stop was added after this one).
+  function dropDigIn(sim, army) { if (!army.order) return false; army.order.entrench = false; return true; }
 
   // Toggles: dig in, or climb out of the trenches.
   function entrench(sim, army, exact) {
@@ -2829,7 +2831,7 @@ const Sim = (() => {
     army.dots = staying;
     const party = blankArmy(sim, army.side, going.length, army.name + ' assault', army.x + Math.cos(army.facing) * bendAt(army, 0), army.y + Math.sin(army.facing) * bendAt(army, 0), army.facing);
     Object.assign(party, {
-      mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id,
+      mode: 'line', width: Math.min(army.width, naturalWidth(going.length) * 1.5), dots: going, parent: army.id, seat: army.seat,
       near: enemy, nearDist: enemyDist, nearPt: enemyPoint,
       charge: { target: enemy.id, phase: 'advance', startDots: going.length, lost0: 0, morale: 1, reached: false, home: { x: army.x, y: army.y, facing: army.facing, width: army.width, depth: army.depth, bend: null, entrenched: false }, over: over || null }
     });
@@ -3639,7 +3641,7 @@ const Sim = (() => {
     // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
     let road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     for (let k = 0; k < sim.roads.length; k++) { const other = sim.roads[(sim.gunsBought[side] + k) % sim.roads.length]; if (enemyClear(sim, side, x1, roadY(other, x1)) > C.GUN_DANGER) { road = other; break; } }
-    const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
+    const gun = { id: sim.nextId++, gun: true, side, seat: firstSeat(sim, side), name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
       hp: C.GUN_HP, state: 'limbered', t: 0, order: null, aim: null, target: null, reload: 2, alive: true, firing: false, underFire: 0, ai: {},
       ammo: C.GUN_AMMO, laid: 0, supply: 1 };
     sim.guns.push(gun);
@@ -3672,6 +3674,8 @@ const Sim = (() => {
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // Stop: drop the march and any march waiting for the battery to limber up.
+  function gunHalt(sim, gun) { gun.order = null; gun.next = null; return true; }
   // (12-08, playtest 13) The nearest enemy infantry a battery is exposed to: within reach, seen, and with no friendly line in between.
   function gunThreat(sim, gun, reach) {
     let best = null, bestDist = reach;
@@ -4881,7 +4885,7 @@ const Sim = (() => {
   function buyPlane(sim, side, kind) {
     const specs = kind === 'scout' ? C.SCOUT : C.FIGHTER, base = airfield(sim, side);
     const number = sim.planes.filter(plane => plane.side === side && plane.kind === kind).length + 1;
-    const plane = { id: sim.nextId++, plane: true, kind, side, name: ordinal(number) + (kind === 'scout' ? ' Scout' : ' Fighter'), x: base.x, y: base.y, heading: side === 0 ? 0 : Math.PI,
+    const plane = { id: sim.nextId++, plane: true, kind, side, seat: firstSeat(sim, side), name: ordinal(number) + (kind === 'scout' ? ' Scout' : ' Fighter'), x: base.x, y: base.y, heading: side === 0 ? 0 : Math.PI,
       hp: specs.hp, state: 'landed', order: null, next: null, target: null, alive: true, firing: false, ai: {} };
     sim.planes.push(plane);
     sim.planesBought[side]++;
@@ -5074,6 +5078,99 @@ const Sim = (() => {
   // Can this battery hit that point from where it stands?
   const gunReach = (sim, gun, x, y) => { const range = dist(gun.x, gun.y, x, y); return range >= C.GUN_MIN && range <= gunRange(sim, gun, x, y); };
 
+  // FILE sim/seats.js : seats (who commands what) and Sim.command, the one front door every order comes through.
+  /* ---------- seats and the order front door ---------- */
+
+  // A seat is one commander: a person or the computer. Each seat fights for one side. Today a battle has
+  // two seats, one a side, and seat n fights for side n; later a side can have several seats (co-op, 2v2),
+  // each commanding its own units. Every army, battery and aircraft carries the seat that commands it.
+  const defaultSeats = () => [{ side: 0 }, { side: 1 }];
+  // The seat that new units of a side belong to, when nobody in particular asked for them (starting armies,
+  // armies split off for a charge take their parent's seat instead).
+  function firstSeat(sim, side) {
+    const seats = sim.seats || defaultSeats();
+    for (let seat = 0; seat < seats.length; seat++) if (seats[seat].side === side) return seat;
+    return side;
+  }
+  const seatSide = (sim, seat) => sim.seats && sim.seats[seat] ? sim.seats[seat].side : null;
+  // Any army, battery or aircraft by its id (dead ones too: an order to a dead unit is turned away by the order itself).
+  function unitById(sim, id) {
+    if (id == null) return null;
+    for (const list of [sim.armies, sim.guns, sim.planes]) for (const unit of list) if (unit.id === id) return unit;
+    return null;
+  }
+  const seatOf = (sim, unit) => unit.seat != null ? unit.seat : firstSeat(sim, unit.side);
+  // Does this seat command that unit?
+  const commands = (sim, seat, unit) => !!unit && seatOf(sim, unit) === seat && unit.side === seatSide(sim, seat);
+
+  // Every order a player or the computer can give, by name. Each takes the seat's side, the unit the order
+  // is for (already checked to be the seat's own) and the order, and calls the same rule function as before.
+  // `unit: 'army'` etc. says which kind of unit the order needs; orders with no unit are for the whole side.
+  const ORDERS = {
+    orderMove:    { unit: 'army',  run: (sim, side, army, order) => {
+      const moved = orderMove(sim, army, order.x, order.y, order.digIn);
+      if (moved && order.follow != null && army.order) army.order.gun = order.follow;   // an attack on a battery follows it if it moves off
+      return moved;
+    } },
+    orderOccupy:  { unit: 'army',  run: (sim, side, army, order) => { const work = sim.works.find(other => other.id === order.work); return work ? orderOccupy(sim, army, work, order.x, order.y, order.share) : false; } },
+    halt:         { unit: 'army',  run: (sim, side, army) => halt(sim, army) },
+    dropDigIn:    { unit: 'army',  run: (sim, side, army) => dropDigIn(sim, army) },
+    entrench:     { unit: 'army',  run: (sim, side, army, order) => entrench(sim, army, order.exact) },
+    bendToEnemy:  { unit: 'army',  run: (sim, side, army) => bendToEnemy(sim, army) },
+    shapeTo:      { unit: 'army',  run: (sim, side, army, order) => shapeTo(sim, army, order.points) },
+    charge:       { unit: 'army',  run: (sim, side, army, order) => {
+      if (order.target == null) return charge(sim, army);
+      const target = unitById(sim, order.target);
+      return target ? charge(sim, army, target) : false;
+    } },
+    fallBack:     { unit: 'army',  run: (sim, side, army) => fallBack(sim, army) },
+    retreat:      { unit: 'army',  run: (sim, side, army) => retreat(sim, army) },
+    setFallback:  { unit: 'army',  run: (sim, side, army, order) => setFallback(sim, army, order.x, order.y) },
+    fortify:      { unit: 'army',  run: (sim, side, army, order) => fortify(sim, army, order.what) },
+    engineerJob:  { unit: 'army',  run: (sim, side, army, order) => engineerJob(sim, army, order.kind, order.x, order.y, order.x2, order.y2) },
+    queueJob:     { unit: 'army',  run: (sim, side, army, order) => queueJob(sim, army, order.kind, order.x, order.y, order.x2, order.y2) },
+    cancelJob:    { unit: 'army',  run: (sim, side, army, order) => cancelJob(sim, army, order.quiet, order.keepQueue) },
+    gunMove:      { unit: 'gun',   run: (sim, side, gun, order) => gunMove(sim, gun, order.x, order.y, order.deploy) },
+    gunDeploy:    { unit: 'gun',   run: (sim, side, gun) => gunDeploy(sim, gun) },
+    gunPack:      { unit: 'gun',   run: (sim, side, gun) => gunPack(sim, gun) },
+    gunTarget:    { unit: 'gun',   run: (sim, side, gun, order) => gunTarget(sim, gun, order.aim) },
+    gunHalt:      { unit: 'gun',   run: (sim, side, gun) => gunHalt(sim, gun) },
+    gunStorm:     { unit: 'gun',   run: (sim, side, gun) => gunStorm(sim, gun) },
+    planeTo:      { unit: 'plane', run: (sim, side, plane, order) => planeTo(sim, plane, order.x, order.y) },
+    planeHome:    { unit: 'plane', run: (sim, side, plane) => planeHome(sim, plane) },
+    planDrop:     { unit: 'any',   run: (sim, side, unit) => planDrop(sim, unit.id) },
+    buy:          { run: (sim, side, none, order, seat) => {
+      const bought = buy(sim, side, order.item);
+      if (bought) bought.seat = seat;
+      return bought;
+    } },
+    planOffensive: { run: (sim, side, none, order, seat) => {
+      // Every unit named in the plan must be the seat's own.
+      const spec = order.spec || {};
+      const named = [].concat(spec.assault || [], spec.guns || [], spec.follow != null ? [spec.follow] : [], spec.scout != null ? [spec.scout] : []);
+      if (named.some(id => !commands(sim, seat, unitById(sim, id)))) return { ok: false, why: 'Only your own units can take part' };
+      return planOffensive(sim, side, spec);
+    } },
+    planHold:     { run: (sim, side, none, order) => planHold(sim, side, order.on, order.plan) },
+    planGo:       { run: (sim, side, none, order) => planGo(sim, side, order.plan) },
+    planCancel:   { run: (sim, side, none, order) => planCancel(sim, side, order.why, order.plan) },
+  };
+  const KIND_OK = { army: unit => !!unit.dots, gun: unit => !!unit.gun, plane: unit => !!unit.plane, any: () => true };
+
+  // The one front door for orders. seat: who is giving it. order: { type, unit (an id), ...what the order needs }.
+  // Returns what the order itself returns, or false when the seat may not give it (not its unit, or no such order).
+  // The UI, the computer and (later) the game server all send their orders through here, so the rule that
+  // a commander can only order their own units is checked in one place.
+  function command(sim, seat, order) {
+    const side = seatSide(sim, seat), spec = order && ORDERS[order.type];
+    if (side == null || !spec) return false;
+    let unit = null;
+    if (spec.unit) {
+      unit = unitById(sim, order.unit);
+      if (!unit || !KIND_OK[spec.unit](unit) || !commands(sim, seat, unit)) return false;
+    }
+    return spec.run(sim, side, unit, order, seat);
+  }
   // FILE sim/step.js : step(): advances the whole battle by one tick, calling every system in order.
   function step(sim, dt) {
     if (sim.winner !== null) return;
@@ -5146,5 +5243,6 @@ const Sim = (() => {
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
-    waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById };
+    waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
+    command, unitById, seatOf, seatSide, firstSeat, commands, ORDER_TYPES: Object.keys(ORDERS) };
 })();

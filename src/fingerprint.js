@@ -8,6 +8,8 @@ const src = fs.readFileSync(dir + '/sim.js', 'utf8') + '\n' + fs.readFileSync(di
 const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
 const { Sim, AI } = ctx;
 // Hashes values only, in creation order, so renaming a field or variable keeps the same hash.
+// Who commands what (seats) is bookkeeping, not play, so it is left out: adding it kept the hash.
+const SKIP = new Set(['seat', 'seats']);
 const hash = sim => {
   const seen = new WeakSet(), out = [];
   const walk = v => {
@@ -18,7 +20,7 @@ const hash = sim => {
     if (v instanceof Map) { out.push('M'); for (const [k, x] of v) { walk(k); walk(x); } return; }
     if (v instanceof Set) { out.push('S'); for (const x of v) walk(x); return; }
     out.push(Array.isArray(v) || ArrayBuffer.isView(v) ? '[' : '{');
-    for (const k of Object.keys(v)) walk(v[k]);
+    for (const k of Object.keys(v)) if (!SKIP.has(k)) walk(v[k]);
     out.push(']');
   };
   walk(sim);

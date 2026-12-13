@@ -8,7 +8,7 @@
   const planTarget = () => draft && draft.target != null ? sim.armies.find(army => army.id === draft.target && army.alive) : null;
   function planStart() {
     if (!started) return;
-    const block = Sim.planBlock(sim, 0);
+    const block = Sim.planBlock(sim, mySide);
     if (block) { toast(block + '.'); return; }
     if (armed === 'plan') { arm(null); return; }
     draft = { target: null, stretch: null, assault: [], follow: null, followTo: null, guns: [], scout: null, barrage: 'standard' };
@@ -19,7 +19,7 @@
   function planPickTarget(foe, from, to) {
     if (!foe.entrenched && !foe.digging) { toast('Pick a trench: that enemy army is not dug in.'); return; }
     const fresh = draft.target !== foe.id;
-    const proposal = fresh ? Sim.planPropose(sim, 0, foe.id) : null;
+    const proposal = fresh ? Sim.planPropose(sim, mySide, foe.id) : null;
     if (fresh && !proposal) { toast('Pick an enemy trench you can see.'); return; }
     if (proposal) Object.assign(draft, { target: foe.id, assault: proposal.assault, guns: proposal.guns, scout: proposal.scout, follow: null, followTo: null });
     draft.stretch = Sim.makeStretch(foe, from.x, from.y, to && to.x, to && to.y);
@@ -36,10 +36,10 @@
       draft.scout = draft.scout === unit.id ? null : unit.id;
     } else if (shift) {
       if (draft.follow === unit.id) { draft.follow = null; draft.followTo = null; }
-      else { const why = Sim.planWhy(sim, 0, target, unit, 'follow'); if (why) { toast(unit.name + ' cannot be the follow-up: ' + why + ' (it must be within ' + C.PLAN_FOLLOW + ' of the target).'); return; } draft.follow = unit.id; draft.assault = draft.assault.filter(unitId => unitId !== unit.id); draft.followTo = null; }
+      else { const why = Sim.planWhy(sim, mySide, target, unit, 'follow'); if (why) { toast(unit.name + ' cannot be the follow-up: ' + why + ' (it must be within ' + C.PLAN_FOLLOW + ' of the target).'); return; } draft.follow = unit.id; draft.assault = draft.assault.filter(unitId => unitId !== unit.id); draft.followTo = null; }
     } else if (draft.assault.includes(unit.id)) draft.assault = draft.assault.filter(unitId => unitId !== unit.id);
     else {
-      const why = Sim.planWhy(sim, 0, target, unit, 'assault');
+      const why = Sim.planWhy(sim, mySide, target, unit, 'assault');
       if (why) { toast(unit.name + ' cannot go over the top in this offensive: ' + why + '.'); return; }
       if (draft.assault.length >= C.PLAN_ASSAULT_MAX) { toast('At most ' + C.PLAN_ASSAULT_MAX + ' assault armies in one offensive.'); return; }
       draft.assault = draft.assault.concat(unit.id); if (draft.follow === unit.id) draft.follow = null;
@@ -50,7 +50,7 @@
   function planConfirm() {
     if (!draft) return;
     const target = planTarget(); if (!target) { toast('Pick the target first: click an enemy trench.'); return; }
-    const result = Sim.planOffensive(sim, 0, draft);
+    const result = sendOrder('planOffensive', null, { spec: draft });
     if (!result.ok) { toast(result.why + '.'); return; }
     $('planReport').hidden = true; reportHide = 0;
     draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
@@ -59,17 +59,17 @@
   function draftRows() {
     const target = planTarget(), rows = [];
     if (!target) return rows;
-    const ownArmies = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
+    const ownArmies = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent);
     for (const army of ownArmies) {
       const role = draft.assault.includes(army.id) ? 'assault' : draft.follow === army.id ? 'follow' : null;
-      const why = role ? Sim.planWhy(sim, 0, target, army, role) : Sim.planWhy(sim, 0, target, army, 'assault');
+      const why = role ? Sim.planWhy(sim, mySide, target, army, role) : Sim.planWhy(sim, mySide, target, army, 'assault');
       rows.push({ u: army, role, why });
     }
-    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === 0)) {
+    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === mySide)) {
       const stretch = draft.stretch, inReach = stretch && Sim.gunReach(sim, gun, stretch.x, stretch.y);
       rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
-    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === 0 && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
+    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === mySide && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
     return rows;
   }
   const ROLE_LABEL = { assault: 'Assault', follow: 'Follow-up', gun: 'Barrage', scout: 'Spotting' };
@@ -80,7 +80,7 @@
     $('planReport').hidden = true; reportHide = 0;
     const target = planTarget();
     if (draft.target != null && !target) { draft.target = null; draft.stretch = null; }
-    const forecast = target ? Sim.planForecast(sim, 0, draft) : null;
+    const forecast = target ? Sim.planForecast(sim, mySide, draft) : null;
     let html = '<div class="head"><h2>Plan an offensive</h2></div>';
     if (!target) html += '<p class="step">Click an enemy trench you can see. Drag along it to choose how much of it (up to ' + C.PLAN_STRETCH + ').</p>';
     else {
@@ -102,7 +102,7 @@
   // The countdown bar across the top of the map while your offensive runs.
   function refreshPlanBar() {
     const el = $('planBar'); if (!el) return;
-    const plans = Sim.plansOf(sim, 0), block = Sim.planBlock(sim, 0);
+    const plans = Sim.plansOf(sim, mySide), block = Sim.planBlock(sim, mySide);
     el.hidden = !plans.length;
     $('planBtn').textContent = plans.length && block ? (plans.length > 1 ? 'Two offensives under way' : 'Offensive under way') : plans.length ? 'Plan a second offensive (O)' : 'Plan offensive (O)';
     disableIf($('planBtn'), block ? block + '.' : '');
@@ -120,17 +120,17 @@
     else if (plan.phase === 'assault') status = plan.sent.length + ' going over';
     else if (plan.phase === 'exploit') status = Math.max(0, Math.ceil(C.PLAN_EXPLOIT - (sim.time - plan.exploitAt))) + ' s left';
     const steps = PHASES.map(([phaseKey, phaseName]) => '<span class="ph' + (phaseKey === currentPhase ? ' on' : '') + '">' + phaseName + '</span>').join('<i>›</i>');
-    const isFirst = Sim.plansOf(sim, 0)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
+    const isFirst = Sim.plansOf(sim, mySide)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
     return '<div class="pbrow' + (plan.held ? ' held' : '') + '"><span class="nm">Offensive on ' + plan.targetName.replace(' Army', '') + (plan.held ? ' · <b>held</b>' : '') + '</span>' + steps + '<span class="left">' + status + '</span>'
       + (plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
       + '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button></div>';
   }
   // id: which offensive; without it the first one (the keys act on that).
   function planCmd(command, id) {
-    const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, 0)[0]; if (!plan || plan.side !== 0) return;
-    if (command === 'hold') { Sim.planHold(sim, 0, undefined, plan.id); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
-    else if (command === 'go') { if (Sim.planGo(sim, 0, plan.id)) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
-    else if (command === 'off') Sim.planCancel(sim, 0, undefined, plan.id);
+    const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, mySide)[0]; if (!plan || plan.side !== mySide) return;
+    if (command === 'hold') { sendOrder('planHold', null, { plan: plan.id }); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
+    else if (command === 'go') { if (sendOrder('planGo', null, { plan: plan.id })) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
+    else if (command === 'off') sendOrder('planCancel', null, { plan: plan.id });
     refreshPlanBar();
   }
   // Your units in the live plan, or in the draft, for the gold flag on their cards.
@@ -142,7 +142,7 @@
   // Orders given by hand to a unit in the live plan take it out of the plan.
   function leavePlan(units) {
     const leaving = units.filter(unit => { const plan = Sim.unitPlan(sim, unit); return plan && !(unit.dots && plan.sent.length && plan.assault.includes(unit.id)); });
-    for (const unit of leaving) Sim.planDrop(sim, unit.id);
+    for (const unit of leaving) sendOrder('planDrop', null, { unit: unit.id });
     if (leaving.length) toast(leaving.map(unit => unit.name).join(', ') + (leaving.length === 1 ? ' has' : ' have') + ' left the offensive.');
   }
   // The report card after an offensive ends: yours, or the enemy's against your line. Success or
@@ -156,7 +156,7 @@
     return enemyLoss >= yourLoss ? 'the enemy lost ' + (enemyLoss / yourLoss).toFixed(1) + ' for each man of yours' : 'you lost ' + (yourLoss / enemyLoss).toFixed(1) + ' for each man of theirs';
   }
   function reportCard(report) {
-    const ours = report.side === 0, front = report.front || null;
+    const ours = report.side === mySide, front = report.front || null;
     const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
     const calledOff = /^called off/.test(report.result), barrageWon = report.won && /barrage/.test(report.result);
     // Success seen from the player's side: your offensive won, or theirs failed.
@@ -196,18 +196,18 @@
     while (reportsSeen < sim.reports.length) {
       const report = sim.reports[reportsSeen++];
       // The enemy's offensives are reported when they were aimed at you (you were there) and got as far as zero hour.
-      if (report.side !== 0 && (report.kind === 'ended' || (/^called off/.test(report.result) && !report.sent))) continue;
+      if (report.side !== mySide && (report.kind === 'ended' || (/^called off/.test(report.result) && !report.sent))) continue;
       const el = $('planReport');
       el.innerHTML = reportCard(report);
       el.dataset.x = report.x; el.dataset.y = report.y; el.dataset.t = report.t; el.hidden = false; reportHide = performance.now() + 40000;
     }
     // Gone after 40 s, or as soon as a newer offensive of yours is under way.
-    if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, 0).some(plan => plan.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
+    if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, mySide).some(plan => plan.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
   }
   // On the map: the target stretch in gold, red arrows from the assault armies, a blue one from the follow-up,
   // thin arcs from the batteries and a dotted ring for the scout.
   function drawPlan(now) {
-    for (const plan of Sim.plansOf(sim, 0)) drawPlanOne(now, plan);
+    for (const plan of Sim.plansOf(sim, mySide)) drawPlanOne(now, plan);
     if (draft) drawPlanOne(now, null);
   }
   function drawPlanOne(now, plan) {
@@ -217,8 +217,8 @@
     const pixel = 1 / cam.scale;
     if (!plan && armed === 'plan' && !draft.target) {
       // Every enemy trench you can see glows, to show what can be picked.
-      for (const foe of sim.armies) if (foe.alive && foe.side === 1 && foe.entrenched && spottedIds.has(foe.id)) drawTrench(foe, 1, 0.5 + 0.3 * Math.sin(now / 250), COLOURS.sel);
-      if (hover) { const foe = armyAt(hover.x, hover.y, 1); if (foe && foe.entrenched) drawTrench(foe, 1, 1, '#fff2b0'); }
+      for (const foe of sim.armies) if (foe.alive && foe.side === enemySide() && foe.entrenched && spottedIds.has(foe.id)) drawTrench(foe, 1, 0.5 + 0.3 * Math.sin(now / 250), COLOURS.sel);
+      if (hover) { const foe = armyAt(hover.x, hover.y, enemySide()); if (foe && foe.entrenched) drawTrench(foe, 1, 1, '#fff2b0'); }
       return;
     }
     if (!savedStretch) return;

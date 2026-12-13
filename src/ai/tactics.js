@@ -52,20 +52,20 @@
     if (army.entrenched) {
       if (raid.phase === 'back') { army.ai.raid = null; ai.nextRoadRaid = sim.time + 180; return false; }
       raid.phase = 'sit';
-      if (army.dots.length < Math.max(40, raid.startDots * 0.5) && !Sim.detOf(sim, army)) { Sim.entrench(sim, army); raid.phase = 'back'; raid.moving = false; raid.waypoints = raid.way.slice().reverse().slice(1).concat([raid.home]); }
+      if (army.dots.length < Math.max(40, raid.startDots * 0.5) && !Sim.detOf(sim, army)) { sendOrder('entrench', army); raid.phase = 'back'; raid.moving = false; raid.waypoints = raid.way.slice().reverse().slice(1).concat([raid.home]); }
       return true;
     }
     if (army.digging) return true;
     if (army.mode === 'line') {
       // Just out of the trench: step back in column. Deployed again later means it ran into someone, so fight it out as usual.
-      if (!raid.moving) { raid.moving = true; const waypoint = raid.waypoints.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y, raid.waypoints.length === 0); return true; }
+      if (!raid.moving) { raid.moving = true; const waypoint = raid.waypoints.shift(); sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y, digIn: raid.waypoints.length === 0 }); return true; }
       if (army.order) return true;
       army.ai.raid = null; ai.nextRoadRaid = sim.time + 180; return false;
     }
     raid.moving = true;
     if (!army.order) {
-      if (raid.waypoints.length) { const waypoint = raid.waypoints.shift(); Sim.orderMove(sim, army, waypoint.x, waypoint.y, raid.waypoints.length === 0); }
-      else Sim.entrench(sim, army);
+      if (raid.waypoints.length) { const waypoint = raid.waypoints.shift(); sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y, digIn: raid.waypoints.length === 0 }); }
+      else sendOrder('entrench', army);
     }
     return true;
   }

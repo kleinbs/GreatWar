@@ -10,7 +10,7 @@
     // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
     let road = sim.roads[sim.gunsBought[side] % sim.roads.length];
     for (let k = 0; k < sim.roads.length; k++) { const other = sim.roads[(sim.gunsBought[side] + k) % sim.roads.length]; if (enemyClear(sim, side, x1, roadY(other, x1)) > C.GUN_DANGER) { road = other; break; } }
-    const gun = { id: sim.nextId++, gun: true, side, name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
+    const gun = { id: sim.nextId++, gun: true, side, seat: firstSeat(sim, side), name: GUN_NAMES[sim.gunsBought[side]++ % 12] + ' Battery', x: x0, y: roadY(road, x0), heading: side === 0 ? 0 : Math.PI,
       hp: C.GUN_HP, state: 'limbered', t: 0, order: null, aim: null, target: null, reload: 2, alive: true, firing: false, underFire: 0, ai: {},
       ammo: C.GUN_AMMO, laid: 0, supply: 1 };
     sim.guns.push(gun);
@@ -43,6 +43,8 @@
   const gunToggle = (sim, gun) => gun.state === 'limbered' ? gunDeploy(sim, gun) : gunPack(sim, gun);
   // Give a battery something to shoot at: an enemy army or battery ({ army: id } / { gun: id }) or a spot ({ x, y }). null = its own choice.
   function gunTarget(sim, gun, aim) { if (!gun.alive) return false; gun.aim = aim; return true; }
+  // Stop: drop the march and any march waiting for the battery to limber up.
+  function gunHalt(sim, gun) { gun.order = null; gun.next = null; return true; }
   // (12-08, playtest 13) The nearest enemy infantry a battery is exposed to: within reach, seen, and with no friendly line in between.
   function gunThreat(sim, gun, reach) {
     let best = null, bestDist = reach;

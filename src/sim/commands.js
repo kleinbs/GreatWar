@@ -28,6 +28,8 @@
   }
 
   function halt(sim, army) { if (army.rout) return; army.order = null; army.withdraw = false; }
+  // Keep marching but do not dig in on arrival (a further stop was added after this one).
+  function dropDigIn(sim, army) { if (!army.order) return false; army.order.entrench = false; return true; }
 
   // Toggles: dig in, or climb out of the trenches.
   function entrench(sim, army, exact) {

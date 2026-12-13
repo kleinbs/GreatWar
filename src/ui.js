@@ -15,6 +15,15 @@
   // A battle's map comes from its seed: the same seed always makes the same map. ?seed=123 in the address opens
   // the new-battle screen on that map (handy for testing and sharing a map); new-game.js picks and saves seeds.
   let sim, ai, mapSeed = 0;
+  // Who is playing at this screen: the seat they command and the side that seat fights for. Single player
+  // is seat 0 on side 0 (west, blue); the computer plays side 1. Everything "mine" on screen goes by mySide.
+  // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
+  // everything that goes by mySide, ahead of network play.
+  let mySeat = 0, mySide = 0;
+  if (new URLSearchParams(location.search).get('side') === '1') { mySeat = 1; mySide = 1; }
+  const enemySide = () => 1 - mySide;
+  // Every order the player gives goes through Sim.command in this seat's name, as a network game's will.
+  const sendOrder = (type, unit, fields) => Sim.command(sim, mySeat, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -34,7 +43,7 @@
   function newGame(seed) {
     mapSeed = seed;
     sim = Sim.create(mapSeed);
-    ai = AI.create(sim, 1);
+    ai = AI.create(sim, enemySide());
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
     vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); ruinsSeen.clear(); townPaths.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
@@ -99,7 +108,7 @@
     if (!marks) return;
     for (const army of sim.armies) {
       if (!army.alive || army.mode !== 'line' || !army.entrenched) continue;
-      if (army.side !== 0 && !spottedIds.has(army.id)) continue;         // enemy trenches go on the map only once you have seen them
+      if (army.side !== mySide && !spottedIds.has(army.id)) continue;         // enemy trenches go on the map only once you have seen them
       const points = trenchPoints(army, 1);
       if (points.length < 2) continue;
       const key = points.filter((_, k) => k % 6 === 0).map(point => Math.round(point.x / 8) + ',' + Math.round(point.y / 8)).join(';');
@@ -262,7 +271,7 @@
     const onePixel = 1 / cam.scale;
     for (const bridge of sim.bridges) {
       const to = bridge.ends[1], acrossX = -Math.sin(bridge.angle), acrossY = Math.cos(bridge.angle);
-      const standing = bridge.known[0];
+      const standing = bridge.known[mySide];
       ctx.save(); ctx.translate(bridge.x, bridge.y); ctx.rotate(bridge.angle);
       const half = bridge.length / 2;
       if (bridge.kind === 'pontoon') {
@@ -291,7 +300,7 @@
       }
       ctx.restore();
       // Who holds it: a small pennant at the bridge, in the holder's colour, where you can see it (always for yours).
-      if (bridge.owner >= 0 && (bridge.owner === 0 || canSee(bridge.x, bridge.y))) {
+      if (bridge.owner >= 0 && (bridge.owner === mySide || canSee(bridge.x, bridge.y))) {
         const poleX = to.x + acrossX * 16, poleY = to.y + acrossY * 16, size = Math.max(1, onePixel * 1.4);
         ctx.strokeStyle = '#3a2f22'; ctx.lineWidth = 1.5 * size; ctx.beginPath(); ctx.moveTo(poleX, poleY); ctx.lineTo(poleX, poleY - 20 * size); ctx.stroke();
         ctx.fillStyle = COLOURS.side[bridge.owner]; ctx.beginPath(); ctx.moveTo(poleX, poleY - 20 * size); ctx.lineTo(poleX + 12 * size, poleY - 16 * size); ctx.lineTo(poleX, poleY - 12 * size); ctx.closePath(); ctx.fill();
@@ -303,7 +312,7 @@
     if (!sim.bridges || cam.scale < 0.75) return;
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (const bridge of sim.bridges) {
-      const state = !bridge.known[0] ? 'blown' : bridge.owner === 0 ? 'yours' : bridge.owner === 1 && canSee(bridge.x, bridge.y) ? 'enemy' : '';
+      const state = !bridge.known[mySide] ? 'blown' : bridge.owner === mySide ? 'yours' : bridge.owner === enemySide() && canSee(bridge.x, bridge.y) ? 'enemy' : '';
       const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + state : '');
       const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
@@ -411,7 +420,7 @@
   const workSeen = new Set();
   function drawWorks() {
     for (const work of sim.works) {
-      if (!workSeen.has(work.id)) { if (work.side === 0 || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
+      if (!workSeen.has(work.id)) { if (work.side === mySide || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
       ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
       drawFort(work, work.wire, work.bunker, 0.8);
     }
@@ -474,7 +483,7 @@
     const onePixel = 1 / cam.scale;
     // Shells in flight, and the flash and smoke where they burst. (Lasting craters are drawn with the ground.)
     for (const shell of sim.shells) {
-      if (shell.side !== 0 && !canSee(shell.x0 + (shell.x - shell.x0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), shell.y0 + (shell.y - shell.y0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)))) continue;
+      if (shell.side !== mySide && !canSee(shell.x0 + (shell.x - shell.x0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), shell.y0 + (shell.y - shell.y0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)))) continue;
       const progress = Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), flightLength = Math.hypot(shell.x - shell.x0, shell.y - shell.y0);
       const x = shell.x0 + (shell.x - shell.x0) * progress, y = shell.y0 + (shell.y - shell.y0) * progress - Math.sin(Math.PI * progress) * flightLength * 0.18;
       ctx.fillStyle = 'rgba(30,28,24,0.9)'; ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, 2 * onePixel), 0, 7); ctx.fill();
@@ -499,7 +508,7 @@
       }
       // How well it has ranged in: a ring round the spot it is shelling, the size of where its shells land.
       // It starts wide and amber and draws in, turning green, as the gunners range in. Your own batteries only.
-      if (gun.side === 0 && gun.state === 'deployed' && gun.aimSpot && sim.time - (gun.shotAt || -99) < 12) {
+      if (gun.side === mySide && gun.state === 'deployed' && gun.aimSpot && sim.time - (gun.shotAt || -99) < 12) {
         const progress = Math.min(1, gun.laid / C.GUN_ZERO_TIME), ringRadius = gun.aimSpot.scatter * 1.3 + C.GUN_BLAST * 0.5;
         const colour = progress >= 1 ? '72,150,70' : progress > 0.5 ? '200,170,40' : '220,120,40';
         ctx.save(); ctx.strokeStyle = 'rgba(' + colour + ',0.85)'; ctx.fillStyle = 'rgba(' + colour + ',0.08)'; ctx.lineWidth = 2 * onePixel; ctx.setLineDash([6 * onePixel, 5 * onePixel]);
@@ -508,7 +517,7 @@
         ctx.restore();
       }
       // Where it is shooting: a thin line to the target for your own selected guns.
-      const target = gun.side === 0 && isSelected ? gun.aim || (gun.state === 'deployed' && gun.target) : null;
+      const target = gun.side === mySide && isSelected ? gun.aim || (gun.state === 'deployed' && gun.target) : null;
       if (target) {
         const aimedAt = target.gun != null ? sim.guns.find(candidate => candidate.id === target.gun && candidate.alive) : target.army != null ? sim.armies.find(candidate => candidate.id === target.army && candidate.alive) : target.train != null ? sim.trains.find(candidate => candidate.id === target.train && candidate.alive) : target;
         if (aimedAt) { ctx.save(); ctx.strokeStyle = 'rgba(200,60,40,0.7)'; ctx.lineWidth = 1.5 * onePixel; ctx.setLineDash([3 * onePixel, 6 * onePixel]); ctx.beginPath(); ctx.moveTo(gun.x, gun.y); ctx.lineTo(aimedAt.x, aimedAt.y); ctx.stroke(); ctx.restore();
@@ -548,7 +557,7 @@
         ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2.5 * onePixel; ctx.beginPath(); ctx.arc(gun.x, gun.y, size * 3.2, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); ctx.stroke();
       }
       // (12-08) Shell meter beside your own batteries: brass when stocked, red when nearly out, glowing during a storm of steel.
-      if (gun.side === 0) {
+      if (gun.side === mySide) {
         const meterH = size * 4.6, meterW = Math.max(5 * onePixel, size * 0.75), meterX = gun.x + size * (gun.state === 'limbered' ? 2 : 4.4), meterY = gun.y - meterH / 2, share = Math.max(0, Math.min(1, gun.ammo / C.GUN_AMMO));
         const stormNow = Sim.storming(sim, gun);
         if (stormNow) { ctx.fillStyle = 'rgba(255,170,60,' + (0.35 + 0.25 * Math.sin(now / 90)) + ')'; ctx.fillRect(meterX - meterW, meterY - meterW, meterW * 3, meterH + meterW * 2); }
@@ -566,7 +575,7 @@
   }
   function gunLabels() {
     for (const gun of sim.guns) if (gun.alive && shown(gun)) {
-      const rangingText = gun.side === 0 ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
+      const rangingText = gun.side === mySide ? (gun.laid >= C.GUN_ZERO_TIME ? ' · ranged in' : ' · ranging ' + Math.round(gun.laid / C.GUN_ZERO_TIME * 100) + '%') + (gun.spotted && sim.time - (gun.shotAt || -99) < 12 ? ' · scout spotting' : '') : '';
       const status = gun.state === 'setup' ? 'unlimbering' : gun.state === 'packing' ? 'limbering up' : gun.state === 'deployed' ? (gun.ammo < 1 ? 'out of shells' : Sim.storming(sim, gun) ? 'STORM OF STEEL' : (gun.firing ? 'firing' : 'deployed') + rangingText) : gun.order ? 'marching' : 'limbered';
       const text = gun.name.replace(' Battery', ' Bty') + ' · ' + status;
       const point = toScreen(gun.x, gun.y), size = Math.max(10, 7 / cam.scale) * cam.scale, labelY = point.y - size * (gun.state === 'limbered' ? 2 : 3.4) - 10;
@@ -585,7 +594,7 @@
   const canSee = (x, y) => !vision || Sim.seen(vision, x, y);
   function updateFog() {
     if (vision && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
-    visionAt = sim.time; vision = Sim.vision(sim, 0, vision);
+    visionAt = sim.time; vision = Sim.vision(sim, mySide, vision);
     if (!fogCanvas || fogCanvas.width !== vision.nx) { fogCanvas = document.createElement('canvas'); fogCanvas.width = vision.nx; fogCanvas.height = vision.ny; }
     const sheet = fogCanvas.getContext('2d'), pixels = sheet.createImageData(vision.nx, vision.ny);
     // Soften the edge: each square's fog is the average of the squares round it, twice over.
@@ -653,13 +662,13 @@
   }
   function spotEnemies() {
     spottedIds.clear();
-    for (const army of sim.armies) if (army.alive && army.side !== 0) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
-    for (const gun of sim.guns) if (gun.alive && gun.side !== 0 && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
-    for (const plane of sim.planes) if (plane.alive && plane.side !== 0 && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
+    for (const army of sim.armies) if (army.alive && army.side !== mySide) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
+    for (const gun of sim.guns) if (gun.alive && gun.side !== mySide && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
+    for (const plane of sim.planes) if (plane.alive && plane.side !== mySide && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
     for (const id of spottedIds) lastSeen.set(id, sim.time);
     updateGhosts();
   }
-  const shown = unit => unit.side === 0 || spottedIds.has(unit.id);
+  const shown = unit => unit.side === mySide || spottedIds.has(unit.id);
   function drawFog() {
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(fogCanvas, 0, 0, vision.nx * vision.st, vision.ny * vision.st); ctx.restore();
@@ -680,7 +689,7 @@
       const held = sim.rail.held[side]; if (!held) continue;
       const y0 = 0, y1 = C.H;
       ctx.beginPath(); let first = true;
-      for (let y = y0; y <= y1; y += 25) { const x = Sim.railX(sim, y) + (side === 0 ? -9 : 9); if (side !== 0 && !canSee(x, y)) { first = true; continue; } first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
+      for (let y = y0; y <= y1; y += 25) { const x = Sim.railX(sim, y) + (side === 0 ? -9 : 9); if (side !== mySide && !canSee(x, y)) { first = true; continue; } first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false; }
       ctx.strokeStyle = side === 0 ? 'rgba(45,105,190,0.75)' : 'rgba(190,60,48,0.75)'; ctx.lineWidth = Math.max(3, 2 * onePixel); ctx.stroke();
     }
     // Rail depots: a long goods shed and a platform beside the track, with a siding.
@@ -699,11 +708,11 @@
     drawTrains();
   }
   // Is a train (or a car of it) where you can see it? Your own always.
-  const trainShown = train => train.side === 0 || Sim.trainCars(sim, train).some(car => car.y > 0 && car.y < C.H && canSee(car.x, car.y));
+  const trainShown = train => train.side === mySide || Sim.trainCars(sim, train).some(car => car.y > 0 && car.y < C.H && canSee(car.x, car.y));
   // The enemy train under a point on the map, for aiming guns at it.
   function trainAt(wx, wy, side) {
     let best = null, bestDist = 26 / cam.scale;
-    for (const train of sim.trains) if (train.alive && train.side === side && (side === 0 || trainShown(train))) { const d = Sim.trainDist(sim, train, wx, wy); if (d < bestDist) { bestDist = d; best = train; } }
+    for (const train of sim.trains) if (train.alive && train.side === side && (side === mySide || trainShown(train))) { const d = Sim.trainDist(sim, train, wx, wy); if (d < bestDist) { bestDist = d; best = train; } }
     return best;
   }
   // Trains: supply trains (an engine and four wagons) and armoured trains (an armoured engine between two gun wagons),
@@ -711,7 +720,7 @@
   function drawTrains() {
     const size = 1 / cam.scale;
     for (const wreck of sim.trainWrecks) {
-      if (wreck.side !== 0 && !canSee(wreck.x, wreck.y)) continue;
+      if (wreck.side !== mySide && !canSee(wreck.x, wreck.y)) continue;
       const angle = Math.atan2(25, Sim.railX(sim, wreck.y + 25) - wreck.x) + wreck.angle, age = sim.time - wreck.t;
       ctx.save(); ctx.translate(wreck.x, wreck.y); ctx.rotate(angle);
       ctx.fillStyle = 'rgba(20,18,16,0.9)'; ctx.fillRect(-16, -8, 32, 16);
@@ -724,7 +733,7 @@
       const cars = Sim.trainCars(sim, train), armoured = train.kind === 'armoured';
       const moving = armoured ? !(train.target && train.state !== 'leaving') : sim.time < train.t1 || sim.time > train.t1 + 5;
       cars.forEach((car, k) => {
-        if (car.y < 0 || car.y > C.H || (train.side !== 0 && !canSee(car.x, car.y))) return;
+        if (car.y < 0 || car.y > C.H || (train.side !== mySide && !canSee(car.x, car.y))) return;
         const angle = Math.atan2(25, Sim.railX(sim, car.y + 25) - car.x);
         // The engine: the leading car coming in; going back a supply train is pushed, engine last.
         const isEngine = armoured ? k === 1 : (train.arrived ? k === cars.length - 1 : k === 0);
@@ -757,7 +766,7 @@
       }
       if (armoured && cam.scale > 0.35 && middle.y > 0 && middle.y < C.H) {
         ctx.font = '600 ' + 11 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
-        const text = (train.side === 0 ? 'Your' : 'Enemy') + ' armoured train', width = ctx.measureText(text).width + 10 * size;
+        const text = (train.side === mySide ? 'Your' : 'Enemy') + ' armoured train', width = ctx.measureText(text).width + 10 * size;
         ctx.fillStyle = 'rgba(22,27,23,0.75)'; ctx.fillRect(middle.x - width / 2, middle.y - 72 * size, width, 16 * size);
         ctx.fillStyle = train.side === 0 ? '#9cc3ff' : '#ffb0a6'; ctx.fillText(text, middle.x, middle.y - 60 * size); ctx.textAlign = 'start';
       }
@@ -813,7 +822,7 @@
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
     for (const town of [...sim.towns, ...loneDepots]) {
       // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
-      if (town.owner === 0 || townSeen.get(town.id) === 0 || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
+      if (town.owner === mySide || townSeen.get(town.id) === mySide || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
       const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground && !town.isDepot ? Sim.townLayout(sim, town) : null;
@@ -883,7 +892,7 @@
         for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
         ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === 0 ? ' · yours' : owner === 1 ? ' · enemy' : '');
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? ' · yours' : owner === enemySide() ? ' · enemy' : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);
@@ -903,7 +912,7 @@
     for (const lane of sim.lanes) {
       const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
       let points = lane.pts, count = built;
-      if (lane.kind === 'engineer' && lane.side !== 0) {
+      if (lane.kind === 'engineer' && lane.side !== mySide) {
         let seenAt = laneSeen.get(lane.id); if (!seenAt || seenAt.length !== lane.pts.length) { const fresh = new Uint8Array(lane.pts.length); if (seenAt) fresh.set(seenAt.subarray(0, Math.min(seenAt.length, fresh.length))); seenAt = fresh; laneSeen.set(lane.id, seenAt); }
         for (let i = 0; i < built; i++) if (!seenAt[i] && canSee(lane.pts[i].x, lane.pts[i].y)) seenAt[i] = 1;
         // Draw the seen stretches only.
@@ -920,7 +929,7 @@
         ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke();
         ctx.strokeStyle = lane.kind === 'engineer' ? 'rgba(214,198,150,0.9)' : 'rgba(226,214,176,0.85)'; ctx.lineWidth = 3.2; ctx.stroke();
       }
-      if (lane.kind === 'engineer' && lane.side === 0 && built < lane.pts.length) {
+      if (lane.kind === 'engineer' && lane.side === mySide && built < lane.pts.length) {
         const rest = lane.pts.slice(Math.max(0, built - 1));
         roadStroke(rest, rest.length); ctx.setLineDash([7 / cam.scale, 7 / cam.scale]); ctx.strokeStyle = 'rgba(29,79,145,0.75)'; ctx.lineWidth = 2 / cam.scale; ctx.stroke(); ctx.setLineDash([]);
       }
@@ -930,7 +939,7 @@
   // (Brian 12-10) Your roads that are cut off from your supply glow a soft, pulsing red. Only your own: the map never
   // shows which of the enemy's roads are cut.
   function drawCutRoads(now) {
-    const cut = Sim.cutRoads(sim, 0), net = sim.net; if (!cut || !cut.includes(1)) return;
+    const cut = Sim.cutRoads(sim, mySide), net = sim.net; if (!cut || !cut.includes(1)) return;
     const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
     ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
     for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
@@ -941,7 +950,7 @@
   // Broken stretches: torn-up road, craters and spoil, once you have seen them.
   function drawBreaks() {
     for (const roadBreak of sim.breaks) {
-      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === 0 || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
+      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === mySide || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
       let seed = roadBreak.id * 977;
       const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       ctx.fillStyle = 'rgba(86,70,48,0.85)'; ctx.beginPath(); ctx.ellipse(roadBreak.x, roadBreak.y, C.BREAK_LEN / 2, 17, 0, 0, 7); ctx.fill();
@@ -958,7 +967,7 @@
   function drawDepotState() {
     const size = 1 / cam.scale;
     for (const depot of sim.depots) {
-      if (depot.owner !== 0 && !canSee(depot.x, depot.y)) continue;
+      if (depot.owner !== mySide && !canSee(depot.x, depot.y)) continue;
       if (depot.wrecked) {
         // Rubble and smoke over the shed.
         ctx.fillStyle = 'rgba(30,26,22,0.75)'; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(depot.x - 30 + k * 10, depot.y - 30 + ((k * 7) % 5) * 3, 6 + (k % 3) * 2, 0, 7); ctx.fill(); }
@@ -969,7 +978,7 @@
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       // (Playtest 12) Just below the depot's name label (drawn at depot.y + 44, ui/rail-towns.js), not on top of it.
       const top = depot.y + 44 + Math.max(15, 15 * size) + 3 * size, y = top + 12 * size;
-      const text = (depot.owner === 0 ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
+      const text = (depot.owner === mySide ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
       ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, top, width, 16 * size);
       ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
       ctx.textAlign = 'start';
@@ -978,7 +987,7 @@
   // Your engineers' jobs: a line to the work, the outline of a trench being dug, and a progress ring.
   function drawJobs() {
     const size = 1 / cam.scale;
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.job) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === mySide && army.job) {
       const job = army.job, site = Sim.jobSite(sim, army, job); if (!site) continue;
       const isSelected = selected.has(army.id);
       if (job.kind === 'trench') {
@@ -998,7 +1007,7 @@
       ctx.fillText(JOB_ICON[job.kind] || '⛏', site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
     // Queued jobs: numbered rings, chained from the current job in order (the line only for a selected company).
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side === 0 && army.jobQueue && army.jobQueue.length) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side === mySide && army.jobQueue && army.jobQueue.length) {
       const isSelected = selected.has(army.id);
       let previous = army.job ? Sim.jobSite(sim, army, army.job) : army;
       if (army.job && army.job.kind === 'road') { const lane = sim.lanes.find(other => other.id === army.job.laneId); if (lane) previous = lane.pts[lane.pts.length - 1]; }
@@ -1020,7 +1029,7 @@
       });
     }
     // Enemy engineers at work, where you can see them, show a small pick.
-    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== 0 && army.job && /^working/.test(army.job.state) && spottedIds.has(army.id)) {
+    for (const army of sim.armies) if (army.alive && army.engineer && army.side !== mySide && army.job && /^working/.test(army.job.state) && spottedIds.has(army.id)) {
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
@@ -1105,7 +1114,7 @@
       const engineer = queueEngineer(from), x2 = to ? to.x : null, y2 = to ? to.y : null;
       const why = Sim.cantQueue(sim, engineer, kind, from.x, from.y, x2, y2);
       if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
-      Sim.queueJob(sim, engineer, kind, from.x, from.y, x2, y2);
+      sendOrder('queueJob', engineer, { kind, x: from.x, y: from.y, x2, y2 });
       queue.delete(engineer.id);
       addMarker('way', (to || from).x, (to || from).y);
       const waiting = (engineer.jobQueue || []).length;
@@ -1116,7 +1125,7 @@
     const point = from || to, engineer = engineers.slice().sort((first, second) => Sim.dist(first.x, first.y, point.x, point.y) - Sim.dist(second.x, second.y, point.x, point.y))[0];
     const why = Sim.cantJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
     if (why) { toast(why + '.'); addMarker('no', from.x, from.y); return; }
-    Sim.engineerJob(sim, engineer, kind, from.x, from.y, to ? to.x : null, to ? to.y : null);
+    sendOrder('engineerJob', engineer, { kind, x: from.x, y: from.y, x2: to ? to.x : null, y2: to ? to.y : null });
     queue.delete(engineer.id);
     const job = engineer.job, lane = job && job.kind === 'road' ? sim.lanes.find(other => other.id === job.laneId) : null, end = lane ? lane.pts[lane.pts.length - 1] : (to || from);
     addMarker('dig', end.x, end.y);
@@ -1125,7 +1134,7 @@
     toast(engineer.name + ': ' + Sim.jobName(engineer.job) + joins + '.', 'blue');
     refreshPanel(); refreshBar();
   }
-  function cmdCancelJob() { selectedEngineers().forEach(army => Sim.cancelJob(sim, army)); refreshPanel(); refreshBar(); }
+  function cmdCancelJob() { selectedEngineers().forEach(army => sendOrder('cancelJob', army)); refreshPanel(); refreshBar(); }
   const ENG_HINT = {
     road: 'Drag from a road to where the new road should go · it bends round hills · Shift adds to the queue · Esc cancels',
     roadwork: 'Click a road to break it, a broken stretch to repair it, a bridge to blow or repair it, or open river to float a pontoon bridge · Shift adds to the queue · Esc cancels',
@@ -1146,8 +1155,8 @@
     $('eActions').hidden = !only;
     if (!only) return;
     for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
-    disableIf($('engWire'), sim.points[0] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
-    disableIf($('engBunker'), sim.points[0] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
+    disableIf($('engWire'), sim.points[mySide] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
+    disableIf($('engBunker'), sim.points[mySide] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
     $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
@@ -1275,7 +1284,7 @@
     const dot = Math.max(1.5 / cam.scale, Math.min(3.6, 4.4 / Math.sqrt(cam.scale) * 0.5));
     // The fallen stay on the field for a while, so you can see where the fighting was.
     for (const corpse of sim.corpses) {
-      if (corpse.side !== 0 && !canSee(corpse.x, corpse.y)) continue;
+      if (corpse.side !== mySide && !canSee(corpse.x, corpse.y)) continue;
       const age = sim.time - corpse.t;
       ctx.globalAlpha = Math.max(0.18, 0.7 - age / 120);
       ctx.fillStyle = COLOURS.dead[corpse.side];
@@ -1340,7 +1349,7 @@
           drawTrench(army, army.entrenched ? 1 : army.digging ? army.dig : 1, army.leaving > 0 ? 0.45 : 1);
           if (!army.digAt) drawFort(army, army.wire, army.bunker, army.entrenched ? 1 : 0.5);
           // Your own trench shows its strength when it is selected or stretched thin.
-          if (army.side === 0 && !army.digAt) { const h = Sim.trenchHold(army); if (h < C.THIN_OK || selected.has(army.id)) { drawTrench(army, army.entrenched ? 1 : army.dig, 0.95, holdColour(h)); } }
+          if (army.side === mySide && !army.digAt) { const h = Sim.trenchHold(army); if (h < C.THIN_OK || selected.has(army.id)) { drawTrench(army, army.entrenched ? 1 : army.dig, 0.95, holdColour(h)); } }
         } else {
           ctx.strokeStyle = COLOURS.side[army.side]; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.2 / cam.scale;
           ctx.beginPath(); ctx.moveTo(cx - sideX * army.width / 2, cy - sideY * army.width / 2); ctx.lineTo(cx + sideX * army.width / 2, cy + sideY * army.width / 2); ctx.stroke();
@@ -1349,11 +1358,11 @@
       }
       ctx.fillStyle = COLOURS.side[army.side];
       const dots = army.dots;
-      if (army.side === 0) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
+      if (army.side === mySide) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
       else for (let i = 0; i < dots.length; i++) if (canSee(dots[i].x, dots[i].y)) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
 
       // Rifle fire: glowing tracers towards every army it is shooting at, muzzle flashes, and dirt kicked up where rounds land.
-      const shotsAtGuns = (army.gunShots || []).filter(target => army.side === 0 || spottedIds.has(target.id));
+      const shotsAtGuns = (army.gunShots || []).filter(target => army.side === mySide || spottedIds.has(target.id));
       if ((army.firing || shotsAtGuns.length) && !paused && dots.length) {
         const targets = (army.firing ? army.targets || [] : []).map(target => sim.armies.find(b => b.id === target.id)).filter(b => b && b.alive && b.dots.length);
         if (army.firing && !targets.length && army.near && army.near.alive && army.near.dots.length) targets.push(army.near);
@@ -1483,8 +1492,8 @@
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle';
     for (const army of live) {
       if (!shown(army)) continue;
-      const own = army.side === 0;
-      const tired = army.side === 0 || showEnemyNumbers ? Sim.stamina(sim, army) : 1;
+      const own = army.side === mySide;
+      const tired = army.side === mySide || showEnemyNumbers ? Sim.stamina(sim, army) : 1;
       const status = [shortState(army), tired < 0.25 ? 'exhausted' : tired < 0.55 ? 'tired' : ''].filter(Boolean).join(' · ');
       let text = shortName(army);
       if (own || showEnemyNumbers) text += ' · ' + (army.dots.length * C.MEN_PER_DOT / 1000).toFixed(1) + 'k';
@@ -1664,14 +1673,14 @@
   function placeOf(text, side) {
     const units = [...sim.armies, ...sim.guns, ...sim.planes].filter(unit => unit.side === side && text.includes(unit.name)).sort((first, second) => second.name.length - first.name.length);
     const unit = units[0]; if (!unit) return null;
-    if (side !== 0 && unit.alive && !spottedIds.has(unit.id)) return null;
+    if (side !== mySide && unit.alive && !spottedIds.has(unit.id)) return null;
     if (unit.dots && unit.dots.length) { let x = 0, y = 0; unit.dots.forEach(dot => { x += dot.x; y += dot.y; }); return { x: x / unit.dots.length, y: y / unit.dots.length }; }
     return unit.x != null ? { x: unit.x, y: unit.y } : null;
   }
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
   // An enemy event reaches the log only if you could see the unit it happened to.
   function witnessed(ev) {
-    if (ev.side === 0) return true;
+    if (ev.side === mySide) return true;
     if (ev.secret) return false;                          // the enemy's plans are its own: you see only the shells
     if (ev.town != null) return canSee(ev.x, ev.y);
     const unit = [...sim.armies, ...sim.guns, ...sim.planes].filter(candidate => candidate.side === ev.side && ev.text.includes(candidate.name)).sort((first, second) => second.name.length - first.name.length)[0];
@@ -1679,22 +1688,22 @@
   }
   function logEvent(ev) {
     if (!witnessed(ev)) return;
-    const text = (ev.plain ? '' : ev.side === 0 ? 'your ' : 'enemy ') + ev.text;
+    const text = (ev.plain ? '' : ev.side === mySide ? 'your ' : 'enemy ') + ev.text;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
-    addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== 0 || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
+    addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
     if (ev.big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
   }
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
     for (const unit of [...sim.armies, ...sim.guns, ...sim.planes]) {
-      if (!unit.alive || unit.side !== 0 || unit.parent) continue;
+      if (!unit.alive || unit.side !== mySide || unit.parent) continue;
       for (const [kind, , severity] of warningsOf(unit)) {
         if (severity !== 'bad' || !ALERT_TEXT[kind]) continue;
         const key = unit.id + ':' + kind, lastTime = alerts.get(key);
         alerts.set(key, sim.time);
         if (lastTime != null && sim.time - lastTime < 30) continue;
-        const place = placeOf(unit.name, 0), text = 'your ' + unit.name + ALERT_TEXT[kind];
-        addLog(0, text, { cls: 'alert', x: place && place.x, y: place && place.y });
+        const place = placeOf(unit.name, mySide), text = 'your ' + unit.name + ALERT_TEXT[kind];
+        addLog(mySide, text, { cls: 'alert', x: place && place.x, y: place && place.y });
         toast('⚠ ' + text.charAt(0).toUpperCase() + text.slice(1), 'red');
       }
     }
@@ -1708,7 +1717,7 @@
   let hangarKey = '';
   function refreshHangar() {
     const box = $('hangar'); if (!box) return;
-    const planes = sim.planes.filter(plane => plane.alive && plane.side === 0);
+    const planes = sim.planes.filter(plane => plane.alive && plane.side === mySide);
     box.hidden = !planes.length;
     const key = planes.map(plane => plane.id).join(',');
     if (key !== hangarKey) {
@@ -1727,14 +1736,14 @@
   // Bring an aircraft on to the map from off it (its tile or its roster line). Not yet repaired: it goes as soon as it is.
   function launchPlane(plane) {
     const at = launchSpot(), waiting = plane.state === 'landed' && plane.hp < (plane.kind === 'scout' ? C.SCOUT : C.FIGHTER).hp;
-    Sim.planeTo(sim, plane, at.x, at.y);
+    sendOrder('planeTo', plane, { x: at.x, y: at.y });
     toast(plane.name + (waiting ? ' will launch when repaired' : ' is taking off'), 'blue');
   }
   const touchScreen = () => matchMedia('(pointer: coarse)').matches;
   const tapWord = () => touchScreen() ? 'tap' : 'click';
   // Where an aircraft goes when launched from its tile: over the middle of your armies, a little forward.
   function launchSpot() {
-    const mine = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
+    const mine = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent);
     let x = 0, y = 0; for (const army of mine) { x += army.x; y += army.y; }
     return mine.length ? { x: x / mine.length + 250, y: y / mine.length } : { x: 600, y: C.H / 2 };
   }
@@ -1744,10 +1753,10 @@
     refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && !army.engineer)],
-      ['Engineers', sim.armies.filter(army => army.alive && army.side === 0 && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === 0)],
-      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === 0)]
+      ['Armies', sim.armies.filter(army => army.alive && army.side === mySide && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && army.side === mySide && army.engineer)],
+      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === mySide)],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === mySide)]
     ];
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }
@@ -1794,8 +1803,8 @@
   /* ---------- HUD ---------- */
   function refreshBar() {
     // The enemy's side of the bar counts only what you can see through the fog right now, never their true total.
-    const blueCount = Sim.strength(sim, 0), gameOver = sim.winner !== null;
-    const redCount = gameOver ? Sim.strength(sim, 1) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== 0 && spottedIds.has(army.id) ? army.dots.length : 0), 0);
+    const blueCount = Sim.strength(sim, mySide), gameOver = sim.winner !== null;
+    const redCount = gameOver ? Sim.strength(sim, enemySide()) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== mySide && spottedIds.has(army.id) ? army.dots.length : 0), 0);
     const showRed = gameOver || showEnemyNumbers;
     $('blueMen').textContent = men(blueCount); $('redMen').textContent = !showRed ? '?' : gameOver ? men(redCount) : redCount ? men(redCount) + ' in sight' : 'none in sight';
     $('redMen').title = gameOver ? '' : showRed ? 'Enemy troops you can see right now. The rest are hidden in the fog.' : 'Tick "Enemy numbers" to count the enemy troops you can see.';
@@ -1803,17 +1812,17 @@
     $('balance').style.opacity = showRed && redCount ? 1 : 0.45;
     const t = Math.floor(sim.time);
     $('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
-    const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[0];
-    const shortOf = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
+    const wait = Math.max(0, Math.ceil(sim.nextReinf - sim.time)), open = sim.roadsOpen[mySide];
+    const shortOf = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent && army.supplyShare != null && army.supplyShare < 0.999).length;
     $('supply').textContent = 'Reinforcements in ' + wait + ' s · ' + (shortOf ? shortOf + (shortOf === 1 ? ' army is' : ' armies are') + ' short of supply' : (sim.roads.length === 1 ? 'the road is open' : (sim.roads.length === 2 ? 'both' : 'all ' + sim.roads.length) + ' roads open'));
-    const myTowns = sim.towns.filter(town => Sim.holderOf(town) === 0 && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === 0 && town.city);
-    const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === 0 ? Sim.townPoints(town) : 0), 0);
-    const held = sim.depots.filter(depot => Sim.holderOf(depot) === 0).length, paying = sim.rail.held[0] ? sim.rail.held[0].depots : 0;
+    const myTowns = sim.towns.filter(town => Sim.holderOf(town) === mySide && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === mySide && town.city);
+    const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === mySide ? Sim.townPoints(town) : 0), 0);
+    const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
     $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
-    const points = Math.floor(sim.points[0]);
+    const points = Math.floor(sim.points[mySide]);
     $('points').textContent = points.toLocaleString('en-US');
-    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, 0, entry.item));
+    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item));
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = paused ? 'Resume' : 'Pause';
@@ -1828,10 +1837,10 @@
   }
 
   // Your batteries in the selection, and the battery (or enemy battery) under a point on the map.
-  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === 0 && selected.has(plane.id)); }
+  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === mySide && selected.has(plane.id)); }
   function planeAt(wx, wy, side) {
     let best = null, bestDist = Math.max(22, 18 / cam.scale) ** 2;
-    for (const plane of sim.planes) if (plane.alive && plane.side === (side || 0) && (plane.side === 0 || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
+    for (const plane of sim.planes) if (plane.alive && plane.side === (side == null ? mySide : side) && (plane.side === mySide || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
     return best;
   }
   function planePanel(plane, foe) {
@@ -1843,15 +1852,15 @@
   // (12-08) Storm of steel for the selected batteries.
   function cmdStorm() {
     const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
-    const started = guns.filter(gun => Sim.gunStorm(sim, gun));
+    const started = guns.filter(gun => sendOrder('gunStorm', gun));
     if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
     else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
     refreshPanel();
   }
-  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === 0 && selected.has(gun.id)); }
+  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === mySide && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
-    for (const gun of sim.guns) if (gun.alive && gun.side === (side || 0) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
+    for (const gun of sim.guns) if (gun.alive && gun.side === (side == null ? mySide : side) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'
@@ -1998,26 +2007,27 @@
     const guns = selectedGuns(); if (!guns.length) return;
     let centreX = 0, centreY = 0; guns.forEach(gun => { centreX += gun.x; centreY += gun.y; }); centreX /= guns.length; centreY /= guns.length;
     const packing = guns.filter(gun => gun.state !== 'limbered').length;
-    for (const gun of guns) Sim.gunMove(sim, gun, wx + (gun.x - centreX) * 0.6, wy + (gun.y - centreY) * 0.6, deploy);
+    for (const gun of guns) sendOrder('gunMove', gun, { x: wx + (gun.x - centreX) * 0.6, y: wy + (gun.y - centreY) * 0.6, deploy });
     if (packing) toast((packing === 1 && guns.length === 1 ? guns[0].name + ' limbers up' : packing + ' batteries limber up') + ' first. That takes ' + C.GUN_TEARDOWN + ' seconds.');
   }
   // foe: the enemy unit that was right clicked, if any; the march becomes an attack on it.
   function cmdMove(wx, wy, digIn, skipGuns, foe) {
     leavePlan([...selectedArmies(), ...(skipGuns ? [] : selectedGuns()), ...selectedPlanes()]);
     if (!skipGuns) moveGuns(wx, wy, digIn);
-    selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, wx + i * 60, wy + i * 40));
+    selectedPlanes().forEach((plane, i) => sendOrder('planeTo', plane, { x: wx + i * 60, y: wy + i * 40 }));
     const armies = selectedArmies();
     if (!armies.length) { if ((!skipGuns && selectedGuns().length) || selectedPlanes().length) addMarker(digIn ? 'dig' : 'move', wx, wy); refreshPanel(); return; }
     let centreX = 0, centreY = 0; armies.forEach(army => { centreX += army.x; centreY += army.y; }); centreX /= armies.length; centreY /= armies.length;
     let blocked = 0;
     for (const army of armies) {
       queue.delete(army.id);
-      if (army.job) Sim.cancelJob(sim, army, true);         // a march order takes engineers off their job
+      if (army.job) sendOrder('cancelJob', army, { quiet: true });         // a march order takes engineers off their job
       // Attacking: every army heads for the enemy itself, not a spot offset like a march in formation.
       const targetX = foe ? wx + (army.x - centreX) * 0.3 : wx + (army.x - centreX), targetY = foe ? wy + (army.y - centreY) * 0.3 : wy + (army.y - centreY);
-      const moved = Sim.orderMove(sim, army, targetX, targetY, digIn);
+      // An attack on a battery follows it if it moves off.
+      const moved = sendOrder('orderMove', army, { x: targetX, y: targetY, digIn, follow: foe && foe.gun ? foe.id : null });
       if (!moved) blocked++;
-      else if (foe && army.order) { attackOrders.add(army.order); if (foe.gun) army.order.gun = foe.id; }   // a battery is followed if it moves off
+      else if (foe && army.order) attackOrders.add(army.order);
     }
     if (blocked === armies.length && !armies.some(army => army.charge)) addMarker('no', wx, wy);
     else addMarker(foe ? 'attack' : digIn ? 'dig' : 'move', wx, wy, foe);
@@ -2030,7 +2040,7 @@
     if (!point || armed) return null;
     const armies = selectedArmies().filter(army => !army.rout);
     if (!armies.length || armies.every(army => army.entrenched || army.leaving > 0)) return null;
-    if (armyAt(point.x, point.y, 1) || gunAt(point.x, point.y, 1)) return null;     // an enemy under the mouse means attack
+    if (armyAt(point.x, point.y, enemySide()) || gunAt(point.x, point.y, enemySide())) return null;     // an enemy under the mouse means attack
     const work = Sim.workAt(sim, point.x, point.y, Math.max(22, 14 / cam.scale));
     return work && workSeen.has(work.id) ? work : null;
   }
@@ -2044,11 +2054,11 @@
     let blocked = 0;
     armies.forEach((army, i) => {
       queue.delete(army.id);
-      if (army.job) Sim.cancelJob(sim, army, true);
+      if (army.job) sendOrder('cancelJob', army, { quiet: true });
       // One army: the stretch nearest the click. Several: the trench split evenly between them.
       const lateral = armies.length === 1 ? along(wx, wy) : (-0.5 + (i + 0.5) / armies.length) * work.width;
       const spot = Sim.closestOnLine(work, work.x + rightX * lateral, work.y + rightY * lateral);
-      if (!Sim.orderOccupy(sim, army, work, spot.x, spot.y, armies.length > 1 ? work.width / armies.length : null)) blocked++;
+      if (!sendOrder('orderOccupy', army, { work: work.id, x: spot.x, y: spot.y, share: armies.length > 1 ? work.width / armies.length : null })) blocked++;
     });
     const centre = Sim.closestOnLine(work, wx, wy);
     if (blocked === armies.length) addMarker('no', centre.x, centre.y); else addMarker('dig', centre.x, centre.y);
@@ -2081,11 +2091,11 @@
     for (const army of armies) {
       const x = wx + (army.x - centreX), y = wy + (army.y - centreY);
       const stops = queue.get(army.id) || [];
-      if (!army.order && !stops.length) Sim.orderMove(sim, army, x, y, digIn);
+      if (!army.order && !stops.length) sendOrder('orderMove', army, { x, y, digIn });
       else {
         if (stops.length && stops[stops.length - 1].dig) stops[stops.length - 1].dig = false;   // only the last stop can be a dig-in
         stops.push({ x, y, dig: !!digIn }); queue.set(army.id, stops);
-        if (army.order) army.order.entrench = false;
+        if (army.order) sendOrder('dropDigIn', army);
       }
     }
     addMarker('way', wx, wy); refreshPanel();
@@ -2096,9 +2106,9 @@
       const army = sim.armies.find(other => other.id === id);
       if (!army || !army.alive || army.charge || army.entrenched || army.digging || !stops.length) { queue.delete(id); continue; }
       if (army.order) continue;
-      if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(0, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
+      if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(mySide, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
       const nextStop = stops.shift();
-      Sim.orderMove(sim, army, nextStop.x, nextStop.y, nextStop.dig);
+      sendOrder('orderMove', army, { x: nextStop.x, y: nextStop.y, digIn: nextStop.dig });
       if (!stops.length) queue.delete(id);
     }
   }
@@ -2108,13 +2118,13 @@
     selectedArmies().forEach(army => queue.delete(army.id));
     if (guns.length) {
       const allUp = guns.every(gun => gun.state === 'deployed' || gun.state === 'setup');
-      guns.forEach(gun => allUp ? Sim.gunPack(sim, gun) : Sim.gunDeploy(sim, gun));
+      guns.forEach(gun => allUp ? sendOrder('gunPack', gun) : sendOrder('gunDeploy', gun));
     }
     const armies = selectedArmies(); if (!armies.length) { refreshPanel(); return; }
     const allIn = armies.every(army => army.entrenched);
     for (const army of armies) {
-      if (allIn) Sim.entrench(sim, army);
-      else if (armies.length === 1 || (!army.entrenched && !army.digging)) Sim.entrench(sim, army);
+      if (allIn) sendOrder('entrench', army);
+      else if (armies.length === 1 || (!army.entrenched && !army.digging)) sendOrder('entrench', army);
     }
     refreshPanel();
   }
@@ -2156,14 +2166,14 @@
   function cmdRetreat() {
     const armies = selectedArmies(); if (!armies.length) return;
     leavePlan(armies);
-    let retreated = 0; armies.forEach(army => { if (Sim.retreat(sim, army)) retreated++; });
+    let retreated = 0; armies.forEach(army => { if (sendOrder('retreat', army)) retreated++; });
     if (!retreated) toast('That army cannot retreat now: it is charging, or already running.');
     refreshPanel();
   }
   function cmdFortify(what) {
     const armies = selectedArmies(); if (!armies.length) return;
     let fortified = 0, why = '';
-    armies.forEach(army => { const reason = Sim.cantFortify(sim, army, what); if (reason) why = why || reason; else if (Sim.fortify(sim, army, what)) fortified++; });
+    armies.forEach(army => { const reason = Sim.cantFortify(sim, army, what); if (reason) why = why || reason; else if (sendOrder('fortify', army, { what })) fortified++; });
     if (!fortified) toast(why + '.');
     refreshPanel(); refreshBar();
   }
@@ -2171,9 +2181,9 @@
     const armies = selectedArmies(); if (!armies.length) return;
     leavePlan(armies);
     const charging = armies.filter(army => army.charge || Sim.detOf(sim, army));
-    if (charging.length) charging.forEach(army => Sim.fallBack(sim, army));
+    if (charging.length) charging.forEach(army => sendOrder('fallBack', army));
     else {
-      let sent = 0; armies.forEach(army => { if (Sim.charge(sim, army)) sent++; });
+      let sent = 0; armies.forEach(army => { if (sendOrder('charge', army)) sent++; });
       if (!sent) toast(armies.some(army => Sim.chargeWait(sim, army) > 0) ? 'That army is still reorganising after its last charge. It needs a minute between charges.' : 'That army cannot charge now. It needs an enemy close enough (troops or guns within ' + C.OPEN_CHARGE_RANGE + ' in the open, ' + C.CHARGE_RANGE + ' from a trench) and no charge already under way.');
     }
     refreshPanel();
@@ -2196,11 +2206,11 @@
   }
   // Reshape a trench, and say so when an end snapped onto another of your trenches.
   function shapeTrench(army, shape) {
-    const result = Sim.shapeTo(sim, army, shape);
+    const result = sendOrder('shapeTo', army, { points: shape });
     if (!result) { toast(NO_SHAPE); return; }
     if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
   }
-  function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { Sim.halt(sim, army); queue.delete(army.id); }); selectedGuns().forEach(gun => { gun.order = null; gun.next = null; }); refreshPanel(); }
+  function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { sendOrder('halt', army); queue.delete(army.id); }); selectedGuns().forEach(gun => sendOrder('gunHalt', gun)); refreshPanel(); }
   // FILE ui/store.js : the store panel, buying, and quick orders for guns and aircraft.
   /* ---------- the store ---------- */
   const STORE = [
@@ -2218,7 +2228,7 @@
   function refreshStore() {
     if ($('store').hidden) return;
     const html = STORE.map(entry => {
-      const why = Sim.cantBuy(sim, 0, entry.item);
+      const why = Sim.cantBuy(sim, mySide, entry.item);
       return '<div class="item"><div><b>' + entry.name + '</b> <span class="cost">' + Sim.COSTS[entry.item] + ' pts</span><br><span class="muted">' + (why && !why.startsWith('Needs') ? why : entry.text) + '</span></div>' +
         '<button type="button" data-buy="' + entry.item + '"' + (why ? ' disabled' : '') + '>Buy</button></div>';
     }).join('');
@@ -2226,34 +2236,34 @@
     if (container.dataset.html !== html) { container.innerHTML = html; container.dataset.html = html; }
   }
   function buyItem(item) {
-    const why = Sim.cantBuy(sim, 0, item);
+    const why = Sim.cantBuy(sim, mySide, item);
     if (why) { toast(why + '. You earn a point for every 10 enemy troops killed.'); return; }
-    const unit = Sim.buy(sim, 0, item);
+    const unit = sendOrder('buy', null, { item });
     if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
     refreshPanel(); refreshBar(); refreshStore();
   }
-  function cmdHome() { leavePlan(selectedPlanes()); selectedPlanes().forEach(plane => Sim.planeHome(sim, plane)); refreshPanel(); }
+  function cmdHome() { leavePlan(selectedPlanes()); selectedPlanes().forEach(plane => sendOrder('planeHome', plane)); refreshPanel(); }
   // Point the selected deployed batteries at an enemy army, an enemy battery or a spot on the map.
   function cmdFire(wx, wy) {
     leavePlan(selectedGuns());
     const guns = selectedGuns().filter(gun => gun.state === 'deployed' || gun.state === 'setup'); if (!guns.length) return;
-    const enemyGun = gunAt(wx, wy, 1), enemyArmy = enemyGun ? null : armyAt(wx, wy, 1), enemyTrain = enemyGun || enemyArmy ? null : trainAt(wx, wy, 1);
+    const enemyGun = gunAt(wx, wy, enemySide()), enemyArmy = enemyGun ? null : armyAt(wx, wy, enemySide()), enemyTrain = enemyGun || enemyArmy ? null : trainAt(wx, wy, enemySide());
     const aim = enemyGun ? { gun: enemyGun.id } : enemyArmy ? { army: enemyArmy.id } : enemyTrain ? { train: enemyTrain.id } : { x: wx, y: wy };
     addMarker('fire', wx, wy, enemyGun || enemyArmy || enemyTrain);
     let outOfRange = 0;
     for (const gun of guns) {
       const aimPoint = enemyGun || enemyTrain || (enemyArmy ? enemyArmy.dots.reduce((nearest, dot) => Sim.dist(gun.x, gun.y, dot.x, dot.y) < Sim.dist(gun.x, gun.y, nearest.x, nearest.y) ? dot : nearest, enemyArmy.dots[0]) : aim);
       if (!Sim.gunReach(sim, gun, aimPoint.x, aimPoint.y)) outOfRange++;
-      Sim.gunTarget(sim, gun, aim);
+      sendOrder('gunTarget', gun, { aim });
     }
     if (outOfRange) toast((outOfRange === 1 && guns.length === 1 ? 'That is' : outOfRange + ' of your batteries are') + ' out of range (' + C.GUN_MIN + ' to ' + C.GUN_RANGE + ', further from a hill). They will hold fire until the target comes in reach, or press Free fire.');
     refreshPanel();
   }
-  function cmdFreeFire() { leavePlan(selectedGuns()); selectedGuns().forEach(gun => Sim.gunTarget(sim, gun, null)); refreshPanel(); }
+  function cmdFreeFire() { leavePlan(selectedGuns()); selectedGuns().forEach(gun => sendOrder('gunTarget', gun, { aim: null })); refreshPanel(); }
 
   function armyAt(wx, wy, side) {
     let best = null, bestDistSq = (18 / cam.scale) ** 2;
-    for (const army of sim.armies) if (army.alive && army.side === (side || 0) && shown(army)) {
+    for (const army of sim.armies) if (army.alive && army.side === (side == null ? mySide : side) && shown(army)) {
       for (const dot of army.dots) { const distSq = (dot.x - wx) ** 2 + (dot.y - wy) ** 2; if (distSq < bestDistSq) { bestDistSq = distSq; best = army; } }
     }
     return best;
@@ -2294,7 +2304,7 @@
   function drawConvoys() {
     const size = Math.max(1.4, 1 / cam.scale);
     for (const convoy of sim.convoys) {
-      if (convoy.side !== 0 && !canSee(convoy.x, convoy.y)) continue;
+      if (convoy.side !== mySide && !canSee(convoy.x, convoy.y)) continue;
       const headX = Math.cos(convoy.heading), headY = Math.sin(convoy.heading);
       for (let wagon = 0; wagon < 3; wagon++) {
         const x = convoy.x - headX * wagon * 11 * size, y = convoy.y - headY * wagon * 11 * size;
@@ -2317,7 +2327,7 @@
   const planTarget = () => draft && draft.target != null ? sim.armies.find(army => army.id === draft.target && army.alive) : null;
   function planStart() {
     if (!started) return;
-    const block = Sim.planBlock(sim, 0);
+    const block = Sim.planBlock(sim, mySide);
     if (block) { toast(block + '.'); return; }
     if (armed === 'plan') { arm(null); return; }
     draft = { target: null, stretch: null, assault: [], follow: null, followTo: null, guns: [], scout: null, barrage: 'standard' };
@@ -2328,7 +2338,7 @@
   function planPickTarget(foe, from, to) {
     if (!foe.entrenched && !foe.digging) { toast('Pick a trench: that enemy army is not dug in.'); return; }
     const fresh = draft.target !== foe.id;
-    const proposal = fresh ? Sim.planPropose(sim, 0, foe.id) : null;
+    const proposal = fresh ? Sim.planPropose(sim, mySide, foe.id) : null;
     if (fresh && !proposal) { toast('Pick an enemy trench you can see.'); return; }
     if (proposal) Object.assign(draft, { target: foe.id, assault: proposal.assault, guns: proposal.guns, scout: proposal.scout, follow: null, followTo: null });
     draft.stretch = Sim.makeStretch(foe, from.x, from.y, to && to.x, to && to.y);
@@ -2345,10 +2355,10 @@
       draft.scout = draft.scout === unit.id ? null : unit.id;
     } else if (shift) {
       if (draft.follow === unit.id) { draft.follow = null; draft.followTo = null; }
-      else { const why = Sim.planWhy(sim, 0, target, unit, 'follow'); if (why) { toast(unit.name + ' cannot be the follow-up: ' + why + ' (it must be within ' + C.PLAN_FOLLOW + ' of the target).'); return; } draft.follow = unit.id; draft.assault = draft.assault.filter(unitId => unitId !== unit.id); draft.followTo = null; }
+      else { const why = Sim.planWhy(sim, mySide, target, unit, 'follow'); if (why) { toast(unit.name + ' cannot be the follow-up: ' + why + ' (it must be within ' + C.PLAN_FOLLOW + ' of the target).'); return; } draft.follow = unit.id; draft.assault = draft.assault.filter(unitId => unitId !== unit.id); draft.followTo = null; }
     } else if (draft.assault.includes(unit.id)) draft.assault = draft.assault.filter(unitId => unitId !== unit.id);
     else {
-      const why = Sim.planWhy(sim, 0, target, unit, 'assault');
+      const why = Sim.planWhy(sim, mySide, target, unit, 'assault');
       if (why) { toast(unit.name + ' cannot go over the top in this offensive: ' + why + '.'); return; }
       if (draft.assault.length >= C.PLAN_ASSAULT_MAX) { toast('At most ' + C.PLAN_ASSAULT_MAX + ' assault armies in one offensive.'); return; }
       draft.assault = draft.assault.concat(unit.id); if (draft.follow === unit.id) draft.follow = null;
@@ -2359,7 +2369,7 @@
   function planConfirm() {
     if (!draft) return;
     const target = planTarget(); if (!target) { toast('Pick the target first: click an enemy trench.'); return; }
-    const result = Sim.planOffensive(sim, 0, draft);
+    const result = sendOrder('planOffensive', null, { spec: draft });
     if (!result.ok) { toast(result.why + '.'); return; }
     $('planReport').hidden = true; reportHide = 0;
     draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
@@ -2368,17 +2378,17 @@
   function draftRows() {
     const target = planTarget(), rows = [];
     if (!target) return rows;
-    const ownArmies = sim.armies.filter(army => army.alive && army.side === 0 && !army.parent);
+    const ownArmies = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent);
     for (const army of ownArmies) {
       const role = draft.assault.includes(army.id) ? 'assault' : draft.follow === army.id ? 'follow' : null;
-      const why = role ? Sim.planWhy(sim, 0, target, army, role) : Sim.planWhy(sim, 0, target, army, 'assault');
+      const why = role ? Sim.planWhy(sim, mySide, target, army, role) : Sim.planWhy(sim, mySide, target, army, 'assault');
       rows.push({ u: army, role, why });
     }
-    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === 0)) {
+    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === mySide)) {
       const stretch = draft.stretch, inReach = stretch && Sim.gunReach(sim, gun, stretch.x, stretch.y);
       rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
-    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === 0 && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
+    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === mySide && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
     return rows;
   }
   const ROLE_LABEL = { assault: 'Assault', follow: 'Follow-up', gun: 'Barrage', scout: 'Spotting' };
@@ -2389,7 +2399,7 @@
     $('planReport').hidden = true; reportHide = 0;
     const target = planTarget();
     if (draft.target != null && !target) { draft.target = null; draft.stretch = null; }
-    const forecast = target ? Sim.planForecast(sim, 0, draft) : null;
+    const forecast = target ? Sim.planForecast(sim, mySide, draft) : null;
     let html = '<div class="head"><h2>Plan an offensive</h2></div>';
     if (!target) html += '<p class="step">Click an enemy trench you can see. Drag along it to choose how much of it (up to ' + C.PLAN_STRETCH + ').</p>';
     else {
@@ -2411,7 +2421,7 @@
   // The countdown bar across the top of the map while your offensive runs.
   function refreshPlanBar() {
     const el = $('planBar'); if (!el) return;
-    const plans = Sim.plansOf(sim, 0), block = Sim.planBlock(sim, 0);
+    const plans = Sim.plansOf(sim, mySide), block = Sim.planBlock(sim, mySide);
     el.hidden = !plans.length;
     $('planBtn').textContent = plans.length && block ? (plans.length > 1 ? 'Two offensives under way' : 'Offensive under way') : plans.length ? 'Plan a second offensive (O)' : 'Plan offensive (O)';
     disableIf($('planBtn'), block ? block + '.' : '');
@@ -2429,17 +2439,17 @@
     else if (plan.phase === 'assault') status = plan.sent.length + ' going over';
     else if (plan.phase === 'exploit') status = Math.max(0, Math.ceil(C.PLAN_EXPLOIT - (sim.time - plan.exploitAt))) + ' s left';
     const steps = PHASES.map(([phaseKey, phaseName]) => '<span class="ph' + (phaseKey === currentPhase ? ' on' : '') + '">' + phaseName + '</span>').join('<i>›</i>');
-    const isFirst = Sim.plansOf(sim, 0)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
+    const isFirst = Sim.plansOf(sim, mySide)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
     return '<div class="pbrow' + (plan.held ? ' held' : '') + '"><span class="nm">Offensive on ' + plan.targetName.replace(' Army', '') + (plan.held ? ' · <b>held</b>' : '') + '</span>' + steps + '<span class="left">' + status + '</span>'
       + (plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
       + '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button></div>';
   }
   // id: which offensive; without it the first one (the keys act on that).
   function planCmd(command, id) {
-    const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, 0)[0]; if (!plan || plan.side !== 0) return;
-    if (command === 'hold') { Sim.planHold(sim, 0, undefined, plan.id); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
-    else if (command === 'go') { if (Sim.planGo(sim, 0, plan.id)) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
-    else if (command === 'off') Sim.planCancel(sim, 0, undefined, plan.id);
+    const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, mySide)[0]; if (!plan || plan.side !== mySide) return;
+    if (command === 'hold') { sendOrder('planHold', null, { plan: plan.id }); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
+    else if (command === 'go') { if (sendOrder('planGo', null, { plan: plan.id })) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
+    else if (command === 'off') sendOrder('planCancel', null, { plan: plan.id });
     refreshPlanBar();
   }
   // Your units in the live plan, or in the draft, for the gold flag on their cards.
@@ -2451,7 +2461,7 @@
   // Orders given by hand to a unit in the live plan take it out of the plan.
   function leavePlan(units) {
     const leaving = units.filter(unit => { const plan = Sim.unitPlan(sim, unit); return plan && !(unit.dots && plan.sent.length && plan.assault.includes(unit.id)); });
-    for (const unit of leaving) Sim.planDrop(sim, unit.id);
+    for (const unit of leaving) sendOrder('planDrop', null, { unit: unit.id });
     if (leaving.length) toast(leaving.map(unit => unit.name).join(', ') + (leaving.length === 1 ? ' has' : ' have') + ' left the offensive.');
   }
   // The report card after an offensive ends: yours, or the enemy's against your line. Success or
@@ -2465,7 +2475,7 @@
     return enemyLoss >= yourLoss ? 'the enemy lost ' + (enemyLoss / yourLoss).toFixed(1) + ' for each man of yours' : 'you lost ' + (yourLoss / enemyLoss).toFixed(1) + ' for each man of theirs';
   }
   function reportCard(report) {
-    const ours = report.side === 0, front = report.front || null;
+    const ours = report.side === mySide, front = report.front || null;
     const why = report.result.replace(/^[a-z ]+: ?/, '').replace(/^\(|\)$/g, '');
     const calledOff = /^called off/.test(report.result), barrageWon = report.won && /barrage/.test(report.result);
     // Success seen from the player's side: your offensive won, or theirs failed.
@@ -2505,18 +2515,18 @@
     while (reportsSeen < sim.reports.length) {
       const report = sim.reports[reportsSeen++];
       // The enemy's offensives are reported when they were aimed at you (you were there) and got as far as zero hour.
-      if (report.side !== 0 && (report.kind === 'ended' || (/^called off/.test(report.result) && !report.sent))) continue;
+      if (report.side !== mySide && (report.kind === 'ended' || (/^called off/.test(report.result) && !report.sent))) continue;
       const el = $('planReport');
       el.innerHTML = reportCard(report);
       el.dataset.x = report.x; el.dataset.y = report.y; el.dataset.t = report.t; el.hidden = false; reportHide = performance.now() + 40000;
     }
     // Gone after 40 s, or as soon as a newer offensive of yours is under way.
-    if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, 0).some(plan => plan.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
+    if (reportHide && (performance.now() > reportHide || Sim.plansOf(sim, mySide).some(plan => plan.t0 > +$('planReport').dataset.t))) { $('planReport').hidden = true; reportHide = 0; }
   }
   // On the map: the target stretch in gold, red arrows from the assault armies, a blue one from the follow-up,
   // thin arcs from the batteries and a dotted ring for the scout.
   function drawPlan(now) {
-    for (const plan of Sim.plansOf(sim, 0)) drawPlanOne(now, plan);
+    for (const plan of Sim.plansOf(sim, mySide)) drawPlanOne(now, plan);
     if (draft) drawPlanOne(now, null);
   }
   function drawPlanOne(now, plan) {
@@ -2526,8 +2536,8 @@
     const pixel = 1 / cam.scale;
     if (!plan && armed === 'plan' && !draft.target) {
       // Every enemy trench you can see glows, to show what can be picked.
-      for (const foe of sim.armies) if (foe.alive && foe.side === 1 && foe.entrenched && spottedIds.has(foe.id)) drawTrench(foe, 1, 0.5 + 0.3 * Math.sin(now / 250), COLOURS.sel);
-      if (hover) { const foe = armyAt(hover.x, hover.y, 1); if (foe && foe.entrenched) drawTrench(foe, 1, 1, '#fff2b0'); }
+      for (const foe of sim.armies) if (foe.alive && foe.side === enemySide() && foe.entrenched && spottedIds.has(foe.id)) drawTrench(foe, 1, 0.5 + 0.3 * Math.sin(now / 250), COLOURS.sel);
+      if (hover) { const foe = armyAt(hover.x, hover.y, enemySide()); if (foe && foe.entrenched) drawTrench(foe, 1, 1, '#fff2b0'); }
       return;
     }
     if (!savedStretch) return;
@@ -2604,7 +2614,7 @@
     }
     drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y, button: e.button, touch: e.pointerType !== 'mouse', moved: false, box: false, shift: queuing(e), alt: e.altKey, camx: cam.x, camy: cam.y, handle: null };
     if (armed === 'plan' && e.button === 0) {
-      const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, 1);
+      const w = toWorld(p.x, p.y), f = armyAt(w.x, w.y, enemySide());
       if (f && (f.entrenched || f.digging)) { drag.planFrom = w; drag.planFor = f.id; return; }
     }
     if ((armed === 'road' || armed === 'trench') && e.button === 0) { drag.engFrom = toWorld(p.x, p.y); return; }
@@ -2663,9 +2673,9 @@
     if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
     if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
       if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
-      const ownUnit = planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0);
+      const ownUnit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
       if (ownUnit) { planToggle(ownUnit, gesture.shift); return; }
-      if (armyAt(worldPos.x, worldPos.y, 1)) { toast('Pick a trench: that enemy army is not dug in.'); return; }
+      if (armyAt(worldPos.x, worldPos.y, enemySide())) { toast('Pick a trench: that enemy army is not dug in.'); return; }
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
       toast(draft.target == null ? 'Click an enemy trench you can see.' : 'Click your units to add or remove them, then Enter to confirm.'); return;
     }
@@ -2674,9 +2684,9 @@
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
-      for (const army of sim.armies) if (army.alive && army.side === 0 && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
-      for (const gun of sim.guns) if (gun.alive && gun.side === 0 && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
-      for (const plane of sim.planes) if (plane.alive && plane.side === 0 && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
+      for (const army of sim.armies) if (army.alive && army.side === mySide && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
+      for (const gun of sim.guns) if (gun.alive && gun.side === mySide && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
+      for (const plane of sim.planes) if (plane.alive && plane.side === mySide && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
       refreshPanel(); return;
     }
     if (gesture.moved) return;                                    // it was a pan
@@ -2684,37 +2694,37 @@
     if (armed === 'dig' && (gesture.button === 0 || gesture.button === 2)) { cmdMove(worldPos.x, worldPos.y, true); arm(null); return; }
     if (armed === 'fallback' && (gesture.button === 0 || gesture.button === 2)) {
       const armies = selectedArmies(), clicked = armyAt(worldPos.x, worldPos.y);
-      if (clicked && armies.includes(clicked)) { armies.forEach(a => Sim.setFallback(sim, a, null)); toast('Fall-back line cleared.'); }
+      if (clicked && armies.includes(clicked)) { armies.forEach(a => sendOrder('setFallback', a, { x: null })); toast('Fall-back line cleared.'); }
       else {
         let centreX = 0, centreY = 0; armies.forEach(a => { centreX += a.x; centreY += a.y; }); centreX /= armies.length || 1; centreY /= armies.length || 1;
-        armies.forEach(a => Sim.setFallback(sim, a, worldPos.x + (armies.length > 1 ? (a.x - centreX) * 0.6 : 0), worldPos.y + (armies.length > 1 ? (a.y - centreY) * 0.6 : 0)));
+        armies.forEach(a => sendOrder('setFallback', a, { x: worldPos.x + (armies.length > 1 ? (a.x - centreX) * 0.6 : 0), y: worldPos.y + (armies.length > 1 ? (a.y - centreY) * 0.6 : 0) }));
       }
       arm(null); refreshPanel(); return;
     }
     if (!$('store').hidden && gesture.button === 0) toggleStore(false);
     // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
     // unless it lands on one of your own units, which selects it instead.
-    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0));
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide));
     if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
-      if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => Sim.planeTo(sim, plane, worldPos.x + i * 60, worldPos.y + i * 40)); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
+      if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => sendOrder('planeTo', plane, { x: worldPos.x + i * 60, y: worldPos.y + i * 40 })); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
-      const foe = armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
-      const enemyTrain = foe ? null : trainAt(worldPos.x, worldPos.y, 1);
+      const foe = armyAt(worldPos.x, worldPos.y, enemySide()) || gunAt(worldPos.x, worldPos.y, enemySide());
+      const enemyTrain = foe ? null : trainAt(worldPos.x, worldPos.y, enemySide());
       const onFoe = selectedGuns().some(gun => gun.state === 'deployed' || gun.state === 'setup') && (foe || enemyTrain);
       if (onFoe) cmdFire(worldPos.x, worldPos.y);
       if (onFoe && !selectedArmies().length) { refreshPanel(); return; }
       cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;
     }
     if (gesture.button !== 0) return;
-    const hit = planeAt(worldPos.x, worldPos.y, 0) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, 0);
+    const hit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
     if (hit) {
       if (gesture.shift) { selected.has(hit.id) ? selected.delete(hit.id) : selected.add(hit.id); }
       else { selected.clear(); selected.add(hit.id); }
       inspected = null;
     } else {
-      const foe = planeAt(worldPos.x, worldPos.y, 1) || armyAt(worldPos.x, worldPos.y, 1) || gunAt(worldPos.x, worldPos.y, 1);
+      const foe = planeAt(worldPos.x, worldPos.y, enemySide()) || armyAt(worldPos.x, worldPos.y, enemySide()) || gunAt(worldPos.x, worldPos.y, enemySide());
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
       inspected = null;
       if (!gesture.shift) selected.clear();
@@ -2774,11 +2784,11 @@
   }
   const escapeText = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
   function statsHtml(final) {
-    const stats = Sim.battleStats(sim), [you, them] = stats.lost, open = final || showEnemyNumbers;
+    const stats = Sim.battleStats(sim), you = stats.lost[mySide], them = stats.lost[enemySide()], open = final || showEnemyNumbers;
     const num = n => Math.round(n).toLocaleString('en-US');
     const hidden = '<span class="small">hidden</span>';
     const row = (label, a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + label + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
-    let rows = row('Troops standing', num(stats.standing[0]), open ? num(stats.standing[1]) : hidden);
+    let rows = row('Troops standing', num(stats.standing[mySide]), open ? num(stats.standing[enemySide()]) : hidden);
     rows += row('Men lost', num(you.men), num(them.men), 'strong');
     for (const cause in CAUSE_NAMES) if (you.byCause[cause] || them.byCause[cause]) rows += row(CAUSE_NAMES[cause], num(you.byCause[cause]), num(them.byCause[cause]), 'sub');
     rows += row('Reinforcements received', num(you.reinforced), open ? num(them.reinforced) : hidden);
@@ -2786,10 +2796,10 @@
     for (const [key, label] of units) if (you[key] || them[key] || key === 'armies' || key === 'guns') rows += row(label, you[key], them[key]);
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
-    rows += row('Points earned', num(stats.earned[0]), open ? num(stats.earned[1]) : hidden);
+    rows += row('Points earned', num(stats.earned[mySide]), open ? num(stats.earned[enemySide()]) : hidden);
     let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
     const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
-    const best = stats.ranked[0], theirBest = stats.ranked[1];
+    const best = stats.ranked[mySide], theirBest = stats.ranked[enemySide()];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
     html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';
@@ -3056,13 +3066,13 @@
     if (armed === 'plan' && draft && digit >= 1 && digit <= 3 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { planBarrage(BARRAGE_KEYS[digit - 1]); return; }
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (armed === 'plan' && draft) { e.preventDefault(); planConfirm(); return; }
-      const p0 = Sim.plansOf(sim, 0)[0];
+      const p0 = Sim.plansOf(sim, mySide)[0];
       if (p0 && (p0.phase === 'moving' || p0.phase === 'barrage')) { e.preventDefault(); planCmd('go'); return; }
     }
     if (digit && (e.shiftKey || e.ctrlKey || e.metaKey)) {
       // Save the selection as a group.
       e.preventDefault();
-      const ids = [...selected].filter(id => [...sim.armies, ...sim.guns, ...sim.planes].some(u => u.id === id && u.side === 0 && u.alive));
+      const ids = [...selected].filter(id => [...sim.armies, ...sim.guns, ...sim.planes].some(u => u.id === id && u.side === mySide && u.alive));
       if (!ids.length) { groups.delete(digit); toast('Group ' + digit + ' cleared.'); }
       else { for (const set of groups.values()) ids.forEach(id => set.delete(id)); groups.set(digit, new Set(ids)); toast('Group ' + digit + ' saved: press ' + digit + ' to select it, twice to find it.'); }
       refreshRoster(); return;
@@ -3087,7 +3097,7 @@
     else if (k === 'm') cmdStorm();
     else if (k === 'b') toggleStore();
     else if (k === 'o') planStart();
-    else if (k === 'p') { if (Sim.plansOf(sim, 0).length) planCmd('hold'); }
+    else if (k === 'p') { if (Sim.plansOf(sim, mySide).length) planCmd('hold'); }
     else if (k === 'q') cmdHome();
     else if (k === 'x') arm('fire');
     else if (k === 'e') cmdEntrench();
@@ -3109,7 +3119,7 @@
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {
       e.preventDefault();
-      const own = sim.armies.filter(a => a.alive && a.side === 0 && !a.parent); if (!own.length) return;
+      const own = sim.armies.filter(a => a.alive && a.side === mySide && !a.parent); if (!own.length) return;
       const cur = own.findIndex(a => selected.has(a.id));
       selected.clear(); selected.add(own[(cur + 1) % own.length].id); refreshPanel(); refreshRoster();
     }
@@ -3146,12 +3156,12 @@
   }
 
   function endGame() {
-    const won = sim.winner === 0;
-    $('endTitle').textContent = won ? 'Victory' : sim.winner === 1 ? 'Defeat' : 'Mutual ruin';
+    const won = sim.winner === mySide;
+    $('endTitle').textContent = won ? 'Victory' : sim.winner === enemySide() ? 'Defeat' : 'Mutual ruin';
     const seconds = Math.floor(sim.time);
-    $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, 0)) + ' troops left standing'
-      : sim.winner !== 1 ? 'Both armies are destroyed. Nobody is left standing'
-      : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, 1)) + ' troops left standing') +
+    $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, mySide)) + ' troops left standing'
+      : sim.winner !== enemySide() ? 'Both armies are destroyed. Nobody is left standing'
+      : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('end').hidden = false; refreshBar(); refreshBanner();
