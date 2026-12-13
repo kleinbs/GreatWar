@@ -4,13 +4,16 @@
     const onePixel = 1 / cam.scale;
     // Shells in flight, and the flash and smoke where they burst. (Lasting craters are drawn with the ground.)
     for (const shell of sim.shells) {
+      // An enemy shell comes in the view only while in sight, and only as where it is now (no start, no target).
+      if (shell.x0 == null) { ctx.fillStyle = 'rgba(30,28,24,0.9)'; ctx.beginPath(); ctx.arc(shell.x, shell.y, Math.max(2.5, 2 * onePixel), 0, 7); ctx.fill(); continue; }
       if (shell.side !== mySide && !canSee(shell.x0 + (shell.x - shell.x0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), shell.y0 + (shell.y - shell.y0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)))) continue;
       const progress = Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), flightLength = Math.hypot(shell.x - shell.x0, shell.y - shell.y0);
       const x = shell.x0 + (shell.x - shell.x0) * progress, y = shell.y0 + (shell.y - shell.y0) * progress - Math.sin(Math.PI * progress) * flightLength * 0.18;
       ctx.fillStyle = 'rgba(30,28,24,0.9)'; ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, 2 * onePixel), 0, 7); ctx.fill();
     }
-    for (let i = sim.impacts.length - 1; i >= 0; i--) {
-      const impact = sim.impacts[i], age = sim.time - impact.t; if (age > 2.5) break; if (age < 0 || !canSee(impact.x, impact.y)) continue;
+    // Newest last; a crater first seen long after it was made is added late, so look back a little way, not just to the first old one.
+    for (let i = sim.impacts.length - 1; i >= Math.max(0, sim.impacts.length - 300); i--) {
+      const impact = sim.impacts[i], age = sim.time - impact.t; if (age > 2.5 || age < 0 || !canSee(impact.x, impact.y)) continue;
       if (age < 0.35) { const progress = age / 0.35; ctx.fillStyle = 'rgba(255,214,130,' + (0.9 * (1 - progress)) + ')'; ctx.beginPath(); ctx.arc(impact.x, impact.y, impact.r * (0.4 + 0.8 * progress), 0, 7); ctx.fill(); }
       const progress = age / 2.5; ctx.fillStyle = 'rgba(70,68,62,' + (0.5 * (1 - progress)) + ')'; ctx.beginPath(); ctx.arc(impact.x, impact.y - age * 14, impact.r * (0.5 + 0.9 * progress), 0, 7); ctx.fill();
     }

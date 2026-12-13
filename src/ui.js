@@ -14,7 +14,12 @@
 
   // A battle's map comes from its seed: the same seed always makes the same map. ?seed=123 in the address opens
   // the new-battle screen on that map (handy for testing and sharing a map); new-game.js picks and saves seeds.
-  let sim, ai, mapSeed = 0;
+  // The page never reads the battle itself. `battle` is the real one, touched only by the main loop (the computer
+  // and Sim.step) and by sending orders; `sim`, which everything on screen reads, is the fogged view of it for
+  // mySide (Sim.viewFor), laid over this page's own copy of the map (Sim.applyView). It holds only what that side
+  // may know, exactly as a network game's server will send it. ?wire=1 sends every view through JSON first.
+  let sim, battle, ai, mapSeed = 0, viewMemory = {}, viewAt = -1;
+  const overWire = new URLSearchParams(location.search).get('wire') === '1';
   // Who is playing at this screen: the seat they command and the side that seat fights for. Single player
   // is seat 0 on side 0 (west, blue); the computer plays side 1. Everything "mine" on screen goes by mySide.
   // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
@@ -22,8 +27,24 @@
   let mySeat = 0, mySide = 0;
   if (new URLSearchParams(location.search).get('side') === '1') { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
-  // Every order the player gives goes through Sim.command in this seat's name, as a network game's will.
-  const sendOrder = (type, unit, fields) => Sim.command(sim, mySeat, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
+  // Every order the player gives goes through Sim.command in this seat's name, as a network game's will. The view is
+  // laid again at once, so what the order changed (a new march, a job queued) shows straight away; a unit or plan the
+  // order returns is handed back as the page's own copy of it.
+  function sendOrder(type, unit, fields) {
+    const result = Sim.command(battle, mySeat, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
+    if (!result) return result;
+    refreshShown(true);
+    if (result.plan && result.plan.id != null) return Object.assign({}, result, { plan: sim.plans.find(plan => plan.id === result.plan.id) || null });
+    if (typeof result === 'object' && result.id != null) return [...sim.armies, ...sim.guns, ...sim.planes].find(other => other.id === result.id) || result;
+    return result;
+  }
+  // Lay the side's view of the battle over the page's copy of the map (only when the battle has moved on, unless forced).
+  function refreshShown(force) {
+    if (!battle || (!force && battle.time === viewAt && sim.time === battle.time)) return;
+    const view = Sim.viewFor(battle, mySide, viewMemory);
+    Sim.applyView(sim, overWire ? JSON.parse(JSON.stringify(view)) : view);
+    viewAt = battle.time;
+  }
   let speedIndex = 1, paused = true, started = false, showEnemyNumbers = false;
   let selected = new Set();
   let inspected = null;          // id of an enemy army the player clicked to look at
@@ -42,11 +63,13 @@
 
   function newGame(seed) {
     mapSeed = seed;
-    sim = Sim.create(mapSeed);
-    ai = AI.create(sim, enemySide());
+    battle = Sim.create(mapSeed);
+    ai = AI.create(battle, enemySide());
+    sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
+    refreshShown(true);
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
-    vision = null; visionAt = -1; spottedIds.clear(); lastSeen.clear(); townSeen.clear(); ruinsSeen.clear(); townPaths.clear(); workSeen.clear(); laneSeen.clear(); breakSeen.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
-    queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Set(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
+    vision = null; visionAt = -1; spottedIds.clear(); ruinsSeen.clear(); townPaths.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
+    queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Map(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
@@ -343,8 +366,10 @@
 
   // FILE ui/draw-units.js : army status text, trenches, wire and bunkers.
   /* ---------- drawing ---------- */
+  // An enemy army's orders and timers are its own: of the enemy you see only what it is doing.
   function stateText(army) {
-    if (army.rout) return 'Retreating, out of control for ' + Math.max(1, Math.ceil(army.rout.until - sim.time)) + ' s';
+    if (army.rout) return army.rout.until == null ? 'Retreating' : 'Retreating, out of control for ' + Math.max(1, Math.ceil(army.rout.until - sim.time)) + ' s';
+    if (army.mode === 'column' && army.side !== mySide) return 'In column';
     if (army.mode === 'column') return army.withdraw ? 'Withdrawing' : army.order && army.order.entrench ? 'Marching to entrench' : army.order ? 'Marching in column' : 'Halted in column';
     if (army.charge) return army.charge.phase === 'advance' ? 'Charging over open ground' : army.charge.phase === 'melee' ? 'Fighting at the enemy line' : army.charge.phase === 'take' ? 'Holding the trench it has taken' : 'Falling back to its own line';
     if (army.leaving > 0) return 'Leaving trenches';
@@ -352,7 +377,7 @@
     if (army.digging && army.digAt) return 'Moving up to dig in';
     if (army.digging) return 'Digging in ' + Math.round(army.dig * 100) + '%';
     if (army.formed < 0.9) return 'Deploying ' + Math.round(army.formed * 100) + '%';
-    if (army.firing) return army.order ? 'Advancing in line' : 'Engaged';
+    if (army.firing) return army.order ? 'Advancing in line' : 'Engaged';     // an enemy army carries no order: 'Engaged'
     return 'Deployed in line';
   }
   const shortState = army => army.mode === 'column' ? '' : army.charge ? (army.charge.phase === 'retreat' ? 'falling back' : army.charge.phase === 'take' ? 'trench taken' : 'charging') : army.entrenched ? (army.trench < 0.95 ? 'trench ' + Math.round(army.trench * 100) + '%' : 'dug in') + (army.suppression >= 0.4 ? ' · pinned down' : '') : army.digging ? 'digging' : army.formed < 0.9 ? 'deploying' : '';
@@ -416,11 +441,10 @@
     }
     ctx.globalAlpha = 1;
   }
-  // Old trenches nobody is in: shown once you have seen them, darker and empty, with whatever wire and bunkers are left.
-  const workSeen = new Set();
+  // Old trenches nobody is in, darker and empty, with whatever wire and bunkers are left. The view holds your own and
+  // the enemy's you have seen, as you last saw them (sim/view.js).
   function drawWorks() {
     for (const work of sim.works) {
-      if (!workSeen.has(work.id)) { if (work.side === mySide || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
       ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
       drawFort(work, work.wire, work.bunker, 0.8);
     }
@@ -483,13 +507,16 @@
     const onePixel = 1 / cam.scale;
     // Shells in flight, and the flash and smoke where they burst. (Lasting craters are drawn with the ground.)
     for (const shell of sim.shells) {
+      // An enemy shell comes in the view only while in sight, and only as where it is now (no start, no target).
+      if (shell.x0 == null) { ctx.fillStyle = 'rgba(30,28,24,0.9)'; ctx.beginPath(); ctx.arc(shell.x, shell.y, Math.max(2.5, 2 * onePixel), 0, 7); ctx.fill(); continue; }
       if (shell.side !== mySide && !canSee(shell.x0 + (shell.x - shell.x0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), shell.y0 + (shell.y - shell.y0) * Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)))) continue;
       const progress = Math.min(1, (sim.time - shell.t0) / (shell.t1 - shell.t0)), flightLength = Math.hypot(shell.x - shell.x0, shell.y - shell.y0);
       const x = shell.x0 + (shell.x - shell.x0) * progress, y = shell.y0 + (shell.y - shell.y0) * progress - Math.sin(Math.PI * progress) * flightLength * 0.18;
       ctx.fillStyle = 'rgba(30,28,24,0.9)'; ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, 2 * onePixel), 0, 7); ctx.fill();
     }
-    for (let i = sim.impacts.length - 1; i >= 0; i--) {
-      const impact = sim.impacts[i], age = sim.time - impact.t; if (age > 2.5) break; if (age < 0 || !canSee(impact.x, impact.y)) continue;
+    // Newest last; a crater first seen long after it was made is added late, so look back a little way, not just to the first old one.
+    for (let i = sim.impacts.length - 1; i >= Math.max(0, sim.impacts.length - 300); i--) {
+      const impact = sim.impacts[i], age = sim.time - impact.t; if (age > 2.5 || age < 0 || !canSee(impact.x, impact.y)) continue;
       if (age < 0.35) { const progress = age / 0.35; ctx.fillStyle = 'rgba(255,214,130,' + (0.9 * (1 - progress)) + ')'; ctx.beginPath(); ctx.arc(impact.x, impact.y, impact.r * (0.4 + 0.8 * progress), 0, 7); ctx.fill(); }
       const progress = age / 2.5; ctx.fillStyle = 'rgba(70,68,62,' + (0.5 * (1 - progress)) + ')'; ctx.beginPath(); ctx.arc(impact.x, impact.y - age * 14, impact.r * (0.5 + 0.9 * progress), 0, 7); ctx.fill();
     }
@@ -590,11 +617,11 @@
   /* ---------- fog of war ---------- */
   let vision = null, visionAt = -1, fogCanvas = null;
   const spottedIds = new Set();             // enemy units you can see this frame
-  const lastSeen = new Map();         // when each enemy unit was last in sight
   const canSee = (x, y) => !vision || Sim.seen(vision, x, y);
+  // What you can see comes with the view (sim.viewSight): the page never works out sight from the battle itself.
   function updateFog() {
-    if (vision && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
-    visionAt = sim.time; vision = Sim.vision(sim, mySide, vision);
+    if (vision === sim.viewSight && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
+    visionAt = sim.time; vision = sim.viewSight;
     if (!fogCanvas || fogCanvas.width !== vision.nx) { fogCanvas = document.createElement('canvas'); fogCanvas.width = vision.nx; fogCanvas.height = vision.ny; }
     const sheet = fogCanvas.getContext('2d'), pixels = sheet.createImageData(vision.nx, vision.ny);
     // Soften the edge: each square's fog is the average of the squares round it, twice over.
@@ -617,15 +644,16 @@
   // The ghost goes at once when that spot is seen again, or when the unit itself is spotted.
   const GHOST_LIFE = 60;                // seconds of battle time for a ghost to fade away
   const ghosts = new Map();             // unit id -> { name, side, pts, x, y, t, kind }
-  let spottedBefore = new Set();
+  // The enemy units in sight last frame, by id. A unit that leaves the view is gone from sim's lists, but its object
+  // still holds where it was last seen.
+  let spottedBefore = new Map();
   function snapshot(unit) {
     const points = unit.dots ? unit.dots.filter((_, i) => i % 2 === 0).map(dot => ({ x: dot.x, y: dot.y })) : [{ x: unit.x, y: unit.y }];
     let x = 0, y = 0; points.forEach(point => { x += point.x; y += point.y; });
     return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army', engineer: !!unit.engineer };
   }
   function updateGhosts() {
-    const units = [...sim.armies, ...sim.guns, ...sim.planes];
-    for (const id of spottedBefore) if (!spottedIds.has(id)) { const unit = units.find(candidate => candidate.id === id); if (unit && unit.alive) ghosts.set(id, snapshot(unit)); }
+    for (const [id, unit] of spottedBefore) if (!spottedIds.has(id) && unit.alive) ghosts.set(id, snapshot(unit));
     for (const [id, ghost] of ghosts) {
       if (spottedIds.has(id) || sim.time - ghost.t > GHOST_LIFE || sim.time < ghost.t) { ghosts.delete(id); continue; }
       // Seen again: most of the ghost's ground is back in sight.
@@ -633,7 +661,8 @@
       for (let i = 0; i < ghost.pts.length; i += step) if (canSee(ghost.pts[i].x, ghost.pts[i].y)) seen++;
       if (seen > sampleCount * 0.5) ghosts.delete(id);
     }
-    spottedBefore = new Set(spottedIds);
+    spottedBefore = new Map();
+    for (const list of [sim.armies, sim.guns, sim.planes]) for (const unit of list) if (spottedIds.has(unit.id)) spottedBefore.set(unit.id, unit);
   }
   function drawGhosts(dot) {
     for (const ghost of ghosts.values()) {
@@ -665,7 +694,6 @@
     for (const army of sim.armies) if (army.alive && army.side !== mySide) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
     for (const gun of sim.guns) if (gun.alive && gun.side !== mySide && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
     for (const plane of sim.planes) if (plane.alive && plane.side !== mySide && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
-    for (const id of spottedIds) lastSeen.set(id, sim.time);
     updateGhosts();
   }
   const shown = unit => unit.side === mySide || spottedIds.has(unit.id);
@@ -772,7 +800,6 @@
       }
     }
   }
-  const townSeen = new Map();          // who you last saw holding each town
   // (Brian 12-09) Shellfire knocks buildings down (the rules keep the buildings: sim/buildings.js). You see a ruin
   // only once you have eyes on it: till then the building stands as you last saw it.
   const ruinsSeen = new Set();          // fallen buildings you have seen
@@ -821,9 +848,9 @@
     const onePixel = 1 / cam.scale;
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
     for (const town of [...sim.towns, ...loneDepots]) {
-      // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
-      if (town.owner === mySide || townSeen.get(town.id) === mySide || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
-      const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
+      // Who holds it as you know it (sim/view.js): your own towns always, losing one too (the log tells you), so a lost
+      // town under fog no longer says "yours"; the enemy's as you last saw them.
+      const owner = town.contested ? -2 : town.owner;     // -2: contested
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground && !town.isDepot ? Sim.townLayout(sim, town) : null;
       if (ground) {
@@ -902,26 +929,16 @@
 
   // FILE ui/engineers.js : drawing side roads, engineer roads, broken stretches, depot state and engineer jobs; the engineer orders.
   /* ---------- side roads, breaks and engineers ---------- */
-  const laneSeen = new Map();          // enemy engineer road id -> which of its points you have seen
-  const breakSeen = new Set();         // broken stretches you have seen
   const roadStroke = (points, count) => { ctx.beginPath(); for (let i = 0; i < count; i++) i ? ctx.lineTo(points[i].x, points[i].y) : ctx.moveTo(points[i].x, points[i].y); };
   // Side roads under the main roads' colours, a little narrower. Engineer roads still being laid show the rest of
-  // their way dashed (your own only); the enemy's show only as far as you have seen them.
+  // their way dashed (your own only); of the enemy's the view holds only the stretches you have seen, each its own piece.
   function drawLanes() {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const lane of sim.lanes) {
       const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
       let points = lane.pts, count = built;
       if (lane.kind === 'engineer' && lane.side !== mySide) {
-        let seenAt = laneSeen.get(lane.id); if (!seenAt || seenAt.length !== lane.pts.length) { const fresh = new Uint8Array(lane.pts.length); if (seenAt) fresh.set(seenAt.subarray(0, Math.min(seenAt.length, fresh.length))); seenAt = fresh; laneSeen.set(lane.id, seenAt); }
-        for (let i = 0; i < built; i++) if (!seenAt[i] && canSee(lane.pts[i].x, lane.pts[i].y)) seenAt[i] = 1;
-        // Draw the seen stretches only.
-        for (let i = 0; i < built; i++) {
-          if (!seenAt[i]) continue;
-          let j = i; while (j + 1 < built && seenAt[j + 1]) j++;
-          if (j > i) { const part = points.slice(i, j + 1); roadStroke(part, part.length); ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = 'rgba(214,198,150,0.85)'; ctx.lineWidth = 3.2; ctx.stroke(); }
-          i = j;
-        }
+        if (count >= 2) { roadStroke(points, count); ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = 'rgba(214,198,150,0.85)'; ctx.lineWidth = 3.2; ctx.stroke(); }
         continue;
       }
       if (count >= 2) {
@@ -938,19 +955,19 @@
   }
   // (Brian 12-10) Your roads that are cut off from your supply glow a soft, pulsing red. Only your own: the map never
   // shows which of the enemy's roads are cut.
+  // The view carries them worked out in the battle, as segments (sim.cutSegments: x1, y1, x2, y2, ...).
   function drawCutRoads(now) {
-    const cut = Sim.cutRoads(sim, mySide), net = sim.net; if (!cut || !cut.includes(1)) return;
+    const cut = sim.cutSegments; if (!cut || !cut.length) return;
     const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
     ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
-    for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
+    for (let k = 0; k + 3 < cut.length; k += 4) { ctx.moveTo(cut[k], cut[k + 1]); ctx.lineTo(cut[k + 2], cut[k + 3]); }
     ctx.strokeStyle = 'rgba(214,48,38,' + (0.05 + 0.13 * pulse).toFixed(3) + ')'; ctx.lineWidth = 13; ctx.stroke();
     ctx.strokeStyle = 'rgba(232,70,56,' + (0.08 + 0.17 * pulse).toFixed(3) + ')'; ctx.lineWidth = 4.5; ctx.stroke();
     ctx.restore();
   }
-  // Broken stretches: torn-up road, craters and spoil, once you have seen them.
+  // Broken stretches: torn-up road, craters and spoil (the view holds your own and the enemy's you have seen).
   function drawBreaks() {
     for (const roadBreak of sim.breaks) {
-      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === mySide || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
       let seed = roadBreak.id * 977;
       const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       ctx.fillStyle = 'rgba(86,70,48,0.85)'; ctx.beginPath(); ctx.ellipse(roadBreak.x, roadBreak.y, C.BREAK_LEN / 2, 17, 0, 0, 7); ctx.fill();
@@ -1427,7 +1444,7 @@
     }
     if (armed === 'fallback' && hover) {
       const w = Sim.workAt(sim, hover.x, hover.y, 110), size = 1 / cam.scale;
-      if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel);
+      if (w) drawTrench(w, 1, 0.95, COLOURS.sel);
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
     drawJobPreview();
@@ -1446,7 +1463,7 @@
         ctx.fillStyle = '#fff2b0'; ctx.fillText('Right click: occupy trench', label.x, label.y - 34 * size); ctx.textAlign = 'start';
       }
     }
-    if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
+    if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {
       const list = selectedArmies();
@@ -1678,16 +1695,8 @@
     return unit.x != null ? { x: unit.x, y: unit.y } : null;
   }
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
-  // An enemy event reaches the log only if you could see the unit it happened to.
-  function witnessed(ev) {
-    if (ev.side === mySide) return true;
-    if (ev.secret) return false;                          // the enemy's plans are its own: you see only the shells
-    if (ev.town != null) return canSee(ev.x, ev.y);
-    const unit = [...sim.armies, ...sim.guns, ...sim.planes].filter(candidate => candidate.side === ev.side && ev.text.includes(candidate.name)).sort((first, second) => second.name.length - first.name.length)[0];
-    return !!unit && sim.time - (lastSeen.get(unit.id) || -99) < 2.5;
-  }
+  // The view carries only the events this side may know of: its own, and the enemy's it witnessed (sim/view.js).
   function logEvent(ev) {
-    if (!witnessed(ev)) return;
     const text = (ev.plain ? '' : ev.side === mySide ? 'your ' : 'enemy ') + ev.text;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
     addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
@@ -2042,7 +2051,7 @@
     if (!armies.length || armies.every(army => army.entrenched || army.leaving > 0)) return null;
     if (armyAt(point.x, point.y, enemySide()) || gunAt(point.x, point.y, enemySide())) return null;     // an enemy under the mouse means attack
     const work = Sim.workAt(sim, point.x, point.y, Math.max(22, 14 / cam.scale));
-    return work && workSeen.has(work.id) ? work : null;
+    return work || null;
   }
   // Each army takes its own stretch of the trench, in the order they stand along it.
   function cmdOccupy(work, wx, wy) {
@@ -2784,7 +2793,8 @@
   }
   const escapeText = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
   function statsHtml(final) {
-    const stats = Sim.battleStats(sim), you = stats.lost[mySide], them = stats.lost[enemySide()], open = final || showEnemyNumbers;
+    // The enemy's strength, reinforcements, points and best units come in the view only once the battle is over.
+    const stats = Sim.battleStats(sim), you = stats.lost[mySide], them = stats.lost[enemySide()], open = final;
     const num = n => Math.round(n).toLocaleString('en-US');
     const hidden = '<span class="small">hidden</span>';
     const row = (label, a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + label + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
@@ -3141,13 +3151,16 @@
     if (heldKeys.has('arrowdown') || heldKeys.has('s')) cam.y += panStep;
     if (heldKeys.size) clampCam();
 
-    if (!paused && sim.winner === null) {
+    if (!paused && battle.winner === null) {
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
-      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(sim, DT); runQueues(); pendingTime -= DT; steps++; }
+      // Only here, and in sendOrder, is the real battle touched: the computer's turn, then a tick of the rules.
+      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
       if (steps === 16) pendingTime = 0;
+      refreshShown();
+      if (steps) runQueues();
       if (sim.winner !== null) endGame();
-    }
+    } else refreshShown();
     while (eventCursor < sim.events.length) logEvent(sim.events[eventCursor++]);   // also while paused: orders given then report at once
     draw(now);
     hudClock += elapsed;
@@ -3170,5 +3183,6 @@
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.
+  window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();

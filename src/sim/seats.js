@@ -60,6 +60,7 @@
     planeHome:    { unit: 'plane', run: (sim, side, plane) => planeHome(sim, plane) },
     planDrop:     { unit: 'any',   run: (sim, side, unit) => planDrop(sim, unit.id) },
     buy:          { run: (sim, side, none, order, seat) => {
+      if (!ownKey(COSTS, order.item)) return null;                  // only things the store sells
       const bought = buy(sim, side, order.item);
       if (bought) bought.seat = seat;
       return bought;
@@ -67,6 +68,7 @@
     planOffensive: { run: (sim, side, none, order, seat) => {
       // Every unit named in the plan must be the seat's own.
       const spec = order.spec || {};
+      if (spec.barrage != null && !ownKey(BARRAGES, spec.barrage)) return { ok: false, why: 'No such barrage' };
       const named = [].concat(spec.assault || [], spec.guns || [], spec.follow != null ? [spec.follow] : [], spec.scout != null ? [spec.scout] : []);
       if (named.some(id => !commands(sim, seat, unitById(sim, id)))) return { ok: false, why: 'Only your own units can take part' };
       return planOffensive(sim, side, spec);
@@ -75,6 +77,8 @@
     planGo:       { run: (sim, side, none, order) => planGo(sim, side, order.plan) },
     planCancel:   { run: (sim, side, none, order) => planCancel(sim, side, order.why, order.plan) },
   };
+  // A name that really is one of the table's own entries (not 'constructor' and the like).
+  const ownKey = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
   const KIND_OK = { army: unit => !!unit.dots, gun: unit => !!unit.gun, plane: unit => !!unit.plane, any: () => true };
 
   // The one front door for orders. seat: who is giving it. order: { type, unit (an id), ...what the order needs }.

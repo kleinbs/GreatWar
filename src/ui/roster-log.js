@@ -55,16 +55,8 @@
     return unit.x != null ? { x: unit.x, y: unit.y } : null;
   }
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
-  // An enemy event reaches the log only if you could see the unit it happened to.
-  function witnessed(ev) {
-    if (ev.side === mySide) return true;
-    if (ev.secret) return false;                          // the enemy's plans are its own: you see only the shells
-    if (ev.town != null) return canSee(ev.x, ev.y);
-    const unit = [...sim.armies, ...sim.guns, ...sim.planes].filter(candidate => candidate.side === ev.side && ev.text.includes(candidate.name)).sort((first, second) => second.name.length - first.name.length)[0];
-    return !!unit && sim.time - (lastSeen.get(unit.id) || -99) < 2.5;
-  }
+  // The view carries only the events this side may know of: its own, and the enemy's it witnessed (sim/view.js).
   function logEvent(ev) {
-    if (!witnessed(ev)) return;
     const text = (ev.plain ? '' : ev.side === mySide ? 'your ' : 'enemy ') + ev.text;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
     addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });

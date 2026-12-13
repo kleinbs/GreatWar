@@ -306,6 +306,13 @@
     const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!net || !perRoad) return null;
     sim.cutRoadsFor = sim.cutRoadsFor || [null, null];
     const cached = sim.cutRoadsFor[side]; if (cached && cached.at === sim.supplyAt && cached.net === net) return cached.cut;
+    const cut = workOutCutRoads(sim, side);
+    sim.cutRoadsFor[side] = { at: sim.supplyAt, net, cut };
+    return cut;
+  }
+  // The same, worked out afresh and changing nothing in the battle (the fogged view keeps its own cache).
+  function workOutCutRoads(sim, side) {
+    const net = sim.net, perRoad = sim.netSupply[side];
     const count = net.xs.length, cut = new Uint8Array(count);
     const theirs = new Set(sim.lanes.filter(lane => lane.kind === 'engineer' && lane.side === 1 - side).map(lane => 'l' + lane.id));
     const lines = sim.armies.filter(army => army.alive && !army.charge && army.body.length);
@@ -318,7 +325,6 @@
       }
       if (own < enemy) cut[i] = 1;
     }
-    sim.cutRoadsFor[side] = { at: sim.supplyAt, net, cut };
     return cut;
   }
   // The way along the roads from a main road's head on this side's edge to a road point, as a list of points.

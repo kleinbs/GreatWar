@@ -96,7 +96,6 @@
       }
     }
   }
-  const townSeen = new Map();          // who you last saw holding each town
   // (Brian 12-09) Shellfire knocks buildings down (the rules keep the buildings: sim/buildings.js). You see a ruin
   // only once you have eyes on it: till then the building stands as you last saw it.
   const ruinsSeen = new Set();          // fallen buildings you have seen
@@ -145,9 +144,9 @@
     const onePixel = 1 / cam.scale;
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
     for (const town of [...sim.towns, ...loneDepots]) {
-      // Your own towns you always know about, losing one too (the log tells you), so a lost town under fog no longer says "yours".
-      if (town.owner === mySide || townSeen.get(town.id) === mySide || canSee(town.x, town.y)) townSeen.set(town.id, town.contested ? -2 : town.owner);     // -2: contested
-      const owner = townSeen.has(town.id) ? townSeen.get(town.id) : -1;
+      // Who holds it as you know it (sim/view.js): your own towns always, losing one too (the log tells you), so a lost
+      // town under fog no longer says "yours"; the enemy's as you last saw them.
+      const owner = town.contested ? -2 : town.owner;     // -2: contested
       // Streets and blocks of buildings, laid out along the road (and the railway, at a junction).
       const layout = ground && !town.isDepot ? Sim.townLayout(sim, town) : null;
       if (ground) {

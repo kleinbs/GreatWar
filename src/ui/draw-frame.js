@@ -192,7 +192,7 @@
     }
     if (armed === 'fallback' && hover) {
       const w = Sim.workAt(sim, hover.x, hover.y, 110), size = 1 / cam.scale;
-      if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel);
+      if (w) drawTrench(w, 1, 0.95, COLOURS.sel);
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
     drawJobPreview();
@@ -211,7 +211,7 @@
         ctx.fillStyle = '#fff2b0'; ctx.fillText('Right click: occupy trench', label.x, label.y - 34 * size); ctx.textAlign = 'start';
       }
     }
-    if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w && workSeen.has(w.id)) drawTrench(w, 1, 0.95, COLOURS.sel); }
+    if (armed === 'dig' && hover) { const w = Sim.workAt(sim, hover.x, hover.y); if (w) drawTrench(w, 1, 0.95, COLOURS.sel); }
     // March and dig: show where each trench would be laid before the click.
     if (armed === 'dig' && hover) {
       const list = selectedArmies();
