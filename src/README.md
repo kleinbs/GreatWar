@@ -47,6 +47,37 @@ the east side against the computer, which tests all of this in single player.
 The old order functions are still exported for the headless checks, but new UI and AI code should
 only use `Sim.command`.
 
+## The view: what one side may know (`sim/view.js`)
+
+`Sim.viewFor(sim, side, memory)` returns plain JSON-safe data holding only what that side may know
+at this moment; `Sim.applyView(target, view)` merges it into a battle copy made with
+`Sim.create(seed)` so the drawing and helper code can read it as if it were a battle. This is what a
+network game sends each client. `viewFor` never changes the battle (the fingerprint shows it).
+
+- **Own units** (armies, batteries, aircraft, trains, convoys, offensives): every field except the
+  computer's notes and the rules' scratch fields (`ai`, `intel`, `trail`, `px`, `pending`, ...).
+- **Enemy units**: only while in this side's sight, and only what can be seen from outside: where
+  they are, their shape, whether they are dug in, firing, charging or running. Never their orders,
+  plans, points, fall-back lines, supply, stamina or true numbers. An enemy army sends only the men
+  that stand in sight. A unit that leaves sight drops out of the view (one dead stub is sent so the
+  UI can let go of it).
+- **Map state**: towns and depots as last seen, bridges as known, enemy trench works and broken
+  roads as last seen, enemy engineer roads only where seen, shell craters, corpses, ruins and
+  burnt forest only where seen, the side's own sight grid (`sight`), and the cut roads.
+- **Events and reports**: only the ones this side witnessed, each with a stable index `i`.
+- At the end of the match (`winner` set) everything is revealed.
+
+`memory` is an object the caller keeps per viewer (start with `{}`, and start again with `{}` on a
+reconnect): it lets the view leave out what has not changed and remember what the side saw before.
+`applyView` keeps every unit the same object while its id stays in the view, so selections survive.
+
+**The UI reads only the shown view, never the battle.** In `ui/begin.js` the real battle is
+`battle`, touched only by the main loop (`Sim.step`, the computer) and `sendOrder`; `sim` is the
+shown view, rebuilt by `refreshShown()` after each step and each order. Single player works the same
+way as a network game will. `?wire=1` sends each view through `JSON.stringify` and `JSON.parse` to
+prove it survives the wire. `node checks13/view-leaks.js . 600 1 2 3` checks that no view carries
+what the side must not know.
+
 ## Where things live
 
 - **Tuning numbers:** all in `sim/tuning.js` (the `C` block). Change balance there first.
@@ -69,12 +100,18 @@ only use `Sim.command`.
    `Sim.command` (and later over the network). `sim/end.js`: export any queries the UI needs.
 6. New `ui/tanks.js` to draw it (call it from `draw()` in `ui/draw-frame.js`) and, if needed,
    `ai/tanks.js` for the computer. List both in `files.json`.
+7. `sim/view.js`: add its entry to the view, saying which fields the owner sees and which fields
+   an enemy sees while the unit is in sight (only what can be seen from outside, never orders or
+   plans), teach `applyView` to merge it, and add it to `checks13/view-leaks.js`. The UI draws it
+   from the view, never from the battle, and gives its orders only through `sendOrder`.
 
 ## Checks
 
 - `node test.js aivai|turtle|rush|idle` — headless matches.
 - `node cross.js` — lines and trenches never cross the enemy.
 - `node review-checks.js`, `checks3/`, `checks4/`, `checks5/` — targeted rule checks.
+- `node checks13/view-leaks.js . 600 1 2 3` — no side's view carries enemy orders, plans, unseen units,
+  unseen marks or unwitnessed events; the view survives JSON; making views does not change the battle.
 - `node fingerprint.js [dir] [seeds] [seconds]` — hashes the battle state every 60 s for fixed
   seeds. Run it before and after a change that should not alter play (a refactor); the outputs
   must match exactly. It hashes values only, so renaming a field or variable keeps the hash. It leaves

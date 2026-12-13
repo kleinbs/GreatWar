@@ -39,7 +39,7 @@
     if (!armies.length || armies.every(army => army.entrenched || army.leaving > 0)) return null;
     if (armyAt(point.x, point.y, enemySide()) || gunAt(point.x, point.y, enemySide())) return null;     // an enemy under the mouse means attack
     const work = Sim.workAt(sim, point.x, point.y, Math.max(22, 14 / cam.scale));
-    return work && workSeen.has(work.id) ? work : null;
+    return work || null;
   }
   // Each army takes its own stretch of the trench, in the order they stand along it.
   function cmdOccupy(work, wx, wy) {

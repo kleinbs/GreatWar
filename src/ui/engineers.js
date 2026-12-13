@@ -1,25 +1,15 @@
   // FILE ui/engineers.js : drawing side roads, engineer roads, broken stretches, depot state and engineer jobs; the engineer orders.
   /* ---------- side roads, breaks and engineers ---------- */
-  const laneSeen = new Map();          // enemy engineer road id -> which of its points you have seen
-  const breakSeen = new Set();         // broken stretches you have seen
   const roadStroke = (points, count) => { ctx.beginPath(); for (let i = 0; i < count; i++) i ? ctx.lineTo(points[i].x, points[i].y) : ctx.moveTo(points[i].x, points[i].y); };
   // Side roads under the main roads' colours, a little narrower. Engineer roads still being laid show the rest of
-  // their way dashed (your own only); the enemy's show only as far as you have seen them.
+  // their way dashed (your own only); of the enemy's the view holds only the stretches you have seen, each its own piece.
   function drawLanes() {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const lane of sim.lanes) {
       const built = Math.min(lane.pts.length, Math.floor(lane.built + 1e-6));
       let points = lane.pts, count = built;
       if (lane.kind === 'engineer' && lane.side !== mySide) {
-        let seenAt = laneSeen.get(lane.id); if (!seenAt || seenAt.length !== lane.pts.length) { const fresh = new Uint8Array(lane.pts.length); if (seenAt) fresh.set(seenAt.subarray(0, Math.min(seenAt.length, fresh.length))); seenAt = fresh; laneSeen.set(lane.id, seenAt); }
-        for (let i = 0; i < built; i++) if (!seenAt[i] && canSee(lane.pts[i].x, lane.pts[i].y)) seenAt[i] = 1;
-        // Draw the seen stretches only.
-        for (let i = 0; i < built; i++) {
-          if (!seenAt[i]) continue;
-          let j = i; while (j + 1 < built && seenAt[j + 1]) j++;
-          if (j > i) { const part = points.slice(i, j + 1); roadStroke(part, part.length); ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = 'rgba(214,198,150,0.85)'; ctx.lineWidth = 3.2; ctx.stroke(); }
-          i = j;
-        }
+        if (count >= 2) { roadStroke(points, count); ctx.strokeStyle = 'rgba(122,100,62,0.5)'; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = 'rgba(214,198,150,0.85)'; ctx.lineWidth = 3.2; ctx.stroke(); }
         continue;
       }
       if (count >= 2) {
@@ -36,19 +26,19 @@
   }
   // (Brian 12-10) Your roads that are cut off from your supply glow a soft, pulsing red. Only your own: the map never
   // shows which of the enemy's roads are cut.
+  // The view carries them worked out in the battle, as segments (sim.cutSegments: x1, y1, x2, y2, ...).
   function drawCutRoads(now) {
-    const cut = Sim.cutRoads(sim, mySide), net = sim.net; if (!cut || !cut.includes(1)) return;
+    const cut = sim.cutSegments; if (!cut || !cut.length) return;
     const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 / C.CUT_ROAD_PULSE);
     ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
-    for (let i = 0; i < cut.length; i++) if (cut[i]) for (const next of net.links[i]) if (next > i && cut[next] && net.keys[next] === net.keys[i]) { ctx.moveTo(net.xs[i], net.ys[i]); ctx.lineTo(net.xs[next], net.ys[next]); }
+    for (let k = 0; k + 3 < cut.length; k += 4) { ctx.moveTo(cut[k], cut[k + 1]); ctx.lineTo(cut[k + 2], cut[k + 3]); }
     ctx.strokeStyle = 'rgba(214,48,38,' + (0.05 + 0.13 * pulse).toFixed(3) + ')'; ctx.lineWidth = 13; ctx.stroke();
     ctx.strokeStyle = 'rgba(232,70,56,' + (0.08 + 0.17 * pulse).toFixed(3) + ')'; ctx.lineWidth = 4.5; ctx.stroke();
     ctx.restore();
   }
-  // Broken stretches: torn-up road, craters and spoil, once you have seen them.
+  // Broken stretches: torn-up road, craters and spoil (the view holds your own and the enemy's you have seen).
   function drawBreaks() {
     for (const roadBreak of sim.breaks) {
-      if (!breakSeen.has(roadBreak.id)) { if (roadBreak.side === mySide || canSee(roadBreak.x, roadBreak.y)) breakSeen.add(roadBreak.id); else continue; }
       let seed = roadBreak.id * 977;
       const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       ctx.fillStyle = 'rgba(86,70,48,0.85)'; ctx.beginPath(); ctx.ellipse(roadBreak.x, roadBreak.y, C.BREAK_LEN / 2, 17, 0, 0, 7); ctx.fill();

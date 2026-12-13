@@ -1,7 +1,9 @@
   // FILE ui/draw-units.js : army status text, trenches, wire and bunkers.
   /* ---------- drawing ---------- */
+  // An enemy army's orders and timers are its own: of the enemy you see only what it is doing.
   function stateText(army) {
-    if (army.rout) return 'Retreating, out of control for ' + Math.max(1, Math.ceil(army.rout.until - sim.time)) + ' s';
+    if (army.rout) return army.rout.until == null ? 'Retreating' : 'Retreating, out of control for ' + Math.max(1, Math.ceil(army.rout.until - sim.time)) + ' s';
+    if (army.mode === 'column' && army.side !== mySide) return 'In column';
     if (army.mode === 'column') return army.withdraw ? 'Withdrawing' : army.order && army.order.entrench ? 'Marching to entrench' : army.order ? 'Marching in column' : 'Halted in column';
     if (army.charge) return army.charge.phase === 'advance' ? 'Charging over open ground' : army.charge.phase === 'melee' ? 'Fighting at the enemy line' : army.charge.phase === 'take' ? 'Holding the trench it has taken' : 'Falling back to its own line';
     if (army.leaving > 0) return 'Leaving trenches';
@@ -9,7 +11,7 @@
     if (army.digging && army.digAt) return 'Moving up to dig in';
     if (army.digging) return 'Digging in ' + Math.round(army.dig * 100) + '%';
     if (army.formed < 0.9) return 'Deploying ' + Math.round(army.formed * 100) + '%';
-    if (army.firing) return army.order ? 'Advancing in line' : 'Engaged';
+    if (army.firing) return army.order ? 'Advancing in line' : 'Engaged';     // an enemy army carries no order: 'Engaged'
     return 'Deployed in line';
   }
   const shortState = army => army.mode === 'column' ? '' : army.charge ? (army.charge.phase === 'retreat' ? 'falling back' : army.charge.phase === 'take' ? 'trench taken' : 'charging') : army.entrenched ? (army.trench < 0.95 ? 'trench ' + Math.round(army.trench * 100) + '%' : 'dug in') + (army.suppression >= 0.4 ? ' · pinned down' : '') : army.digging ? 'digging' : army.formed < 0.9 ? 'deploying' : '';
@@ -73,11 +75,10 @@
     }
     ctx.globalAlpha = 1;
   }
-  // Old trenches nobody is in: shown once you have seen them, darker and empty, with whatever wire and bunkers are left.
-  const workSeen = new Set();
+  // Old trenches nobody is in, darker and empty, with whatever wire and bunkers are left. The view holds your own and
+  // the enemy's you have seen, as you last saw them (sim/view.js).
   function drawWorks() {
     for (const work of sim.works) {
-      if (!workSeen.has(work.id)) { if (work.side === mySide || canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = Sim.closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); })) workSeen.add(work.id); else continue; }
       ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
       drawFort(work, work.wire, work.bunker, 0.8);
     }

@@ -3,7 +3,8 @@
 
   // What one side can see, as a grid of squares: 1 = in sight. Every army, battery and aircraft in the air sees a
   // circle round it. An army touching a road also sees that road, and a strip either side, all the way back to its base.
-  function vision(sim, side, out) {
+  // pure: leave the battle untouched (the fogged view, sim/view.js, works out a side's sight without changing anything).
+  function vision(sim, side, out, pure) {
     const cellSize = C.VIS_CELL, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
     // 1 = in sight, but not into thick woods; 2 = close enough to see into woods too.
     const grid = out && out.v.length === cols * rows ? out.v.fill(0) : new Uint8Array(cols * rows);
@@ -23,8 +24,7 @@
     for (const place of sim.towns || []) if (holderOf(place) === side) stamp(place.x, place.y, townSight(place));
     for (const place of sim.depots || []) if (holderOf(place) === side) stamp(place.x, place.y, C.VIS_TOWN);
     for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
-    sim.roadSight = sim.roadSight || [[], []];
-    sim.roadSight[side] = sim.roads.map(road => {
+    const roadReach = sim.roads.map(road => {
       // The furthest forward point where one of this side's armies touches the road.
       let reach = null;
       for (const army of sim.armies) if (army.alive && army.side === side) for (const point of army.body) {
@@ -33,6 +33,7 @@
       if (reach !== null) for (let x = side === 0 ? 0 : C.W; side === 0 ? x <= reach : x >= reach; x += side === 0 ? cellSize / 2 : -cellSize / 2) stamp(x, roadY(road, x), C.VIS_ROAD);
       return reach;
     });
+    if (!pure) { sim.roadSight = sim.roadSight || [[], []]; sim.roadSight[side] = roadReach; }
     // Enemies firing from the woods give themselves away to anyone who can see that far.
     const show = (x, y) => { const i = Math.floor(x / cellSize), j = Math.floor(y / cellSize); if (i >= 0 && j >= 0 && i < cols && j < rows && grid[j * cols + i] === 1) grid[j * cols + i] = 2; };
     for (const army of sim.armies) if (army.alive && army.side !== side && army.firing) for (const dot of army.dots) show(dot.x, dot.y);

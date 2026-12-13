@@ -28,6 +28,7 @@
   "sim/aircraft.js",
   "sim/fog.js",
   "sim/seats.js",
+  "sim/view.js",
   "sim/step.js",
   "sim/end.js"
  ],

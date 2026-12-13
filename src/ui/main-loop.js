@@ -11,13 +11,16 @@
     if (heldKeys.has('arrowdown') || heldKeys.has('s')) cam.y += panStep;
     if (heldKeys.size) clampCam();
 
-    if (!paused && sim.winner === null) {
+    if (!paused && battle.winner === null) {
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
-      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(sim, DT); runQueues(); pendingTime -= DT; steps++; }
+      // Only here, and in sendOrder, is the real battle touched: the computer's turn, then a tick of the rules.
+      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
       if (steps === 16) pendingTime = 0;
+      refreshShown();
+      if (steps) runQueues();
       if (sim.winner !== null) endGame();
-    }
+    } else refreshShown();
     while (eventCursor < sim.events.length) logEvent(sim.events[eventCursor++]);   // also while paused: orders given then report at once
     draw(now);
     hudClock += elapsed;
@@ -40,5 +43,6 @@
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
   requestAnimationFrame(frame);
-  window.__game = { cam, AI, get sim() { return sim; }, get ai() { return ai; }, centreOn, refreshAll: () => { refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.
+  window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();

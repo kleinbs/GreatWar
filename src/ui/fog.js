@@ -2,11 +2,11 @@
   /* ---------- fog of war ---------- */
   let vision = null, visionAt = -1, fogCanvas = null;
   const spottedIds = new Set();             // enemy units you can see this frame
-  const lastSeen = new Map();         // when each enemy unit was last in sight
   const canSee = (x, y) => !vision || Sim.seen(vision, x, y);
+  // What you can see comes with the view (sim.viewSight): the page never works out sight from the battle itself.
   function updateFog() {
-    if (vision && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
-    visionAt = sim.time; vision = Sim.vision(sim, mySide, vision);
+    if (vision === sim.viewSight && Math.abs(sim.time - visionAt) < 0.2 && visionAt <= sim.time) return;
+    visionAt = sim.time; vision = sim.viewSight;
     if (!fogCanvas || fogCanvas.width !== vision.nx) { fogCanvas = document.createElement('canvas'); fogCanvas.width = vision.nx; fogCanvas.height = vision.ny; }
     const sheet = fogCanvas.getContext('2d'), pixels = sheet.createImageData(vision.nx, vision.ny);
     // Soften the edge: each square's fog is the average of the squares round it, twice over.
@@ -29,15 +29,16 @@
   // The ghost goes at once when that spot is seen again, or when the unit itself is spotted.
   const GHOST_LIFE = 60;                // seconds of battle time for a ghost to fade away
   const ghosts = new Map();             // unit id -> { name, side, pts, x, y, t, kind }
-  let spottedBefore = new Set();
+  // The enemy units in sight last frame, by id. A unit that leaves the view is gone from sim's lists, but its object
+  // still holds where it was last seen.
+  let spottedBefore = new Map();
   function snapshot(unit) {
     const points = unit.dots ? unit.dots.filter((_, i) => i % 2 === 0).map(dot => ({ x: dot.x, y: dot.y })) : [{ x: unit.x, y: unit.y }];
     let x = 0, y = 0; points.forEach(point => { x += point.x; y += point.y; });
     return { name: unit.name, side: unit.side, pts: points, x: x / points.length, y: y / points.length, t: sim.time, kind: unit.plane ? 'plane' : unit.gun ? 'gun' : 'army', engineer: !!unit.engineer };
   }
   function updateGhosts() {
-    const units = [...sim.armies, ...sim.guns, ...sim.planes];
-    for (const id of spottedBefore) if (!spottedIds.has(id)) { const unit = units.find(candidate => candidate.id === id); if (unit && unit.alive) ghosts.set(id, snapshot(unit)); }
+    for (const [id, unit] of spottedBefore) if (!spottedIds.has(id) && unit.alive) ghosts.set(id, snapshot(unit));
     for (const [id, ghost] of ghosts) {
       if (spottedIds.has(id) || sim.time - ghost.t > GHOST_LIFE || sim.time < ghost.t) { ghosts.delete(id); continue; }
       // Seen again: most of the ghost's ground is back in sight.
@@ -45,7 +46,8 @@
       for (let i = 0; i < ghost.pts.length; i += step) if (canSee(ghost.pts[i].x, ghost.pts[i].y)) seen++;
       if (seen > sampleCount * 0.5) ghosts.delete(id);
     }
-    spottedBefore = new Set(spottedIds);
+    spottedBefore = new Map();
+    for (const list of [sim.armies, sim.guns, sim.planes]) for (const unit of list) if (spottedIds.has(unit.id)) spottedBefore.set(unit.id, unit);
   }
   function drawGhosts(dot) {
     for (const ghost of ghosts.values()) {
@@ -77,7 +79,6 @@
     for (const army of sim.armies) if (army.alive && army.side !== mySide) { for (let i = 0; i < army.dots.length; i += 4) if (canSee(army.dots[i].x, army.dots[i].y)) { spottedIds.add(army.id); break; } }
     for (const gun of sim.guns) if (gun.alive && gun.side !== mySide && canSee(gun.x, gun.y)) spottedIds.add(gun.id);
     for (const plane of sim.planes) if (plane.alive && plane.side !== mySide && canSee(plane.x, plane.y)) spottedIds.add(plane.id);
-    for (const id of spottedIds) lastSeen.set(id, sim.time);
     updateGhosts();
   }
   const shown = unit => unit.side === mySide || spottedIds.has(unit.id);

@@ -17,7 +17,8 @@
   }
   const escapeText = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
   function statsHtml(final) {
-    const stats = Sim.battleStats(sim), you = stats.lost[mySide], them = stats.lost[enemySide()], open = final || showEnemyNumbers;
+    // The enemy's strength, reinforcements, points and best units come in the view only once the battle is over.
+    const stats = Sim.battleStats(sim), you = stats.lost[mySide], them = stats.lost[enemySide()], open = final;
     const num = n => Math.round(n).toLocaleString('en-US');
     const hidden = '<span class="small">hidden</span>';
     const row = (label, a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + label + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
