@@ -1,0 +1,104 @@
+# The game server
+
+A small Node program that runs multiplayer battles. The page stays a static page on GitHub Pages; when two
+people play each other, both pages connect here. The server runs the battle with the game's own rules (the
+built `src/sim.js` and `src/ai.js`, loaded the way `src/fingerprint.js` loads them), one battle per room, at
+30 ticks a second, plays any computer seat with the game's own computer opponent, carries out the orders
+each player sends (only for their own seat's units), and sends each player what their side may see about
+10 times a second. The wire protocol is in [PROTOCOL.md](PROTOCOL.md).
+
+## Run it on your computer
+
+Needs Node 18 or newer, and the game built (`src/sim.js` and `src/ai.js` exist; `cd src && sh build.sh`
+rebuilds them).
+
+```sh
+cd server
+npm install
+node index.js
+```
+
+It listens on port 8080: `http://localhost:8080/health` answers
+`{"ok":true,"version":"0.7.2-alpha","rooms":0}`. The server reads the version from `src/VERSION`, and
+turns away a page of any other version with "refresh the page to update", so rebuild and restart the
+server whenever the version changes.
+
+## Files
+
+- `index.js`: the HTTP server (`/health`, `/stats`), the WebSocket, the checks at the door (allowed pages,
+  connections per address, message size and rate) and the hello with its version check.
+- `rooms.js`: rooms, codes, players and seats, the lobby, ready and countdown, starting and ending battles,
+  orders and pause, closing idle rooms.
+- `battle.js`: one battle: the sim and computer players, the tick loop with catch-up, the views, the end.
+- `protocol.js`: reading and checking client messages and orders; rate limits.
+- `codes.js`: room codes and rejoin tokens. `settings.js`: every limit and timing, from the environment.
+- `game-code.js`: loads the built game rules into a sealed context for each room.
+- `view-shim.js`: a stand-in for `Sim.viewFor` until the game has one. Delete it when it does.
+- `test/two-clients.js`, `test/load.js`, `test/helpers.js`: the tests below.
+
+## Environment variables
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | 8080 | Port to listen on (0 = any free port; the log says which). |
+| `ALLOWED_ORIGINS` | `https://kleinbs.github.io` | Comma-separated web pages allowed to connect (`*` = any). |
+| `ALLOW_LOCAL_ORIGINS` | on | `0` refuses pages on localhost / 127.0.0.1 and pages opened from a file. |
+| `TRUST_PROXY` | off | `1` takes the player's address from `Fly-Client-IP` or `X-Forwarded-For` (set it behind Fly.io). |
+| `MAX_ROOMS` | 8 | Rooms open at once. |
+| `MAX_CONNECTIONS_PER_IP` | 6 | Connections from one address. |
+| `MAX_MESSAGE_BYTES` | 16384 | Largest message a client may send. |
+| `ROOM_IDLE_SECONDS` | 600 | A room nobody does anything in for this long is closed. |
+| `ROOM_END_LINGER_SECONDS` | 60 | A finished battle closes this long after its end. |
+| `COUNTDOWN_SECONDS` | 3 | The countdown once everyone is ready. |
+| `LOG_EVERY_SECONDS` | 60 | How often each battle logs its tick and view numbers. |
+| `TEST_SPEEDS` | none | Tests only: extra speeds a room may use, e.g. `8,16`. |
+| `MEASURE_COMPUTER_VIEWS` | off | Tests only: build (not send) views for computer seats too, to measure their cost. |
+
+## How the page will connect
+
+The page finds the server from its address: `?server=wss://example.fly.dev` (or `?server=localhost:8080`
+for a server on your computer; a bare host name gets `wss://`, a localhost one `ws://`). Without it, the page
+will use the deployed server's address (to be filled in `DEFAULT_SERVER` in `src/ui/net.js` once it is
+deployed). An invite link is the page's address with `?room=CODE` (plus `?server=` when one was given):
+`Net.inviteLink(code)` makes it and `Net.roomFromAddress()` reads it back.
+
+The page's side of the protocol is `src/ui/net.js` (`Net.connect`, `Net.createRoom`, `Net.joinRoom`,
+`Net.setReady`, `Net.sendOrder`, and callbacks `Net.on.lobby`, `Net.on.start`, `Net.on.view`,
+`Net.on.end`, ...). To try it against a local server, open the page from `http://localhost` or as a file.
+
+## Tests
+
+```sh
+cd server
+node test/two-clients.js        # about 1.5 minutes; GAME_SECONDS=60 for a shorter one
+node test/load.js 4 60          # 4 computer-against-computer rooms at 1x for 60 s
+```
+
+`two-clients.js` starts the server on a free port and plays two scripted players against each other for
+three minutes of game time at 4x, giving ordinary orders by unit id (march, dig in, buy a battery, move it).
+It checks the version check, the allowed-pages check, bad and too-big messages, orders before the battle,
+orders for the enemy's units, unknown orders, strange fields, the order rate limit, pause (and orders while
+paused), that views come about 10 a second, that every view holds only the player's own units and enemy
+units inside that side's sight, that the battle goes on when one player drops, and `src/ui/net.js` itself
+against the server (when Node has a built-in WebSocket, Node 22). It exits non-zero if anything failed.
+`SHOW_SERVER_LOG=1` prints the server's log as it goes.
+
+`load.js` reports the server's CPU use, milliseconds a tick, and the bytes a second each player would get.
+
+## Load
+
+Measured on the development machine (Node 22), with the temporary view stand-in:
+
+- One 1x battle of two people: about 4 ms a tick, so about 12% of one core. The computer opponent adds
+  about 1 ms a tick for each computer seat. A 4x battle costs four times as much.
+- 4 computer-against-computer rooms at 1x for 60 s: about 80% of one core, 5.2 ms a tick on average
+  (worst single tick about 50 ms), 117 MB of memory.
+- Making a battle (`Sim.create`) takes about a third of a second, during which the other rooms wait and then
+  catch up (at most 10 ticks at once; a few ticks are dropped if they fell further behind).
+- A view is about 24 KB of JSON (8.5 KB once the socket deflates it), so about 240 KB a second a player
+  before deflate and about 80 KB a second after. Most of it is the position of every man (army `dots`);
+  the real `Sim.viewFor` should send less (for example dots only for armies in sight and rounded, or a
+  line's shape and count instead of every man for enemy armies).
+
+All battles share the server's one thread, so one core holds about 6 to 8 battles at 1x; `MAX_ROOMS`
+defaults to 8. More would need a battle per worker thread or more machines.

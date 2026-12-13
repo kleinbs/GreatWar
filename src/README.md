@@ -78,6 +78,15 @@ way as a network game will. `?wire=1` sends each view through `JSON.stringify` a
 prove it survives the wire. `node checks13/view-leaks.js . 600 1 2 3` checks that no view carries
 what the side must not know.
 
+## Network play (`../server/`, `ui/net.js`)
+
+Multiplayer runs on a small Node server in `server/` at the repo root (see `server/README.md` and the
+wire protocol in `server/PROTOCOL.md`). It loads the built `sim.js` and `ai.js`, so a rule change here
+changes the server too: rebuild, and restart the server, whenever `VERSION` changes. The server runs the
+battle; each player's page gets a view of what its side may see and sends its orders as the same plain
+`{ type, unit, ... }` data `Sim.command` takes. `ui/net.js` is the page's side of that protocol (`Net`);
+single player never uses it.
+
 ## Where things live
 
 - **Tuning numbers:** all in `sim/tuning.js` (the `C` block). Change balance there first.
