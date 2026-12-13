@@ -12,7 +12,7 @@
     if (heldKeys.size) clampCam();
 
     // A network game: the server runs the battle and its views come in through Net.on.view (ui/lobby.js).
-    if (networkGame) { /* nothing to run here */ }
+    if (networkGame) easeFrame(now);     // the server runs it; the men ease between its views (ui/smooth.js)
     else if (!paused && battle.winner === null) {
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
@@ -45,7 +45,7 @@
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
-  if (Net.roomFromAddress()) openLobby(Net.roomFromAddress());     // an invite link: ?room=CODE
+  startFromAddress();     // an invite link (?room=CODE), or a reload in the middle of a network battle (ui/lobby.js)
   requestAnimationFrame(frame);
   // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.
   window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get networkGame() { return networkGame; }, get mySide() { return mySide; }, get paused() { return paused; }, Net, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };

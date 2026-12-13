@@ -6,13 +6,23 @@
   // count refusals take it as done; the page says so if the server refuses (refusedOrder).
   const NETWORK_ORDER = Object.freeze({ network: true });
   const PLAYER_NAME_KEY = 'empireOfTheInfantry.playerName';     // localStorage: the name typed last time
-  const ROOM_KEY = 'empireOfTheInfantry.room';                  // sessionStorage: { code, token } to take a seat back (milestone 4)
+  const ROOM_KEY = 'empireOfTheInfantry.room';                  // sessionStorage: { code, token, player } of this tab's room, to take the seat back after a reload
+  const SEATS_KEY = 'empireOfTheInfantry.seats';                // localStorage: { CODE: [{ token, at }] }: seats this browser held, to take back from the invite link
+  const KEEP_SEATS_HOURS = 12, KEEP_SEAT_ROOMS = 6;                // how long, and for how many rooms, this browser keeps its seat tokens
+  // Coming back after a lost connection: this many tries, this far apart (the server waits a minute before the computer takes the seat).
+  const RECONNECT_TRIES = 20, RECONNECT_EVERY_MS = 3000;
   let lobbyRoom = null;          // the newest lobby message from the server
   let myPlayerId = null;         // this page's player number in the room
   let joiningCode = null;        // the room code from an invite link, until joined
   let countdownTicker = null;
   let networkEnded = false;      // the server has sent the end of the battle
-  let pausedBy = '';             // who paused a network battle
+  let matchState = null;         // the server's match state (speed, pause, pauses left, missing players, speed request): see server/PROTOCOL.md
+  let matchStateAt = 0;          // when it came (performance.now()): its countdowns count from then
+  let matchRules = null;         // the match rules from the start message (pauses each, longest pause, ...)
+  let reconnecting = null;       // { attempt } while the page tries to get its seat back after a lost connection
+  let rejoining = null;          // { code, fromInvite } while the lobby card asks the server for a seat back
+  let claimLater = false;        // the player chose to keep playing against the computer: the claim button stays small
+  let matchTicker = null;
   let leavingOnPurpose = false;  // this page closed the connection itself: no "connection lost"
   const ordersWaiting = new Map();   // unit id -> orders sent for it and not yet answered
   const answeredSince = new Set();   // unit ids whose orders were answered after the newest view (it may not show them yet)
@@ -72,7 +82,8 @@
   const SIDE_NAME = ['West (blue)', 'East (red)'];
 
   // inviteCode: the room code from an invite link, or null to make a new room.
-  function openLobby(inviteCode) {
+  // noRejoin: do not try to take back a seat this browser had in that room (it was just tried).
+  function openLobby(inviteCode, noRejoin) {
     setPaused(true);
     toggleStats(false); toggleKeys(false); toggleStore(false);
     $('newgame').hidden = true; $('intro').hidden = true; $('end').hidden = true; $('saveMap').hidden = true;
@@ -88,6 +99,7 @@
     $('lbGo').disabled = !canConnect;
     if (!canConnect) lobbyError('Network play is not available yet: there is no game server to connect to. To try it, run the server on your computer (see server/README.md) and open this page with ?server=localhost:8080 at the end of its address.');
     refreshBanner();
+    if (canConnect && joiningCode && !noRejoin && seatTokens(joiningCode).length) { rejoinFromLobby(joiningCode, seatTokens(joiningCode), true); return; }
     if (canConnect && !matchMedia('(pointer: coarse)').matches) $('lbName').focus();
   }
   function showRoom(inRoom) {
@@ -97,24 +109,80 @@
   async function lobbyGo() {
     const name = $('lbName').value.replace(/\s+/g, ' ').trim();
     if (!name) { lobbyError('Type your name first.'); $('lbName').focus(); return; }
-    saveName(name); lobbyError(''); lobbyStatus('Connecting to the game server…');
+    saveName(name); lobbyError('');
     $('lbGo').disabled = true;
-    try {
-      leavingOnPurpose = true;
-      await Net.connect(Net.serverAddress());
-    } catch (problem) {
-      $('lbGo').disabled = false; lobbyStatus('');
-      lobbyError(problem && problem.code === 'version' ? problem.message : 'Could not reach the game server. Check that it is running, and the address after ?server=.');
-      return;
-    } finally { leavingOnPurpose = false; }
+    if (!await connectFromLobby()) { $('lbGo').disabled = false; return; }
     lobbyStatus(joiningCode ? 'Joining…' : 'Making the room…');
     if (joiningCode) Net.joinRoom(joiningCode, name); else Net.createRoom(name, { seed: mapSeed, speed: 1 });
   }
+  // Connects for the lobby card, waking a sleeping server on the way. Says what went wrong and returns false if it could not.
+  async function connectFromLobby() {
+    lobbyStatus('Connecting to the game server…');
+    try {
+      leavingOnPurpose = true;
+      await Net.connectWaking(Net.serverAddress(), attempt => lobbyStatus('Waking the game server… it sleeps when nobody is playing and takes a few seconds to start' + (attempt > 1 ? ' (try ' + attempt + ')' : '') + '.'));
+      return true;
+    } catch (problem) {
+      lobbyStatus('');
+      lobbyError(problem && problem.code === 'version' ? Net.versionAdvice(problem) : 'Could not reach the game server. Try again in a minute' + (new URLSearchParams(location.search).get('server') ? ', and check the address after ?server=' : '') + '.');
+      return false;
+    } finally { leavingOnPurpose = false; }
+  }
+
+  /* the seats this browser holds: to take one back after a reload (this tab) or from the invite link (any tab) */
+  function savedRoom() { try { const saved = JSON.parse(sessionStorage.getItem(ROOM_KEY) || 'null'); return saved && saved.code && saved.token ? saved : null; } catch (err) { return null; } }
+  function savedSeats() {
+    try { const seats = JSON.parse(localStorage.getItem(SEATS_KEY) || '{}'); return seats && typeof seats === 'object' && !Array.isArray(seats) ? seats : {}; } catch (err) { return {}; }
+  }
+  function rememberSeat(code, token) {
+    const seats = savedSeats(), now = Date.now(), fresh = {};
+    seats[code] = [{ token, at: now }].concat((seats[code] || []).filter(entry => entry && entry.token !== token)).slice(0, 4);
+    // Only recent rooms, newest first: a token is no use once its room has closed.
+    Object.keys(seats).map(key => [key, (seats[key] || []).filter(entry => entry && now - entry.at < KEEP_SEATS_HOURS * 3600 * 1000)]).filter(([, list]) => list.length)
+      .sort((first, second) => second[1][0].at - first[1][0].at).slice(0, KEEP_SEAT_ROOMS).forEach(([key, list]) => { fresh[key] = list; });
+    try { localStorage.setItem(SEATS_KEY, JSON.stringify(fresh)); } catch (err) { /* not kept: the invite link then joins afresh */ }
+  }
+  const seatTokens = code => (savedSeats()[code] || []).map(entry => entry.token).filter(token => typeof token === 'string');
+  function forgetRoom(code) {
+    const seats = savedSeats(); delete seats[code];
+    try { localStorage.setItem(SEATS_KEY, JSON.stringify(seats)); const saved = savedRoom(); if (saved && saved.code === code) sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
+  }
+
+  // Asks for a seat back: after a reload (this tab's own seat, which may still look connected: takeOver) or from an
+  // invite link this browser had a seat in. The server answers with joined and start (or the lobby), or an error.
+  async function rejoinFromLobby(code, tokens, fromInvite) {
+    rejoining = { code, fromInvite };
+    $('lbGo').disabled = true; lobbyError('');
+    $('lbAbout').textContent = 'Taking your seat back in battle ' + code + '…';
+    if (!await connectFromLobby()) { rejoining = null; $('lbGo').disabled = false; return; }
+    lobbyStatus('Taking your seat back…');
+    Net.rejoin(code, tokens, savedName() || null, !fromInvite);
+  }
+  // The server would not give the seat back: an invite link joins as usual instead; a reload goes back to a new game.
+  function rejoinRefused(message) {
+    const attempt = rejoining; rejoining = null;
+    lobbyStatus(''); $('lbGo').disabled = false;
+    if (message.code === 'no-room' || message.code === 'bad-token') forgetRoom(attempt.code);
+    if (attempt.fromInvite && message.code !== 'no-room') { openLobby(attempt.code, true); if (message.code === 'in-use') lobbyError(message.message); return; }
+    try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
+    if (attempt.fromInvite) { openLobby(null, true); lobbyError(message.message || 'That battle is over.'); return; }
+    $('lobby').hidden = true; openNewGame();
+    toast(escapeText(message.code === 'no-room' ? 'Your last battle is no longer on the server: it has ended, or the server restarted.' : message.message || 'Could not take your seat back.'), 'red');
+  }
+  // At start-up: an invite link (?room=CODE) opens the lobby card, taking back a seat this browser had in it;
+  // a reload in the middle of a network battle takes this tab's seat back.
+  function startFromAddress() {
+    const code = Net.roomFromAddress(), saved = savedRoom();
+    if (code) { openLobby(code); return; }
+    if (saved && Net.serverAddress()) { openLobby(null, true); rejoinFromLobby(saved.code, [saved.token], false); }
+  }
+
   function leaveLobby() {
     leavingOnPurpose = true;
     Net.leave(); Net.close();
     leavingOnPurpose = false;
-    lobbyRoom = null; myPlayerId = null; joiningCode = null;
+    if (lobbyRoom) forgetRoom(lobbyRoom.code);
+    lobbyRoom = null; myPlayerId = null; joiningCode = null; rejoining = null;
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     $('lobby').hidden = true; showRoom(false);
     dropRoomFromAddress();
@@ -181,23 +249,35 @@
   }
 
   /* a network battle */
+  // message.rejoined: this page is taking its seat back (after a reload or a lost connection) and starts its copy of
+  // the map again from the seed; the server's next view tells it everything. message.over: the end follows at once.
   function startNetworkBattle(seed, seat, side, message) {
     clearInterval(countdownTicker);
     if (seat == null || side == null) { lobbyError('The battle has begun without you in a seat (watching a battle comes later).'); return; }
     $('lobby').hidden = true; showRoom(false); $('newgame').hidden = true; $('intro').hidden = true; $('end').hidden = true;
     dropRoomFromAddress();
-    networkEnded = false; pausedBy = ''; ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
+    const wasReconnecting = !!reconnecting;
+    networkEnded = false; reconnecting = null; rejoining = null; claimLater = false;
+    ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
     newGame(seed, { seat, side });
+    easeReset();
     started = true; introSeen = true;
-    const speedAt = SPEEDS.indexOf(message.speed); if (speedAt >= 0) speedIndex = speedAt;
-    showPaused(false);
-    const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
-    toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.', side === 0 ? 'blue' : 'red');
+    matchRules = message.rules || null;
+    takeMatch(message.match || { speed: message.speed, paused: false, pausesLeft: [], missing: [] });
+    clearInterval(matchTicker); matchTicker = setInterval(tickMatch, 500);
+    if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
+    else {
+      const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
+      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.', side === 0 ? 'blue' : 'red');
+    }
     refreshBar(); refreshBanner(); canvas.focus();
   }
   function takeView(view) {
     if (!networkGame || networkEnded) return;
+    // The men ease from where they are drawn now to where this view puts them (ui/smooth.js).
+    const shownBefore = easeCapture();
     Sim.applyView(sim, view);
+    easeBegin(shownBefore);
     answeredSince.clear();
     const now = performance.now();
     for (const [id, wanted] of attackWanted) {
@@ -209,74 +289,229 @@
   }
   function endNetworkBattle(message) {
     if (!networkGame || networkEnded) return;
+    easeCapture(); easeReset();
     const reveal = message.reveal && message.reveal[mySide];
     if (reveal) Sim.applyView(sim, reveal);
     if (sim.winner === null) sim.winner = message.winner;
-    networkEnded = true; showPaused(true);
+    networkEnded = true; reconnecting = null; clearInterval(matchTicker); hidePrompt();
+    try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }     // a reload now starts afresh
+    showPaused(true);
     endGame();
+    const claim = message.claimed;
+    if (claim) {
+      const minutes = Math.floor(sim.time / 60);
+      $('endBody').textContent = claim.side === mySide ? claim.absent + ' left the battle and did not come back, so you claimed the win after ' + minutes + ' min.'
+        : 'You were gone too long: ' + claim.by + ' claimed the win after ' + minutes + ' min.';
+    }
   }
-  // The battle is gone for this page (the connection dropped, or the server closed the room).
-  function lostBattle(why) {
+  // The battle is gone for this page: the server closed the room or restarted, or could not be reached again.
+  function lostBattle(title, why) {
     if (!networkGame || networkEnded) return;
-    networkEnded = true; showPaused(true);
-    $('endTitle').textContent = 'Connection lost';
-    $('endBody').textContent = why + ' The battle may go on on the server, but this page can no longer follow it (taking your seat back comes in a later version).';
+    networkEnded = true; reconnecting = null; clearInterval(matchTicker); hidePrompt();
+    showPaused(true);
+    try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
+    $('endTitle').textContent = title;
+    $('endBody').textContent = why;
     $('endStats').innerHTML = ''; $('endSame').hidden = true;
     $('end').hidden = false; refreshBar(); refreshBanner();
+  }
+  // The connection dropped in the middle of the battle: the server keeps the seat (paused for everyone, then played by
+  // the computer), so the page connects again and takes it back with its token. Nothing replays: it starts from the seed.
+  async function reconnectBattle() {
+    const saved = savedRoom();
+    if (!saved || !Net.serverAddress()) { lostBattle('Connection lost', 'The connection to the game server was lost.'); return; }
+    reconnecting = { attempt: 0 };
+    for (let attempt = 1; attempt <= RECONNECT_TRIES && reconnecting && networkGame && !networkEnded; attempt++) {
+      reconnecting.attempt = attempt; refreshBanner();
+      try {
+        leavingOnPurpose = true;
+        await Net.connect(Net.serverAddress());
+        leavingOnPurpose = false;
+        if (!reconnecting) return;
+        Net.rejoin(saved.code, [saved.token], savedName() || null, true);
+        return;                     // joined and start follow (or an error: rejoinLost)
+      } catch (problem) {
+        leavingOnPurpose = false;
+        if (problem && problem.code === 'version') { lostBattle('The game was updated', Net.versionAdvice(problem) + ' The battle could not go on across the update.'); return; }
+      }
+      await new Promise(resolve => setTimeout(resolve, RECONNECT_EVERY_MS));
+    }
+    if (reconnecting) lostBattle('Connection lost', 'Could not reach the game server again. Your army stays in the battle for a while, played by the computer.');
+  }
+  function rejoinLost(message) {
+    if (message.code === 'no-room') lostBattle('The battle was lost', 'The game server restarted, and the battle was lost with it. Sorry: battles are not kept through a restart yet.');
+    else lostBattle('Connection lost', message.message || 'The server would not give your seat back.');
   }
   // Out of the network game, back to a battle against the computer on this page.
   function leaveNetworkGame() {
     leavingOnPurpose = true;
     Net.leave(); Net.close();
     leavingOnPurpose = false;
-    networkGame = false; networkEnded = false; pausedBy = '';
+    if (lobbyRoom) forgetRoom(lobbyRoom.code);
+    try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
+    networkGame = false; networkEnded = false; reconnecting = null; matchState = null; clearInterval(matchTicker); hidePrompt();
     mySeat = addressSide; mySide = addressSide;
     lobbyRoom = null; myPlayerId = null;
-    ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
+    ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear(); easeReset();
     paused = true; $('endSame').hidden = false;
   }
-  // Pause and resume: in a network game a request to the server, which tells everyone.
+
+  /* the match rules: pauses, speed, missing players (the server decides; the page shows and asks) */
+  const secondsLeft = value => value == null ? null : Math.max(0, Math.ceil(value - (performance.now() - matchStateAt) / 1000));
+  const seatName = seat => { const entry = lobbyRoom && lobbyRoom.seats.find(other => other.seat === seat); return entry && entry.name ? entry.name : seat === mySeat ? 'you' : 'your opponent'; };
+  function takeMatch(state) {
+    if (!state) return;
+    matchState = state; matchStateAt = performance.now();
+    const speedAt = SPEEDS.indexOf(state.speed); if (speedAt >= 0) speedIndex = speedAt;
+    if (state.viewsPerSecond) easeExpect(1000 / state.viewsPerSecond);
+    showPaused(!!state.paused);
+    refreshPrompt();
+  }
+  function tickMatch() {
+    if (!networkGame || networkEnded || !matchState) return;
+    if (matchState.pause || matchState.proposal || matchState.missing.length || reconnecting) { refreshBanner(); refreshBar(); refreshPrompt(); }
+  }
+  const myPausesLeft = () => matchState && matchState.pausesLeft[mySeat] != null ? matchState.pausesLeft[mySeat] : 0;
+  const waitingFor = () => matchState ? matchState.missing.filter(gone => !gone.computer) : [];
+  // The banner over the map in a network game: { html, cls, first } (first: shown even over a mode's own hint).
+  function networkBanner() {
+    if (reconnecting) return { html: '<b>CONNECTION LOST</b>Connecting to the game server again' + (reconnecting.attempt > 1 ? ' (try ' + reconnecting.attempt + ')' : '') + '… the battle waits for you', cls: 'warn', first: true };
+    if (!matchState || !started) return null;
+    const waiting = waitingFor();
+    if (waiting.length) {
+      const gone = waiting[0], left = secondsLeft(gone.takeOverIn);
+      return { html: '<b>WAITING FOR ' + escapeText(gone.name).toUpperCase() + '</b>Their connection dropped · the battle is paused' + (left ? ' · the computer takes their army in ' + left + ' s' : ''), cls: 'warn', first: true };
+    }
+    const pause = matchState.pause;
+    if (pause) {
+      const mine = pause.seat === mySeat, endable = secondsLeft(pause.endableIn), ends = secondsLeft(pause.endsIn);
+      const others = (lobbyRoom ? lobbyRoom.seats : []).filter(seat => seat.kind === 'person' && seat.seat !== mySeat);
+      const left = 'pauses left: you ' + myPausesLeft() + others.map(seat => ', ' + escapeText(seat.name) + ' ' + (matchState.pausesLeft[seat.seat] != null ? matchState.pausesLeft[seat.seat] : 0)).join('');
+      return { html: '<b>PAUSED</b>by ' + (mine ? 'you' : escapeText(pause.by)) + ' · goes on by itself in ' + ends + ' s · ' + (mine || !endable ? (matchMedia('(pointer: coarse)').matches ? 'Resume ends it' : 'Space or Resume ends it') : 'you can end it in ' + endable + ' s') + ' · ' + left, cls: 'paused' };
+    }
+    return null;
+  }
+  // The Pause button's words in a network game.
+  function networkPauseLabel() {
+    if (networkEnded || !matchState) return 'Pause';
+    if (waitingFor().length) return 'Waiting…';
+    if (matchState.pause) { const endable = secondsLeft(matchState.pause.endableIn); return matchState.pause.seat !== mySeat && endable ? 'Resume in ' + endable + ' s' : 'Resume'; }
+    return myPausesLeft() ? 'Pause (' + myPausesLeft() + ')' : 'No pauses left';
+  }
+  // Pause and resume: in a network game a request to the server, which says yes (to everyone) or why not.
   function togglePause() {
     if (!networkGame) { setPaused(!paused); return; }
-    if (networkEnded) return;
-    Net.setPaused(!paused);
+    if (networkEnded || reconnecting || !matchState) return;
+    if (waitingFor().length) { toast('The battle waits for ' + escapeText(waitingFor()[0].name) + ' to come back.'); return; }
+    if (matchState.pause) {
+      const endable = secondsLeft(matchState.pause.endableIn);
+      if (matchState.pause.seat !== mySeat && endable) { toast('You can end ' + escapeText(matchState.pause.by) + '\'s pause in ' + endable + ' s.'); return; }
+      Net.setPaused(false); return;
+    }
+    if (!myPausesLeft()) { toast('You have used all ' + (matchRules ? matchRules.pauses : '') + ' of your pauses.'); return; }
+    Net.setPaused(true);
+  }
+  // A speed button or + / - in a network game: ask everyone (with nobody else at a screen it changes at once).
+  function proposeNetworkSpeed(speed) {
+    if (networkEnded || !matchState || speed === matchState.speed) return;
+    if (matchState.proposal) { toast('A speed change is already waiting for an answer.'); return; }
+    Net.proposeSpeed(speed);
+  }
+
+  // The small card under the banner: answer a speed request, or claim the win when the other side has left.
+  function refreshPrompt() {
+    const el = $('netPrompt');
+    if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
+    const proposal = matchState.proposal, absent = matchState.missing.find(gone => gone.claimable && gone.side !== mySide);
+    let html = '', kind = '';
+    if (proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
+      kind = 'speed';
+      html = '<span>' + escapeText(proposal.by) + ' asks to change the speed to <b>' + speedLabel(proposal.speed) + '</b> · ' + secondsLeft(proposal.endsIn) + ' s</span>' +
+        '<button type="button" class="primary" data-np="yes">Accept</button><button type="button" data-np="no">Decline</button>';
+    } else if (absent && !claimLater) {
+      kind = 'claim';
+      html = '<span>' + escapeText(absent.name) + ' has been gone for ' + Math.round((matchRules ? matchRules.claimWinAfter : 300) / 60) + ' minutes. Claim the win, or keep playing against the computer.</span>' +
+        '<button type="button" class="primary" data-np="claim">Claim the win</button><button type="button" data-np="later">Keep playing</button>';
+    } else if (absent) {
+      kind = 'claimSmall';
+      html = '<button type="button" data-np="claim" data-tip="' + escapeText(absent.name) + ' has left: end the battle as your win.">Claim the win</button>';
+    }
+    if (!html) { hidePrompt(); return; }
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    el.className = kind; el.hidden = false;
+  }
+  function hidePrompt() { const el = $('netPrompt'); if (el) { el.hidden = true; el.dataset.html = ''; } }
+  $('netPrompt').addEventListener('click', e => {
+    const choice = e.target.closest('[data-np]'); if (!choice) return;
+    const what = choice.dataset.np;
+    if (what === 'yes' || what === 'no') { Net.answerSpeed(what === 'yes'); if (matchState && matchState.proposal && what === 'yes') matchState.proposal.accepted.push(mySeat); }
+    else if (what === 'claim') Net.claimWin();
+    else if (what === 'later') claimLater = true;
+    refreshPrompt(); canvas.focus();
+  });
+
+  // What each match message says to this player (the state itself comes in message.match).
+  function matchNews(message) {
+    const mine = message.seat === mySeat, name = escapeText(message.name || message.by || 'A player');
+    switch (message.type) {
+      case 'paused':
+        if (message.reason === 'player' && message.paused) return toast(message.match.pause && message.match.pause.seat === mySeat ? 'You paused the battle (' + myPausesLeft() + ' pauses left).' : 'Paused by ' + escapeText(message.by) + '.', 'blue');
+        if (message.reason === 'time') return toast('The pause ran out: the battle goes on.', 'blue');
+        if (!message.paused) return toast('Resumed by ' + escapeText(message.by || 'a player') + '.', 'blue');
+        return;
+      case 'seatLeft': return mine ? null : toast(message.onPurpose ? name + ' has left the battle.' : name + '\'s connection dropped. The battle waits for them' + (matchRules ? ' for up to ' + matchRules.dropWaitSeconds + ' s' : '') + '.', 'red');
+      case 'takenOver': return mine ? null : toast(name + ' has not come back: the computer commands their army now, and the battle goes on.', 'red');
+      case 'seatBack': return mine ? null : toast(name + ' is back' + (message.fromComputer ? ' and has their army back from the computer.' : '.'), 'blue');
+      case 'claimable': return mine ? null : toast(name + ' has been gone a long time: you may claim the win, or keep playing against the computer.', 'blue');
+      case 'speedProposal': return message.seat === mySeat && message.match.proposal && message.match.proposal.accepted.length <= 1 ? toast('Asked to change the speed to ' + speedLabel(message.speed) + '. It changes when everyone accepts.', 'blue') : null;
+      case 'speedProposalEnded':
+        return toast(message.outcome === 'declined' ? (message.by ? escapeText(message.by) : 'Someone') + ' declined the change to ' + speedLabel(message.speed) + '.'
+          : message.outcome === 'lapsed' ? 'Nobody answered the change to ' + speedLabel(message.speed) + ' in time: the speed stays.' : 'The speed change was called off.', 'blue');
+      case 'speedChanged': return toast('The battle runs at ' + speedLabel(message.speed) + ' now.', 'blue');
+    }
   }
 
   /* what the server says */
   Net.on.joined = joined => {
     myPlayerId = joined.player; joiningCode = null;
-    try { sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code: joined.code, token: joined.token, player: joined.player })); } catch (err) { /* not kept: rejoining is milestone 4 */ }
+    try { sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code: joined.code, token: joined.token, player: joined.player })); } catch (err) { /* not kept: a reload cannot take the seat back */ }
+    rememberSeat(joined.code, joined.token);
     $('lbLink').value = Net.inviteLink(joined.code);
     $('lbAbout').textContent = joined.host ? 'Send the invite link to your friend. When you are both ready, the battle starts.' : 'You are in. Press Ready when you are.';
     dropRoomFromAddress();
-    lobbyError(''); showRoom(true);
+    lobbyError(''); lobbyStatus(''); rejoining = null; showRoom(true);
   };
   Net.on.lobby = room => { if (!$('lobby').hidden) showLobby(room); else lobbyRoom = room; };
   Net.on.countdown = seconds => { if (!$('lobby').hidden) showCountdown(seconds); };
-  Net.on.start = (seed, seat, side, message) => startNetworkBattle(seed, seat, side, message);
+  Net.on.start = (seed, seat, side, message) => {
+    // A page that took its seat back has no lobby of its own: the start's seat list names everyone.
+    if (message.seats) lobbyRoom = Object.assign({}, lobbyRoom || {}, { seats: message.seats, code: (lobbyRoom && lobbyRoom.code) || (savedRoom() || {}).code });
+    startNetworkBattle(seed, seat, side, message); };
   Net.on.view = view => takeView(view);
-  Net.on.paused = (isPaused, by) => {
-    if (!networkGame) return;
-    pausedBy = by || '';
-    showPaused(isPaused);
-    toast((isPaused ? 'Paused by ' : 'Resumed by ') + escapeText(pausedBy || 'a player') + '.', 'blue');
+  Net.on.match = message => {
+    if (!networkGame || networkEnded) return;
+    takeMatch(message.match);
+    matchNews(message);
+    refreshBar(); refreshBanner();
   };
-  Net.on.seatLeft = message => { if (networkGame) toast(escapeText(message.name || 'A player') + ' has left the battle. Their units stand where they are.', 'red'); };
   Net.on.end = message => endNetworkBattle(message);
   Net.on.closed = why => {
-    if (networkGame) { lostBattle(sentence(why || 'The server closed the room')); return; }
+    if (networkGame) { lostBattle(/restart/i.test(why || '') ? 'The battle was lost' : 'The battle is over', sentence(why || 'The server closed the room')); return; }
     if (!$('lobby').hidden) { showRoom(false); $('lbGo').disabled = false; myPlayerId = null; lobbyRoom = null; lobbyError(sentence(why || 'The room was closed')); }
   };
   Net.on.close = () => {
     if (leavingOnPurpose) return;
-    if (networkGame) { lostBattle('The connection to the game server was lost.'); return; }
+    if (networkGame && !networkEnded) { if (!reconnecting) reconnectBattle(); return; }
     if (!$('lobby').hidden) {
       showRoom(false); $('lbGo').disabled = !Net.serverAddress(); lobbyStatus('');
       if (myPlayerId != null) lobbyError('The connection to the game server was lost.');     // before joining, the refusal already said why
-      myPlayerId = null; lobbyRoom = null;
+      myPlayerId = null; lobbyRoom = null; rejoining = null;
     }
   };
   Net.on.error = message => {
+    if (networkGame && reconnecting && ['no-room', 'bad-token', 'in-use'].includes(message.code)) { rejoinLost(message); return; }
+    if (rejoining && ['no-room', 'bad-token', 'in-use', 'started', 'room-full'].includes(message.code)) { rejoinRefused(message); return; }
+    if (message.match && networkGame) takeMatch(message.match);
     if (!$('lobby').hidden) {
       lobbyStatus('');
       if (['no-room', 'started', 'room-full', 'full', 'in-room'].includes(message.code)) { showRoom(false); $('lbGo').disabled = false; }
