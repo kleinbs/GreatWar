@@ -2,7 +2,7 @@
 # Deployed by .github/workflows/server.yml on every push to main that touches the server or the game rules,
 # or by hand from the repo root:  flyctl deploy --remote-only --ha=false
 app = "empire-of-the-infantry"
-primary_region = "iad"
+primary_region = "sjc"   # San Jose: near the owner on the US west coast
 # Fly sends this when it stops the machine (a deploy, or nobody connected): the server tells every page first.
 kill_signal = "SIGINT"
 kill_timeout = "5s"
