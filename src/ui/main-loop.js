@@ -11,7 +11,9 @@
     if (heldKeys.has('arrowdown') || heldKeys.has('s')) cam.y += panStep;
     if (heldKeys.size) clampCam();
 
-    if (!paused && battle.winner === null) {
+    // A network game: the server runs the battle and its views come in through Net.on.view (ui/lobby.js).
+    if (networkGame) { /* nothing to run here */ }
+    else if (!paused && battle.winner === null) {
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
       // Only here, and in sendOrder, is the real battle touched: the computer's turn, then a tick of the rules.
@@ -37,12 +39,14 @@
       : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
+    $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here
     $('end').hidden = false; refreshBar(); refreshBanner();
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
+  if (Net.roomFromAddress()) openLobby(Net.roomFromAddress());     // an invite link: ?room=CODE
   requestAnimationFrame(frame);
   // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.
-  window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get networkGame() { return networkGame; }, get mySide() { return mySide; }, get paused() { return paused; }, Net, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();

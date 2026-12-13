@@ -1,5 +1,5 @@
-  // FILE ui/net.js : the network client: talks to the game server (server/PROTOCOL.md). Nothing calls it yet;
-  // single player never touches it. The lobby screen and network play will use it.
+  // FILE ui/net.js : the network client: talks to the game server (server/PROTOCOL.md). ui/lobby.js uses it to play
+  // a friend; single player never touches it.
   /* ---------- network client ---------- */
 
   // One connection to the game server. Usage:
@@ -22,11 +22,11 @@
     }
     // The link a host sends to a friend: this page with ?room=CODE (and ?server= when one was given).
     function inviteLink(code) {
-      const address = new URL(location.href);
-      address.search = '';
-      address.searchParams.set('room', code);
-      const server = new URLSearchParams(location.search).get('server');
-      if (server) address.searchParams.set('server', server);
+      const address = new URL(location.href), server = new URLSearchParams(location.search).get('server');
+      // Written out by hand so the link stays readable: ?room=K7QF&server=localhost:8080, not localhost%3A8080.
+      const readable = text => encodeURIComponent(text).replace(/%3A/gi, ':').replace(/%2F/gi, '/');
+      address.search = '?room=' + readable(code) + (server ? '&server=' + readable(server) : '');
+      address.hash = '';
       return address.toString();
     }
     const roomFromAddress = () => (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || null;
@@ -48,6 +48,7 @@
         const thisSocket = socket;
         socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null });
         socket.onmessage = event => {
+          if (socket !== thisSocket) return;          // an old connection's last words
           let message;
           try { message = JSON.parse(event.data); } catch (problem) { return; }
           if (message.type === 'welcome') { settle(true, message); call('welcome', message); return; }
@@ -55,7 +56,10 @@
           receive(message);
         };
         socket.onclose = event => {
-          if (socket === thisSocket) socket = null;
+          // A socket this page closed itself (close(), or a new connect()) says nothing more.
+          const current = socket === thisSocket;
+          if (!current) return settle(false, { code: 'closed', message: 'Closed' });
+          socket = null;
           for (const resolveAck of waitingAcks.values()) resolveAck({ ok: false, why: 'Lost the connection to the server' });
           waitingAcks.clear();
           settle(false, { code: 'closed', message: 'Could not reach the game server' });
@@ -73,7 +77,7 @@
         case 'view': return call('view', message.view, message.tick);
         case 'ack': {
           const resolveAck = waitingAcks.get(message.id);
-          if (resolveAck) { waitingAcks.delete(message.id); resolveAck({ ok: message.ok, why: message.why || null }); }
+          if (resolveAck) { waitingAcks.delete(message.id); resolveAck({ ok: message.ok, why: message.why || null, answer: message.answer || null }); }
           return call('ack', message);
         }
         case 'paused': return call('paused', message.paused, message.by, message);
@@ -96,7 +100,7 @@
     const leave = () => send({ type: 'leave' });
 
     // An order, as plain data: { type, unit: id, ...fields } (the same shape Sim.command takes).
-    // Returns a promise of the server's answer: { ok, why }.
+    // Returns a promise of the server's answer: { ok, why, answer } (answer: what the order made, see PROTOCOL.md).
     function sendOrder(order) {
       const id = nextOrderId++;
       return new Promise(resolve => {
@@ -107,6 +111,8 @@
 
     function close() {
       if (socket) { const old = socket; socket = null; try { old.close(); } catch (problem) { /* already closed */ } }
+      for (const resolveAck of waitingAcks.values()) resolveAck({ ok: false, why: 'Not connected to the server' });
+      waitingAcks.clear();
       joined = null;
     }
 

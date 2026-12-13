@@ -268,9 +268,30 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .savedMaps .forget { color: var(--muted); padding: 5px 11px; }
 .savedMaps .forget:hover { color: #e0857a; border-color: #e0857a; }
 #saveMap .card { width: min(440px, 100%); }
+/* Play a friend: the lobby card sits to one side like the new-battle card, over the map the battle will be on. */
+#lobby { background: rgba(15,19,16,0.28); justify-content: flex-start; align-items: flex-start; padding: 24px; }
+#lobby .card { width: min(440px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.55); }
+.lobbyRoom { display: flex; flex-direction: column; gap: 10px; }
+.lobbyRoom[hidden] { display: none; }
+.lobbySeats { list-style: none; padding: 0 !important; gap: 6px !important; }
+.lobbySeats li { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 4px; background: rgba(0,0,0,0.18); }
+.lobbySeats li.side0 { box-shadow: inset 3px 0 0 var(--blue); } .lobbySeats li.side1 { box-shadow: inset 3px 0 0 var(--red); }
+.lobbySeats b { font-weight: 600; min-width: 88px; } .lobbySeats .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lobbySeats .ok { color: #9fd08a; } .lobbySeats .wait { color: var(--muted); } .lobbySeats .off { color: #e0857a; }
+.lobbyHost { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--rule); border-radius: 4px; }
+.lobbyHost[hidden] { display: none; }
+.lobbyHost .grp { display: flex; gap: 2px; }
+#lbNameForm[hidden] { display: none; }
+#lbSettings:empty { display: none; }
+.lobbyCountdown { font: 400 56px/1 var(--display); color: var(--brass); text-align: center; margin: 0 !important; }
+.lobbyCountdown[hidden] { display: none; }
+#lbSeedInput { flex: 1 1 70px; }
+#lobby .seedForm button { white-space: nowrap; }
 @media (max-width: 720px) {
   #newgame { padding: 10px; align-items: flex-end; justify-content: center; }
   #newgame .card { padding: 14px 16px; gap: 9px; max-height: 78%; }
+  #lobby { padding: 10px; align-items: flex-end; justify-content: center; }
+  #lobby .card { padding: 14px 16px; gap: 9px; max-height: 86%; }
   #ngAbout { display: none; }
   .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
   .seedForm input { padding: 9px 10px; font-size: 16px; }
@@ -531,7 +552,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h2 id="ngTitle">New battle</h2>
       <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
       <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
-      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button></div>
+      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button><button id="ngFriend" type="button" data-tip="Fight a friend on another computer: make a room and send them the invite link.">Play a friend</button></div>
       <h3>Type a seed</h3>
       <form id="ngForm" class="row seedForm"><input id="ngInput" type="text" inputmode="numeric" maxlength="11" placeholder="e.g. 482913" autocomplete="off" aria-label="Map seed"><button type="submit">Show map</button></form>
       <p id="ngError" class="small err" role="alert"></p>
@@ -540,6 +561,30 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h3>Saved maps</h3>
       <ul id="ngSaved" class="savedMaps"></ul>
       <p id="ngSavedNone" class="small">None yet. Saved maps are kept in this browser on this device.</p>
+    </div>
+  </div>
+  <div class="overlay" id="lobby" hidden>
+    <div class="card" role="dialog" aria-labelledby="lbTitle">
+      <p class="ver">Empire of the Infantry · v{{VERSION}}</p>
+      <h2 id="lbTitle">Play a friend</h2>
+      <p id="lbCountdown" class="lobbyCountdown" hidden aria-live="assertive"></p>
+      <p class="small" id="lbAbout"></p>
+      <form id="lbNameForm" class="row seedForm"><input id="lbName" type="text" maxlength="24" placeholder="Your name" autocomplete="nickname" aria-label="Your name"><button class="primary" type="submit" id="lbGo">Make a room</button><button id="lbBack" type="button">Back</button></form>
+      <div id="lbRoom" class="lobbyRoom" hidden>
+        <h3>Invite link · room <b id="lbCode"></b></h3>
+        <div class="row seedForm"><input id="lbLink" type="text" readonly aria-label="Invite link"><button id="lbCopy" type="button" data-tip="Copy the link, then send it to your friend: opening it brings them into this room.">Copy link</button></div>
+        <h3>Sides</h3>
+        <ul id="lbSeats" class="lobbySeats"></ul>
+        <div id="lbHost" class="lobbyHost" hidden>
+          <form id="lbSeedForm" class="row seedForm"><span class="small">Map <b id="lbSeed"></b></span><input id="lbSeedInput" type="text" inputmode="numeric" maxlength="11" placeholder="Seed" autocomplete="off" aria-label="Map seed"><button type="submit" data-tip="Fight on the map with this seed.">Use</button><button id="lbNewMap" type="button" data-tip="Roll a new random map for this battle.">Random</button></form>
+          <div class="row"><span class="small">Speed</span><div class="grp" role="group" aria-label="Battle speed"><button type="button" data-lbspeed="0.5">½×</button><button type="button" data-lbspeed="1">1×</button><button type="button" data-lbspeed="2">2×</button><button type="button" data-lbspeed="4">4×</button></div><button id="lbSwap" type="button" data-tip="Swap who fights for the west and the east.">Swap sides</button></div>
+          <label class="check" id="lbComputerLabel"><input type="checkbox" id="lbComputer"> Computer opponent (instead of a friend)</label>
+        </div>
+        <p class="small" id="lbSettings"></p>
+        <div class="row"><button class="primary" id="lbReady" type="button" aria-pressed="false">Ready</button><button id="lbLeave" type="button">Leave the room</button></div>
+      </div>
+      <p id="lbError" class="small err" role="alert"></p>
+      <p id="lbStatus" class="small" aria-live="polite"></p>
     </div>
   </div>
   <div class="overlay" id="saveMap" hidden>
