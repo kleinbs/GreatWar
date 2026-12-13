@@ -68,7 +68,11 @@ network game sends each client. `viewFor` never changes the battle (the fingerpr
 - At the end of the match (`winner` set) everything is revealed.
 
 `memory` is an object the caller keeps per viewer (start with `{}`, and start again with `{}` on a
-reconnect): it lets the view leave out what has not changed and remember what the side saw before.
+reconnect): it lets the view leave out what has not changed and remember what the side saw before. A view
+with memory sends marks and events once, lists unchanged parts (`view.same`) and unchanged unit fields (a
+unit's `same`) instead of sending them, and sends army dots that moved a little as each man's small step
+(`{ moves }`) from what the viewer already has; dots travel to half a unit. So a view must be laid over the
+same copy as every view before it, in order (`seq` counts them; laying one twice changes nothing).
 `applyView` keeps every unit the same object while its id stays in the view, so selections survive.
 
 **The UI reads only the shown view, never the battle.** In `ui/begin.js` the real battle is
@@ -78,14 +82,28 @@ way as a network game will. `?wire=1` sends each view through `JSON.stringify` a
 prove it survives the wire. `node checks13/view-leaks.js . 600 1 2 3` checks that no view carries
 what the side must not know.
 
-## Network play (`../server/`, `ui/net.js`)
+## Network play (`../server/`, `ui/net.js`, `ui/lobby.js`)
 
-Multiplayer runs on a small Node server in `server/` at the repo root (see `server/README.md` and the
-wire protocol in `server/PROTOCOL.md`). It loads the built `sim.js` and `ai.js`, so a rule change here
-changes the server too: rebuild, and restart the server, whenever `VERSION` changes. The server runs the
-battle; each player's page gets a view of what its side may see and sends its orders as the same plain
-`{ type, unit, ... }` data `Sim.command` takes. `ui/net.js` is the page's side of that protocol (`Net`);
-single player never uses it.
+Two people play each other through a small Node server in `server/` at the repo root (see `server/README.md`
+and the wire protocol in `server/PROTOCOL.md`). It loads the built `sim.js` and `ai.js`, so a rule change here
+changes the server too: rebuild, and restart the server, whenever `VERSION` changes (the server turns away a
+page of another version). The server runs the battle and the computer; each page gets its side's views and
+sends its orders as the same plain `{ type, unit, ... }` data `Sim.command` takes.
+
+- `ui/net.js` is the page's side of the protocol (`Net`). The server's address comes from `?server=` in the
+  page's address (`DEFAULT_SERVER` stays empty until the server is deployed).
+- `ui/lobby.js` is "Play a friend": the lobby card (name, invite link `?room=CODE`, sides, the host's map,
+  speed, side swap and computer opponent, ready, the countdown) and the network battle. On `start`,
+  `newGame(seed, { seat, side })` sets `networkGame`: then there is no `battle` and no computer on the page;
+  `sim` is the map copy and each view from the server is laid over it. `sendOrder` sends the order to the
+  server and returns `NETWORK_ORDER` at once (callers that count refusals take it as done); a refusal comes
+  back as a toast, and callers that need the result (buy, planOffensive, shapeTo, planGo, gunStorm) pass an
+  `answer` function, which single player calls at once with the same result as before. Pause and speed belong
+  to the server (`togglePause`, `Net.on.paused`); the end lays the reveal over the copy and shows the end card.
+- The battle log is written from the point of view of the side each event happened to; `eventText` in
+  `ui/roster-log.js` turns it round for the side reading it ("enemy 1st Scout is strafing your column"), so the
+  battle's own text (and the fingerprint) is unchanged.
+- Single player never touches the network: it still runs `battle` and the computer on the page.
 
 ## Where things live
 

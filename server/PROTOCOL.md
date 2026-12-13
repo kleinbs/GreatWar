@@ -249,8 +249,8 @@ afresh), so each view leaves out what that player already has:
 - `sight` is `{ "st": square size, "nx": squares across, "ny": squares down, "runs": [value, count, ...] }`
   row by row (0 unseen, 1 seen, 2 seen into woods).
 
-A view is about 12 KB of JSON at 1x (about 3.6 KB once the socket deflates it, so about 36 KB a second a player);
-see README.md, "Load".
+A view is about 12 KB of JSON at 1x (about 3.5 KB once the socket deflates it, so about 35 KB a second a player;
+about 58 KB a second at 4x): see README.md, "Load".
 
 ### paused
 

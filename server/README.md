@@ -108,18 +108,20 @@ the fog. It also measures the bytes a view takes, raw and deflated.
 
 ## Load
 
-Measured on the development machine (Node 22), with the temporary view stand-in:
+Measured on the development machine (Node 22, 4 cores), with the real view (`Sim.viewFor`):
 
-- One 1x battle of two people: about 4 ms a tick, so about 12% of one core. The computer opponent adds
-  about 1 ms a tick for each computer seat. A 4x battle costs four times as much.
-- 4 computer-against-computer rooms at 1x for 60 s: about 80% of one core, 5.2 ms a tick on average
-  (worst single tick about 50 ms), 117 MB of memory.
+- One battle of two people: about 3 to 4 ms a tick, so about 10% of one core at 1x; building a view takes
+  about 2 to 3 ms, ten a second for each person. The computer opponent adds about 1 ms a tick for each computer
+  seat. A 4x battle costs four times as much.
+- 4 computer-against-computer rooms at 1x for 60 s (`node test/load.js 4 60`, views built for every seat): about
+  87% of one core, 4.2 ms a tick on average (worst single tick about 60 ms), 129 MB of memory.
 - Making a battle (`Sim.create`) takes about a third of a second, during which the other rooms wait and then
   catch up (at most 10 ticks at once; a few ticks are dropped if they fell further behind).
-- A view is about 24 KB of JSON (8.5 KB once the socket deflates it), so about 240 KB a second a player
-  before deflate and about 80 KB a second after. Most of it is the position of every man (army `dots`);
-  the real `Sim.viewFor` should send less (for example dots only for armies in sight and rounded, or a
-  line's shape and count instead of every man for enemy armies).
+- A view is about 12 KB of JSON at 1x and about 3.5 KB once the socket deflates it (`permessage-deflate`, on
+  for every message over 1 KB), so about **35 KB a second a player** at 10 views a second. At 4x the men move
+  four times as far between views, and a view is about 16 KB (5.8 KB deflated): about 58 KB a second. (Before
+  the view left out what the player already had, it was 22 KB, 9.5 KB deflated: about 95 KB a second.) Most of
+  it is still the men's dots, sent as small moves from the player's last copy, to half a unit.
 
 All battles share the server's one thread, so one core holds about 6 to 8 battles at 1x; `MAX_ROOMS`
 defaults to 8. More would need a battle per worker thread or more machines.
