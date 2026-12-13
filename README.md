@@ -35,15 +35,25 @@ In a battle, the current map's seed is shown at the bottom of the map and on the
 
 ### Play a friend
 
-Two people can fight each other, each on their own computer, through a small game server. Each of you commands one side and sees only what your own troops, aircraft and roads can see, exactly as against the computer.
+Two people can fight each other, each on their own computer or phone, through the game's server on the internet. Each of you commands one side and sees only what your own troops, aircraft and roads can see, exactly as against the computer.
 
-- On the new-battle screen, press **Play a friend**, type your name and press **Make a room**. You get an **invite link**: press **Copy link** and send it to your friend.
-- Your friend opens the link, types their name and presses **Join the battle**. You both see the room: who fights for the west (blue) and the east (red), and whether each of you is ready. The map behind the card is the one you will fight on.
-- The one who made the room (the host) picks the map (**Random map**, or a seed), the speed, and who takes which side (**Swap sides**). With **Computer opponent** ticked, the host can fight the computer through the server instead.
+- On the new-battle screen, press **Play a friend**, type your name and press **Make a room**. You get an **invite link**: press **Copy link** and send it to your friend (by message, mail, anything).
+- Your friend opens the link, types their name and presses **Join the battle**. It works on a phone too: open the link in the phone's browser and play with the phone controls (tap to select, tap the map to march). You both see the room: who fights for the west (blue) and the east (red), and whether each of you is ready. The map behind the card is the one you will fight on.
+- The one who made the room (the host) picks the map (**Random map**, or a seed), the speed (1× unless the host picks another), and who takes which side (**Swap sides**). With **Computer opponent** ticked, the host can fight the computer through the server instead.
 - When both of you press **Ready**, a 3-2-1 countdown starts and the battle begins. The host sits in the west unless you swap.
-- Either of you can pause and resume; the other sees who paused it, and orders wait until it carries on. The speed is the one the host set in the room. If one of you leaves, the other is told and the battle goes on; the leaver's armies stand where they are (taking a seat back after a lost connection comes later).
+- The first time in a while that anyone plays, the server is asleep: the card says **Waking the game server…** for a few seconds. If the game was just updated, the page may say the server is still updating (try again in a minute) or that you should refresh the page.
 
-For now the game server has to be running somewhere you both can reach: there is no public one yet. To try it on one computer, start it (`cd server && npm install && node index.js`, see [server/README.md](server/README.md)) and open the game with `?server=localhost:8080` at the end of its address, for example `index.html?server=localhost:8080`. The invite link keeps the `?server=` part. Without one, **Play a friend** says network play is not available yet.
+The rules of a match between two people (playing the computer on your own keeps its free pause and four speeds):
+
+- **Speed.** The battle runs at the speed picked in the room. To change it mid-battle, press a speed button: the other player is asked, and it changes only if they accept within 20 seconds.
+- **Pauses.** Each of you has **3 pauses** a battle, of up to **60 seconds** each. The banner shows who paused, how long is left and how many pauses each of you has left. Whoever paused can carry on at any time; the other player can end the pause after 15 seconds; after 60 seconds it ends by itself. Orders wait until the battle goes on.
+- **A lost connection.** If one of you drops out (the connection fails, the page is closed or reloaded), the battle pauses for everyone with a banner saying who is missing. This doesn't use up anyone's pauses. Come back by reloading the page or opening the invite link again in the same browser: you get your seat back and the battle carries on from where it is now. After **60 seconds** without you, the computer takes over your army and the battle goes on; when you come back, it hands your army back.
+- **Gone for good.** If a player has been gone for **5 minutes**, the other can press **Claim the win** to end the battle as their victory, or keep playing against the computer.
+- **The end.** When the battle ends, the fog lifts for both players: the whole field and the battle's statistics. If the game server is restarted (for an update), battles on it are lost: the page says so on its end card.
+
+To play on your own computer without the internet, run the server yourself (`cd server && npm install && node index.js`, see [server/README.md](server/README.md)) and open the game with `?server=localhost:8080` at the end of its address. The invite link keeps the `?server=` part.
+
+![A dropped player: the battle waits, and the banner says who is missing and when the computer takes their army](docs/screenshots/35-player-dropped.jpg)
 
 ![The room after making it: the invite link with a Copy button, the west and east sides with each player's name and whether they are ready, and the host's map, speed and side controls](docs/screenshots/34-play-a-friend-lobby.jpg)
 

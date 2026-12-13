@@ -45,13 +45,17 @@ A room goes through four states: `lobby`, `countdown`, `battle`, `ended`; then i
 an error with code `version` and the connection closes:
 
 ```json
-{ "type": "error", "code": "version", "message": "This page is version 0.7.3-alpha but the server runs 0.8.0-alpha. Refresh the page to update." }
+{ "type": "error", "code": "version", "serverVersion": "0.8.0-alpha", "message": "This page is version 0.7.3-alpha but the server runs 0.8.0-alpha. Refresh the page to update." }
 ```
+
+The page and the server are published separately, so for a minute after a release they can differ: the page
+compares `serverVersion` with its own (`Net.versionAdvice`) and says "the server is updating, try again in a
+minute" when the server is older, "refresh the page" when the page is older.
 
 Otherwise the answer is
 
 ```json
-{ "type": "welcome", "version": "0.8.0-alpha", "speeds": [0.5, 1, 2, 4] }
+{ "type": "welcome", "version": "0.9.0-alpha", "speeds": [0.5, 1, 2, 4] }
 ```
 
 Anything sent before hello gets error `hello-first`. `name` is optional here (create and join take one too).
@@ -144,15 +148,56 @@ army, battery or aircraft a `buy` brought (the page selects it), `plan` the offe
 `joins` the names of the player's trenches a `shapeTo` joined. Everything else an order does (an army
 marching, the new battery itself) shows up in the next views, not in the ack.
 
+### rejoin: take a seat back
+
+```json
+{ "type": "rejoin", "code": "K7QF", "tokens": ["q3J8..."], "name": "Anna", "takeOver": true }
+```
+
+After a lost connection or a page reload (any time after hello, not in a room). `tokens`: up to 8 tokens from
+`joined` messages (the page keeps them per room). The server picks a player of that room with one of those
+tokens whose connection is gone; with `"takeOver": true` (the same tab after a reload) also one it still thinks
+is connected, whose old connection then gets `closed` and is shut. Answer: `joined` (with `"rejoined": true`),
+then in a battle `start` (with `"rejoined": true`): the page makes its copy of the map again from the seed, the
+seat is handed back from the computer if it had taken it (`seatBack` to everyone), the player's view memory starts
+again from `{}` and their next view is whole. After the end: `start` (`"over": true`) and the `end` again, with a
+whole reveal. In a lobby (where nobody keeps a seat) an unknown token simply joins, like `join`. Errors: `no-room`
+("it has ended, or the server restarted"), `bad-token` (no player with that token in that room), `in-use` (the
+player is still connected and `takeOver` was not set).
+
 ### pause (battle only)
 
 ```json
 { "type": "pause", "paused": true }
+{ "type": "pause", "paused": false }
 ```
 
-For now any seated player may pause or resume, as often as they like (**milestone 4** brings limits: a
-number of pauses each, a longest pause, who may resume). Everyone gets `paused`. Orders while paused are
-refused.
+Each commander has `pauses` pauses a battle (3), each at most `pauseSeconds` (60): the pause then ends by itself.
+The one who paused may end it at any time; another commander once it is `pauseEndableAfter` (15) seconds old. A
+drop pause (below) cannot be ended this way. Refusals are errors carrying the match state: `paused` (already
+paused), `no-pauses`, `too-soon` ("You can end Anna's pause in 9 s."), `waiting` (the battle waits for a dropped
+player). Everyone gets `paused`. Orders while paused are refused.
+
+### speed, speedAnswer (battle only): change the speed mid-battle
+
+```json
+{ "type": "speed", "speed": 2 }
+{ "type": "speedAnswer", "accept": true }
+```
+
+A commander asks for another speed (one of the lobby's). It changes only when every commander at their screen
+accepts; if anyone declines, or not all accept within `speedProposalSeconds` (20), it lapses. With nobody else
+connected it changes at once. One request at a time. Everyone gets `speedProposal`, then `speedChanged` or
+`speedProposalEnded`. Errors: `same-speed`, `proposal-open`, `bad-message`.
+
+### claimWin (battle only)
+
+```json
+{ "type": "claimWin" }
+```
+
+When a player of the other side has been gone `claimWinAfter` seconds (300, counted from their drop), a commander
+may end the battle as their side's win. The `end` says so (`claimed`). Error: `cannot-claim`.
 
 ### leave
 
@@ -161,7 +206,8 @@ refused.
 ```
 
 In the lobby the player leaves the room (if the host leaves, the next player becomes host; an empty room
-closes). In a battle it is the same as dropping the connection (see below).
+closes). In a battle the player's seat goes to the computer at once (`seatLeft` with `onPurpose`, then
+`takenOver`); they can still take it back with `rejoin`.
 
 ### ping
 
@@ -177,11 +223,12 @@ WebSocket pings every 30 s and closes connections that stop answering.
 ### joined
 
 ```json
-{ "type": "joined", "code": "K7QF", "player": 2, "host": false, "token": "q3J8...", "seed": 123456, "version": "0.8.0-alpha" }
+{ "type": "joined", "code": "K7QF", "player": 2, "host": false, "token": "q3J8...", "seed": 123456, "version": "0.9.0-alpha" }
 ```
 
-`token` is this player's secret for taking their seat back after a dropped connection (**milestone 4**:
-a `rejoin` message with `code` and `token`). Keep it (for example in `sessionStorage`); never show it.
+`token` is this player's secret for taking their seat back after a dropped connection or a reload (`rejoin`).
+Keep it (the page keeps it in `sessionStorage` for a reload and in `localStorage` by room code for the invite
+link); never show it. A `joined` answering a `rejoin` has `"rejoined": true`.
 
 ### lobby (whenever anything in the lobby changes)
 
@@ -211,15 +258,20 @@ The battle starts `seconds` after the first; the second means the countdown was 
 
 ```json
 { "type": "start", "seed": 123456, "seat": 1, "side": 1, "speed": 1, "ticksPerSecond": 30, "viewsPerSecond": 10,
-  "version": "0.8.0-alpha", "seats": [ ...as in lobby... ] }
+  "version": "0.9.0-alpha", "seats": [ ...as in lobby... ], "rejoined": false, "over": false,
+  "rules": { "pauses": 3, "pauseSeconds": 60, "pauseEndableAfter": 15, "speedProposalSeconds": 20, "dropWaitSeconds": 60, "claimWinAfter": 300 },
+  "match": { ...the match state, below... } }
 ```
+
+`rules` are the match rules for the page to show (it keeps no numbers of its own). `viewsPerSecond` depends on the
+speed (10 at ½x and 1x, 6 at 2x, 3 at 4x); the page eases the men between views.
 
 Sent to every player at the same moment. The page makes the static map itself with `Sim.create(seed)` (the
 ground, roads, rivers, woods and towns come from the seed and never change), sets its own seat and side
 from `seat` and `side`, and from then on takes everything that moves from the views. A player not in a
 seat gets `"seat": null, "side": null` and no views (spectators: **milestone 5**).
 
-### view (about 10 a second, to each connected person in a seat)
+### view (`viewsPerSecond` a second: 10 at ½x and 1x, fewer at faster speeds; to each connected person in a seat)
 
 ```json
 { "type": "view", "tick": 1830, "view": { "format": 2, "seq": 412, "side": 1, "time": 61.03, "winner": null, "over": false, "armies": [ ... ], ... } }
@@ -249,31 +301,56 @@ afresh), so each view leaves out what that player already has:
 - `sight` is `{ "st": square size, "nx": squares across, "ny": squares down, "runs": [value, count, ...] }`
   row by row (0 unseen, 1 seen, 2 seen into woods).
 
-A view is about 12 KB of JSON at 1x (about 3.5 KB once the socket deflates it, so about 35 KB a second a player;
-about 58 KB a second at 4x): see README.md, "Load".
+A view is about 12 KB of JSON at 1x (about 3 KB once the socket deflates it, so about 30 KB a second a player).
+Faster speeds send fewer views (6 a second at 2x, 3 at 4x), which keeps every speed under about 40 KB a second
+(it was 58 KB a second at 4x with 10 views a second): see README.md, "Load".
 
-### paused
+### The match state, and the match messages
 
-```json
-{ "type": "paused", "paused": true, "by": "Anna", "time": 312.4 }
-```
-
-### seatLeft (a player in a seat dropped during the battle)
+Every match message below carries `match`, the whole state of the match rules, so a page that missed one is right
+again at the next (errors about pauses and speed carry it too). Countdowns are whole seconds from when it was sent.
 
 ```json
-{ "type": "seatLeft", "seat": 1, "player": 2, "name": "Anna" }
+"match": { "speed": 1, "viewsPerSecond": 10, "paused": true,
+  "pause": { "by": "Anna", "seat": 1, "endsIn": 58, "endableIn": 13 },
+  "pausesLeft": [3, 2],
+  "missing": [ { "seat": 1, "side": 1, "name": "Anna", "computer": false, "takeOverIn": 41, "claimable": false, "claimIn": 281 } ],
+  "proposal": { "speed": 2, "by": "Brian", "seat": 0, "endsIn": 17, "accepted": [0] } }
 ```
 
-For now their seat stays theirs and their units stand idle while the battle goes on. **Milestone 4**: the
-computer takes the seat over after a short wait, and the player can rejoin with their token (and take it
-back); a `seatBack` message will say so.
+`paused` is true while a player's pause runs or while the battle waits for a dropped player (`missing` with
+`computer: false`). `pause` and `proposal` are null when there is none.
+
+```json
+{ "type": "paused", "paused": true, "by": "Anna", "reason": "player", "time": 312.4, "match": { ... } }
+{ "type": "paused", "paused": false, "by": null, "reason": "time", "time": 372.4, "match": { ... } }
+{ "type": "seatLeft", "seat": 1, "player": 2, "name": "Anna", "onPurpose": false, "time": 401.0, "match": { ... } }
+{ "type": "takenOver", "seat": 1, "name": "Anna", "match": { ... } }
+{ "type": "seatBack", "seat": 1, "name": "Anna", "fromComputer": true, "match": { ... } }
+{ "type": "claimable", "seat": 1, "name": "Anna", "match": { ... } }
+{ "type": "speedProposal", "speed": 2, "by": "Brian", "seat": 0, "match": { ... } }
+{ "type": "speedProposalEnded", "outcome": "declined", "speed": 2, "by": "Anna", "askedBy": "Brian", "match": { ... } }
+{ "type": "speedChanged", "speed": 2, "by": "Brian", "viewsPerSecond": 6, "match": { ... } }
+```
+
+- `paused`: `reason` `player` (someone paused or resumed) or `time` (the pause ran out).
+- `seatLeft`: a commander's connection dropped (or they left, `onPurpose`). The battle pauses for everyone (no one's
+  pauses are used) for `dropWaitSeconds`; a player pause running then gives way to it. A player who left on
+  purpose is handed to the computer at once.
+- `takenOver`: the wait is over; the computer plays the seat and the battle goes on. With nobody left at a screen
+  it waits instead, and the computer takes over when someone is back.
+- `seatBack`: the player took the seat back with `rejoin` (`fromComputer`: from the computer).
+- `claimable`: the other side may now claim the win (`claimWin`).
+- `speedProposalEnded`: `outcome` `declined` (by `by`), `lapsed` or `cancelled` (a player dropped).
 
 ### end
 
 ```json
 { "type": "end", "winner": 0, "time": 1534.2, "strength": [812, 0], "stats": { ...Sim.battleStats(sim)... },
-  "reveal": [ { ...view of side 0... }, { ...view of side 1... } ] }
+  "claimed": null, "reveal": [ { ...view of side 0... }, { ...view of side 1... } ] }
 ```
+
+`claimed` is `{ "side": 0, "by": "Brian", "absent": "Anna" }` when the battle ended by `claimWin`.
 
 Sent once, after the last view, when `sim.winner` is no longer null (`0` west, `1` east, `-1` if
 both armies were destroyed: whatever the sim writes). `stats` is `Sim.battleStats(sim)` for the end
@@ -287,7 +364,9 @@ seconds later.
 { "type": "closed", "why": "Nobody did anything for 10 minutes" }
 ```
 
-The room is gone; the connection stays open (the player can create or join another).
+The room is gone; the connection stays open (the player can create or join another). When the server stops (a
+deploy, or Fly.io stopping the machine) every room gets `closed` with a `why` saying the server restarted and the
+battle was lost; battles are not kept through a restart.
 
 ### error
 
@@ -297,12 +376,11 @@ The room is gone; the connection stays open (the player can create or join anoth
 
 `message` is a sentence to show the player. Codes: `version`, `hello-first`, `bad-message` (not JSON, not
 an object, unknown type, no such seat), `rate`, `full`, `no-room`, `started`, `room-full`, `in-room`,
-`not-in-room`, `not-host`, `not-seated`, `wrong-state`, `server`.
+`not-in-room`, `not-host`, `not-seated`, `wrong-state`, `server`, and for the match rules `bad-token`, `in-use`,
+`paused`, `no-pauses`, `too-soon`, `waiting`, `same-speed`, `proposal-open`, `cannot-claim`.
 
 ## Later milestones
 
-- **Milestone 4**: dropped players (the computer takes the seat after a wait; `rejoin` with the token from
-  `joined`; `seatBack`), pause limits and who may resume, a match clock shown to both.
 - **Milestone 5**: several seats a side (2v2, co-op: more entries in `seats`, each seat commanding its own
   units; `Sim.command` already checks the seat), spectators (players with no seat get a view of both sides
-  or a chosen side, with a delay), and speed changes during play.
+  or a chosen side, with a delay).
