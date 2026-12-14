@@ -4,7 +4,7 @@
 const settings = require('./settings');
 
 // Message types a client may send, and the fields each must carry.
-const CLIENT_MESSAGES = new Set(['hello', 'create', 'join', 'rejoin', 'settings', 'seat', 'ready', 'order', 'pause', 'speed', 'speedAnswer', 'claimWin', 'leave', 'ping']);
+const CLIENT_MESSAGES = new Set(['hello', 'create', 'join', 'rejoin', 'settings', 'seat', 'addSeat', 'removeSeat', 'sit', 'watch', 'ready', 'order', 'pause', 'speed', 'speedAnswer', 'claimWin', 'leave', 'ping']);
 
 // Turns raw bytes into a message object, or returns { error } saying what was wrong with it.
 function parseMessage(raw) {

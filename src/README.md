@@ -26,9 +26,25 @@ Every file starts with a `// FILE` line that says what it holds.
 ## Seats and orders (`sim/seats.js`)
 
 A **seat** is one commander, a person or the computer, and fights for one side: `sim.seats[n].side`.
-Today there are two seats, seat 0 on side 0 (west, blue) and seat 1 on side 1 (east, red). Every
-army, battery and aircraft carries `seat`, the seat that commands it; units bought with `buy` belong
-to the seat that bought them.
+By default there are two seats, seat 0 on side 0 (west, blue) and seat 1 on side 1 (east, red).
+`Sim.create(seed, { seats: [{ side: 0 }, { side: 0 }, { side: 1 }], points: 'separate' })` gives a side several
+seats (co-op, 2v2, 3v3, 2v1: any number, each side at least one). Every army, battery and aircraft carries `seat`,
+the seat that commands it:
+
+- Each side's starting armies are dealt out between its seats in turn, in the order they were made
+  (`dealStartingArmies`). Units bought with `buy` belong to the seat that bought them; an assault party takes its
+  parent's seat. No unit appears by the rules alone (reinforcements top up existing armies), so nothing else needs a
+  seat; anything that ever does falls back to the side's first seat (`firstSeat`).
+- Teammates share their side's sight (`viewFor` goes by side), its offensives (a plan may hold only the seat's own
+  units, but any seat of the side may hold, start or cancel it; `plan.seat` says who laid it) and its points.
+- **Points**: `shared` (the default) keeps one purse a side, `sim.points[side]`. `separate` adds `sim.seatPoints`, a
+  purse a seat: what the side earns is split evenly between its seats (`shareSeatPoints`, each tick and before each
+  order), and every price is paid from the seat's own purse (`pointsFor`, `pay`, `repay`). `sim.points[side]` stays the
+  side's total, so every rule that reads it is unchanged, and the default battle has no `seatPoints` at all (the
+  fingerprint is unchanged).
+- The computer plays one seat (`AI.create(sim, side, seat)`) and works only its own seat's units (`ownedBy` in
+  `ai/begin.js`), so two computer teammates never fight over an army; with one seat a side that is every unit of
+  the side, as before.
 
 Every order goes through one front door: `Sim.command(sim, seat, order)`, where `order` is
 `{ type, unit, ... }` with `unit` an id, never a live object. It checks that the seat commands that
@@ -40,8 +56,10 @@ returns, or `false` when the order is refused. The order names are the keys of `
 is what a network game needs: a player's orders can then come over the wire as plain data and be
 checked in one place.
 
-The UI shows everything from the point of view of `mySide` (`ui/begin.js`): what is "yours", what
-fog you see, whose points. Colours stay by side (west blue, east red). `?side=1` in the address plays
+The UI shows everything from the point of view of `mySide` (`ui/begin.js`): what fog you see, the side's plans and
+log. What may be selected and ordered goes by `mySeat`: `mine(unit)` (your seat's) and `allied(unit)` (a teammate's:
+drawn a shade lighter, labelled with the commander's name, listed under Allies, never selected). `myPoints()` is
+your purse. A spectator (`watching`) has `mySeat` null and orders nothing. Colours stay by side (west blue, east red). `?side=1` in the address plays
 the east side against the computer, which tests all of this in single player.
 
 The old order functions are still exported for the headless checks, but new UI and AI code should

@@ -12,6 +12,7 @@
   // Coming back after a lost connection: this many tries, this far apart (the server waits a minute before the computer takes the seat).
   const RECONNECT_TRIES = 20, RECONNECT_EVERY_MS = 3000;
   let lobbyRoom = null;          // the newest lobby message from the server
+  let networkSetup = null;       // { seats, points } of the network battle under way: its map copy is made with them
   let myPlayerId = null;         // this page's player number in the room
   let joiningCode = null;        // the room code from an invite link, until joined
   let countdownTicker = null;
@@ -198,11 +199,36 @@
     lobbyRoom = room;
     const me = room.players.find(player => player.id === myPlayerId) || null, host = room.host === myPlayerId, inLobby = room.state === 'lobby' || room.state === 'countdown';
     $('lbCode').textContent = room.code;
-    $('lbSeats').innerHTML = room.seats.map(seat => {
-      const who = seat.kind === 'computer' ? 'The computer' : seat.kind === 'empty' ? '<i>Waiting for a friend to open the link…</i>' : escapeText(seat.name) + (seat.player === myPlayerId ? ' (you)' : '');
-      const state = seat.kind === 'person' ? (!seat.connected ? '<span class="off">not connected</span>' : seat.ready ? '<span class="ok">ready</span>' : '<span class="wait">not ready</span>') : seat.kind === 'computer' ? '<span class="ok">ready</span>' : '';
-      return '<li class="side' + seat.side + '"><b>' + SIDE_NAME[seat.side] + '</b><span class="who">' + who + '</span>' + state + '</li>';
-    }).join('');
+    // The seats grouped by side: who sits where, ready or not, connected or not. The host can add and take away seats,
+    // and put the computer in an empty one; anyone can sit in an empty seat or watch instead.
+    const button = (data, text, tip) => '<button type="button" class="mini" ' + data + (tip ? ' data-tip="' + tip + '"' : '') + '>' + text + '</button>';
+    const maxSeats = room.maxSeats || 2, editable = inLobby && room.state === 'lobby';
+    let html = '';
+    for (const side of [0, 1]) {
+      const seats = room.seats.filter(seat => seat.side === side);
+      html += '<li class="head side' + side + '"><b>' + SIDE_NAME[side] + '</b><span class="who">' + (seats.length > 1 ? seats.length + ' commanders' : '') + '</span>' +
+        (host && editable && room.seats.length < maxSeats ? button('data-lbadd="' + side + '"', '+ seat', 'Add a commander to this side: a friend or the computer.') : '') + '</li>';
+      for (const seat of seats) {
+        const who = seat.kind === 'computer' ? 'The computer' : seat.kind === 'empty' ? '<i>Empty seat</i>' : escapeText(seat.name) + (seat.player === myPlayerId ? ' (you)' : '');
+        const state = seat.kind === 'person' ? (!seat.connected ? '<span class="off">not connected</span>' : seat.ready ? '<span class="ok">ready</span>' : '<span class="wait">not ready</span>') : seat.kind === 'computer' ? '<span class="ok">ready</span>' : '';
+        let controls = '';
+        if (editable && seat.kind === 'empty' && (!me || me.seat !== seat.seat)) controls += button('data-lbsit="' + seat.seat + '"', 'Sit here');
+        if (host && editable && seat.kind === 'empty') controls += button('data-lbkind="computer" data-seat="' + seat.seat + '"', 'Computer', 'The computer commands this seat.');
+        if (host && editable && seat.kind === 'computer') controls += button('data-lbkind="empty" data-seat="' + seat.seat + '"', 'Free', 'Free this seat for a friend.');
+        if (host && editable && seats.length > 1) controls += button('data-lbremove="' + seat.seat + '"', '×', 'Take this seat away.');
+        html += '<li class="side' + side + ' seat"><span class="who">' + who + '</span>' + state + controls + '</li>';
+      }
+    }
+    // Everyone not in a seat watches a side.
+    const watchers = room.players.filter(player => player.seat == null);
+    if (watchers.length) html += '<li class="watchers"><span class="who">Watching: ' + watchers.map(player => escapeText(player.name) + (player.id === myPlayerId ? ' (you)' : '') + ' (' + (player.watch === 1 ? 'east' : 'west') + ')').join(', ') + '</span></li>';
+    $('lbSeats').innerHTML = html;
+    $('lbWatch').hidden = !editable;
+    $('lbWatch0').setAttribute('aria-pressed', !!(me && me.seat == null && me.watch !== 1));
+    $('lbWatch1').setAttribute('aria-pressed', !!(me && me.seat == null && me.watch === 1));
+    document.querySelectorAll('[data-lbpoints]').forEach(el => el.setAttribute('aria-pressed', el.dataset.lbpoints === (room.points || 'shared')));
+    $('lbPointsNote').textContent = room.seats.length > 2 ? (room.points === 'separate' ? 'Each commander earns an even share of the side\'s points and spends only their own.' : 'Teammates share one purse of points.') : 'Points matter when a side has more than one commander.';
+    $('lbTwoSeats').hidden = room.seats.length !== 2;
     $('lbHost').hidden = !host;
     $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · the host picks the map, the speed and the sides';
     $('lbSeed').textContent = room.seed;
@@ -215,11 +241,11 @@
     $('lbReady').disabled = !seated || !inLobby;
     $('lbReady').textContent = me && me.ready ? 'Not ready' : 'Ready';
     $('lbReady').setAttribute('aria-pressed', !!(me && me.ready));
-    const waiting = room.seats.filter(seat => seat.kind === 'empty').length ? 'Waiting for your friend to open the invite link.'
+    const waiting = room.seats.filter(seat => seat.kind === 'empty').length ? 'Waiting for ' + (room.seats.filter(seat => seat.kind === 'empty').length > 1 ? 'friends' : 'your friend') + ' to open the invite link (or the host can give an empty seat to the computer).'
       : room.seats.some(seat => seat.kind === 'person' && !seat.ready) ? 'The battle starts when everyone is ready.' : '';
-    if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You are watching from the side: the host can seat you.');
-    // Both players look at the room's map behind the card, from the side each will fight for.
-    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : addressSide;
+    if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You will watch the ' + (me && me.watch === 1 ? 'east' : 'west') + ' side. Sit in an empty seat to fight instead.');
+    // Everyone looks at the room's map behind the card, from the side each will fight for (or watch).
+    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : me && me.watch === 1 ? 1 : me ? 0 : addressSide;
     if (room.seed !== mapSeed || side !== mySide) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
   }
   const speedLabel = speed => (speed === 0.5 ? '½' : speed) + '×';
@@ -253,22 +279,27 @@
   // the map again from the seed; the server's next view tells it everything. message.over: the end follows at once.
   function startNetworkBattle(seed, seat, side, message) {
     clearInterval(countdownTicker);
-    if (seat == null || side == null) { lobbyError('The battle has begun without you in a seat (watching a battle comes later).'); return; }
+    const watchSide = seat == null ? (message.watch === 1 ? 1 : 0) : null;
+    if (seat == null) side = watchSide;
     $('lobby').hidden = true; showRoom(false); $('newgame').hidden = true; $('intro').hidden = true; $('end').hidden = true;
     dropRoomFromAddress();
     const wasReconnecting = !!reconnecting;
     networkEnded = false; reconnecting = null; rejoining = null; claimLater = false;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
-    newGame(seed, { seat, side });
+    networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points };
+    newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points });
     easeReset();
     started = true; introSeen = true;
     matchRules = message.rules || null;
     takeMatch(message.match || { speed: message.speed, paused: false, pausesLeft: [], missing: [] });
     clearInterval(matchTicker); matchTicker = setInterval(tickMatch, 500);
-    if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
+    if (watching) toast('You are watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side: you see what its commanders see. After the battle you see everything.', side === 0 ? 'blue' : 'red');
+    else if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
     else {
       const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
-      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.', side === 0 ? 'blue' : 'red');
+      const teammates = (message.seats || []).filter(other => other.side === side && other.seat !== seat).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
+      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (teammates.length ? ' with ' + escapeText(teammates.join(' and ')) : '') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.' +
+        (teammates.length ? ' You order only your own units; your allies\' are shown a shade lighter, with their names.' : ''), side === 0 ? 'blue' : 'red');
     }
     refreshBar(); refreshBanner(); canvas.focus();
   }
@@ -297,6 +328,10 @@
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }     // a reload now starts afresh
     showPaused(true);
     endGame();
+    if (watching) {
+      $('endTitle').textContent = sim.winner === 0 ? 'The west wins' : sim.winner === 1 ? 'The east wins' : 'Mutual ruin';
+      $('endBody').textContent = 'The battle is over after ' + Math.floor(sim.time / 60) + ' min. The fog is lifted: you see both sides now.';
+    }
     const claim = message.claimed;
     if (claim) {
       const minutes = Math.floor(sim.time / 60);
@@ -350,7 +385,7 @@
     if (lobbyRoom) forgetRoom(lobbyRoom.code);
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     networkGame = false; networkEnded = false; reconnecting = null; matchState = null; clearInterval(matchTicker); hidePrompt();
-    mySeat = addressSide; mySide = addressSide;
+    mySeat = addressSide; mySide = addressSide; watching = false; networkSetup = null;
     lobbyRoom = null; myPlayerId = null;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear(); easeReset();
     paused = true; $('endSame').hidden = false;
@@ -378,6 +413,7 @@
     if (reconnecting) return { html: '<b>CONNECTION LOST</b>Connecting to the game server again' + (reconnecting.attempt > 1 ? ' (try ' + reconnecting.attempt + ')' : '') + '… the battle waits for you', cls: 'warn', first: true };
     if (!matchState || !started) return null;
     const waiting = waitingFor();
+    if (watching && !waiting.length && !matchState.pause) return { html: '<b>WATCHING — ' + (mySide === 0 ? 'WEST' : 'EAST') + ' SIDE</b>You see what its commanders see · you cannot give orders', cls: 'paused' };
     if (waiting.length) {
       const gone = waiting[0], left = secondsLeft(gone.takeOverIn);
       return { html: '<b>WAITING FOR ' + escapeText(gone.name).toUpperCase() + '</b>Their connection dropped · the battle is paused' + (left ? ' · the computer takes their army in ' + left + ' s' : ''), cls: 'warn', first: true };
@@ -394,6 +430,7 @@
   // The Pause button's words in a network game.
   function networkPauseLabel() {
     if (networkEnded || !matchState) return 'Pause';
+    if (watching) return 'Watching';
     if (waitingFor().length) return 'Waiting…';
     if (matchState.pause) { const endable = secondsLeft(matchState.pause.endableIn); return matchState.pause.seat !== mySeat && endable ? 'Resume in ' + endable + ' s' : 'Resume'; }
     return myPausesLeft() ? 'Pause (' + myPausesLeft() + ')' : 'No pauses left';
@@ -402,6 +439,7 @@
   function togglePause() {
     if (!networkGame) { setPaused(!paused); return; }
     if (networkEnded || reconnecting || !matchState) return;
+    if (watching) { toast('Only the commanders can pause the battle.'); return; }
     if (waitingFor().length) { toast('The battle waits for ' + escapeText(waitingFor()[0].name) + ' to come back.'); return; }
     if (matchState.pause) {
       const endable = secondsLeft(matchState.pause.endableIn);
@@ -414,6 +452,7 @@
   // A speed button or + / - in a network game: ask everyone (with nobody else at a screen it changes at once).
   function proposeNetworkSpeed(speed) {
     if (networkEnded || !matchState || speed === matchState.speed) return;
+    if (watching) { toast('Only the commanders can change the speed.'); return; }
     if (matchState.proposal) { toast('A speed change is already waiting for an answer.'); return; }
     Net.proposeSpeed(speed);
   }
@@ -422,12 +461,18 @@
   function refreshPrompt() {
     const el = $('netPrompt');
     if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
-    const proposal = matchState.proposal, absent = matchState.missing.find(gone => gone.claimable && gone.side !== mySide);
+    // The win can be claimed only when every person on the other side has been gone long enough.
+    const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
+    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && gone.claimable));
+    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => gone.claimable && gone.side !== mySide) : null;
     let html = '', kind = '';
-    if (proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
+    if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
       html = '<span>' + escapeText(proposal.by) + ' asks to change the speed to <b>' + speedLabel(proposal.speed) + '</b> · ' + secondsLeft(proposal.endsIn) + ' s</span>' +
         '<button type="button" class="primary" data-np="yes">Accept</button><button type="button" data-np="no">Decline</button>';
+    } else if (watching) {
+      kind = 'watch';
+      html = '<span>Watching the ' + (mySide === 0 ? 'west' : 'east') + '</span><button type="button" data-np="switch" data-tip="See the battle as the other side sees it.">Watch the ' + (mySide === 0 ? 'east' : 'west') + '</button>';
     } else if (absent && !claimLater) {
       kind = 'claim';
       html = '<span>' + escapeText(absent.name) + ' has been gone for ' + Math.round((matchRules ? matchRules.claimWinAfter : 300) / 60) + ' minutes. Claim the win, or keep playing against the computer.</span>' +
@@ -447,6 +492,7 @@
     if (what === 'yes' || what === 'no') { Net.answerSpeed(what === 'yes'); if (matchState && matchState.proposal && what === 'yes') matchState.proposal.accepted.push(mySeat); }
     else if (what === 'claim') Net.claimWin();
     else if (what === 'later') claimLater = true;
+    else if (what === 'switch') Net.watch(1 - mySide);
     refreshPrompt(); canvas.focus();
   });
 
@@ -488,6 +534,14 @@
     if (message.seats) lobbyRoom = Object.assign({}, lobbyRoom || {}, { seats: message.seats, code: (lobbyRoom && lobbyRoom.code) || (savedRoom() || {}).code });
     startNetworkBattle(seed, seat, side, message); };
   Net.on.view = view => takeView(view);
+  // A spectator switched the side they watch: the copy starts again, and the next view is whole.
+  Net.on.watching = side => {
+    if (!networkGame || !watching || networkEnded || !networkSetup) return;
+    mySide = side;
+    newGame(mapSeed, { seat: null, side, seats: networkSetup.seats, points: networkSetup.points });
+    easeReset(); hidePrompt(); refreshPrompt(); refreshBar(); refreshBanner();
+    toast('Now watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side.', side === 0 ? 'blue' : 'red');
+  };
   Net.on.match = message => {
     if (!networkGame || networkEnded) return;
     takeMatch(message.match);
@@ -526,6 +580,16 @@
   $('lbBack').addEventListener('click', leaveLobby);
   $('lbReady').addEventListener('click', () => { const me = lobbyRoom && lobbyRoom.players.find(player => player.id === myPlayerId); Net.setReady(!(me && me.ready)); });
   $('lbSwap').addEventListener('click', swapSides);
+  $('lbSeats').addEventListener('click', e => {
+    const el = e.target.closest('button'); if (!el) return;
+    if (el.dataset.lbadd != null) Net.addSeat(Number(el.dataset.lbadd));
+    else if (el.dataset.lbremove != null) Net.removeSeat(Number(el.dataset.lbremove));
+    else if (el.dataset.lbsit != null) Net.sit(Number(el.dataset.lbsit));
+    else if (el.dataset.lbkind) Net.setSeat(Number(el.dataset.seat), el.dataset.lbkind);
+  });
+  $('lbWatch0').addEventListener('click', () => Net.watch(0));
+  $('lbWatch1').addEventListener('click', () => Net.watch(1));
+  document.querySelectorAll('[data-lbpoints]').forEach(el => el.addEventListener('click', () => Net.setSettings({ points: el.dataset.lbpoints })));
   $('lbComputer').addEventListener('change', e => setComputerOpponent(e.target.checked));
   $('lbNewMap').addEventListener('click', () => Net.setSettings({ seed: null }));
   $('lbSeedForm').addEventListener('submit', e => {

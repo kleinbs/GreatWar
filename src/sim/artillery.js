@@ -3,9 +3,9 @@
 
   const GUN_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
   // Buy a battery with points earned from kills. It comes in from that side's supply base, at the head of a road.
-  function buyGun(sim, side) {
-    if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
-    sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
+  function buyGun(sim, side, seat) {
+    if (pointsFor(sim, side, seat) < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
+    pay(sim, side, seat, C.GUN_COST);
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
     // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
     let road = sim.roads[sim.gunsBought[side] % sim.roads.length];

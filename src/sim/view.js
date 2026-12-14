@@ -303,6 +303,8 @@
     view.plans = sim.plans.filter(plan => plan.side === side || over).map(plan => { const out = ownUnit(plan, refs, OWN_PLAN_SKIP); out.$k = keyOf(plan); return out; });
     const ownOnly = list => list.map((value, i) => i === side || over ? plainCopy(value) : null);
     view.points = ownOnly(sim.points);
+    // Separate points: the purse of each commander of this side (teammates see each other's); none of the enemy's.
+    if (sim.seatPoints) view.seatPoints = sim.seatPoints.map((value, seat) => sim.seats[seat].side === side || over ? roundNumber(value) : null);
     view.planEnd = sim.planEnd.map((value, i) => i === side || over ? roundNumber(value) : -999);
     view.planWon = sim.planWon.map((value, i) => i === side || over ? value : false);
     for (const key of ['gunsBought', 'planesBought', 'armiesBought', 'engBought', 'armyCount', 'engCount', 'roadsOpen', 'trainsLost', 'gunKills']) if (sim[key]) view[key] = ownOnly(sim[key]);
@@ -514,6 +516,7 @@
     for (const [holder, key, id] of fixups.splice(0)) holder[key] = byId.get(id) || null;
 
     for (const key of ['points', 'planEnd', 'planWon', 'gunsBought', 'planesBought', 'armiesBought', 'engBought', 'armyCount', 'engCount', 'roadsOpen', 'trainsLost', 'gunKills']) if (view[key]) target[key] = view[key].slice();
+    if (view.seatPoints) target.seatPoints = view.seatPoints.slice();
     target.nextReinf = view.nextReinf;
     target.rail.held = decode(view.rail.held); target.rail.owner = view.rail.owner;
     if (!kept.has('stats')) target.stats = decode(view.stats);

@@ -19,12 +19,15 @@
     const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
     $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
-    const points = Math.floor(sim.points[mySide]);
+    // Separate points: this commander's own purse (the side's total is the sum of its commanders' purses).
+    const points = Math.floor(myPoints());
     $('points').textContent = points.toLocaleString('en-US');
-    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item));
+    $('points').title = sim.seatPoints && !watching ? 'Your own points: each commander on your side has their own.' : '';
+    const canBuy = !watching && STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item, mySeat));
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = networkGame ? networkPauseLabel() : paused ? 'Resume' : 'Pause';
+    $('pause').disabled = watching; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
     $('pause').setAttribute('aria-pressed', paused);
     document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
   }
@@ -36,10 +39,10 @@
   }
 
   // Your batteries in the selection, and the battery (or enemy battery) under a point on the map.
-  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === mySide && selected.has(plane.id)); }
+  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && mine(plane) && selected.has(plane.id)); }
   function planeAt(wx, wy, side) {
     let best = null, bestDist = Math.max(22, 18 / cam.scale) ** 2;
-    for (const plane of sim.planes) if (plane.alive && plane.side === (side == null ? mySide : side) && (plane.side === mySide || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
+    for (const plane of sim.planes) if (plane.alive && (side == null ? mine(plane) : plane.side === side) && (plane.side === mySide || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
     return best;
   }
   function planePanel(plane, foe) {
@@ -62,10 +65,10 @@
     for (const gun of guns) sendOrder('gunStorm', gun, null, done => { if (done) storming.push(gun); answered(); });
     refreshPanel();
   }
-  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === mySide && selected.has(gun.id)); }
+  function selectedGuns() { return sim.guns.filter(gun => gun.alive && mine(gun) && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
-    for (const gun of sim.guns) if (gun.alive && gun.side === (side == null ? mySide : side) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
+    for (const gun of sim.guns) if (gun.alive && (side == null ? mine(gun) : gun.side === side) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'

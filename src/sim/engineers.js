@@ -103,7 +103,7 @@
       const trench = found.army || found.work;
       if (kind === 'wire' && trench.wire >= 0.95) return { why: 'The wire there is whole' };
       if (kind === 'bunker' && trench.bunker) return { why: 'That trench has its bunkers' };
-      if (sim.points[army.side] < JOB_COST[kind]) return { why: 'Needs ' + JOB_COST[kind] + ' points' };
+      if (pointsFor(sim, army.side, seatOf(sim, army)) < JOB_COST[kind]) return { why: 'Needs ' + JOB_COST[kind] + ' points' };
       const point = closestOnLine(trench, x, y);
       return { job: { kind, armyId: found.army ? found.army.id : null, workId: found.work ? found.work.id : null, x: point.x, y: point.y } };
     }
@@ -124,7 +124,7 @@
     if (!fromQueue || !army.jobQueue) army.jobQueue = [];
     const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
     if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
-    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; spend(sim, army.side, JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
+    if (JOB_COST[job.kind]) { pay(sim, army.side, seatOf(sim, army), JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
     army.job = job;
     return true;
   }
@@ -189,7 +189,7 @@
   function cancelJob(sim, army, quiet, keepQueue) {
     if (army && !keepQueue) { army.jobQueue = []; army.jobWait = null; }
     const job = army && army.job; if (!job) return false;
-    if (job.paid) sim.points[army.side] += job.paid;
+    if (job.paid) repay(sim, army.side, seatOf(sim, army), job.paid);
     if (job.kind === 'road') {
       const lane = sim.lanes.find(other => other.id === job.laneId);
       if (lane) { const built = Math.floor(lane.built + 1e-6); if (built < 2) sim.lanes.splice(sim.lanes.indexOf(lane), 1); else { lane.pts = lane.pts.slice(0, built); lane.built = built; lane.joinEnd = true; } sim.netDirty = true; }

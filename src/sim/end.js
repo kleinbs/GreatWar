@@ -7,6 +7,6 @@
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
-    command, unitById, seatOf, seatSide, firstSeat, commands, ORDER_TYPES: Object.keys(ORDERS),
+    command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT };
 })();

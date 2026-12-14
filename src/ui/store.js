@@ -15,7 +15,7 @@
   function refreshStore() {
     if ($('store').hidden) return;
     const html = STORE.map(entry => {
-      const why = Sim.cantBuy(sim, mySide, entry.item);
+      const why = Sim.cantBuy(sim, mySide, entry.item, mySeat);
       return '<div class="item"><div><b>' + entry.name + '</b> <span class="cost">' + Sim.COSTS[entry.item] + ' pts</span><br><span class="muted">' + (why && !why.startsWith('Needs') ? why : entry.text) + '</span></div>' +
         '<button type="button" data-buy="' + entry.item + '"' + (why ? ' disabled' : '') + '>Buy</button></div>';
     }).join('');
@@ -23,7 +23,7 @@
     if (container.dataset.html !== html) { container.innerHTML = html; container.dataset.html = html; }
   }
   function buyItem(item) {
-    const why = Sim.cantBuy(sim, mySide, item);
+    const why = Sim.cantBuy(sim, mySide, item, mySeat);
     if (why) { toast(why + '. You earn a point for every 10 enemy troops killed.'); return; }
     sendOrder('buy', null, { item }, unit => {
       if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
@@ -51,7 +51,7 @@
 
   function armyAt(wx, wy, side) {
     let best = null, bestDistSq = (18 / cam.scale) ** 2;
-    for (const army of sim.armies) if (army.alive && army.side === (side == null ? mySide : side) && shown(army)) {
+    for (const army of sim.armies) if (army.alive && (side == null ? mine(army) : army.side === side) && shown(army)) {
       for (const dot of army.dots) { const distSq = (dot.x - wx) ** 2 + (dot.y - wy) ** 2; if (distSq < bestDistSq) { bestDistSq = distSq; best = army; } }
     }
     return best;

@@ -1,10 +1,58 @@
   // FILE sim/seats.js : seats (who commands what) and Sim.command, the one front door every order comes through.
   /* ---------- seats and the order front door ---------- */
 
-  // A seat is one commander: a person or the computer. Each seat fights for one side. Today a battle has
-  // two seats, one a side, and seat n fights for side n; later a side can have several seats (co-op, 2v2),
-  // each commanding its own units. Every army, battery and aircraft carries the seat that commands it.
+  // A seat is one commander: a person or the computer. Each seat fights for one side. By default a battle has
+  // two seats, one a side, and seat n fights for side n; Sim.create(seed, { seats }) can give a side several
+  // seats (co-op against the computer, 2v2, 3v3, 2v1), each commanding its own units. Every army, battery and
+  // aircraft carries the seat that commands it. Teammates share their side's sight, offensives and (unless the
+  // battle keeps separate points) points.
   const defaultSeats = () => [{ side: 0 }, { side: 1 }];
+  // The seats asked for: a list of { side } with every side holding at least one seat; anything else gets the default two.
+  function seatsFrom(list) {
+    if (!Array.isArray(list) || list.length < 2) return defaultSeats();
+    const seats = list.map(seat => ({ side: seat && seat.side === 1 ? 1 : 0 }));
+    return seats.some(seat => seat.side === 0) && seats.some(seat => seat.side === 1) ? seats : defaultSeats();
+  }
+  // The starting armies of each side are dealt out between that side's seats in turn, in the order they were
+  // made, so each commander starts with their own. (With one seat a side every army stays that seat's.)
+  function dealStartingArmies(sim) {
+    for (const side of [0, 1]) {
+      const seats = sideSeats(sim, side);
+      sim.armies.filter(army => army.side === side).forEach((army, i) => { army.seat = seats[i % seats.length]; });
+    }
+  }
+  const sideSeats = (sim, side) => (sim.seats || defaultSeats()).map((seat, index) => seat.side === side ? index : -1).filter(index => index >= 0);
+
+  // Points. Shared (the default): a side's points are sim.points[side], and any commander of the side spends them.
+  // Separate (Sim.create(seed, { points: 'separate' })): each seat has its own purse in sim.seatPoints[seat]; what
+  // the side earns is split evenly between its seats, and each commander spends only their own. sim.points[side]
+  // stays the side's total (the sum of its seats' purses), so every rule that reads it is unchanged.
+  // The points a seat may spend: its own purse, or the side's when points are shared.
+  function pointsFor(sim, side, seat) {
+    if (!sim.seatPoints) return sim.points[side];
+    if (seat == null || seatSide(sim, seat) !== side) seat = firstSeat(sim, side);
+    return sim.seatPoints[seat];
+  }
+  // Pay for something: from the side's points and, when points are separate, from the seat's own purse.
+  function pay(sim, side, seat, cost) {
+    sim.points[side] -= cost; spend(sim, side, cost);
+    if (sim.seatPoints) sim.seatPoints[seat == null || seatSide(sim, seat) !== side ? firstSeat(sim, side) : seat] -= cost;
+  }
+  // Money back (an engineer job called off): to the side and to the seat that paid.
+  function repay(sim, side, seat, amount) {
+    sim.points[side] += amount;
+    if (sim.seatPoints) sim.seatPoints[seat == null || seatSide(sim, seat) !== side ? firstSeat(sim, side) : seat] += amount;
+  }
+  // Points the side earned since last time (kills, towns, trains) are split evenly between its seats.
+  function shareSeatPoints(sim) {
+    if (!sim.seatPoints) return;
+    for (const side of [0, 1]) {
+      const seats = sideSeats(sim, side);
+      const earned = sim.points[side] - seats.reduce((total, seat) => total + sim.seatPoints[seat], 0);
+      if (!earned || !seats.length) continue;
+      for (const seat of seats) sim.seatPoints[seat] += earned / seats.length;
+    }
+  }
   // The seat that new units of a side belong to, when nobody in particular asked for them (starting armies,
   // armies split off for a charge take their parent's seat instead).
   function firstSeat(sim, side) {
@@ -61,7 +109,7 @@
     planDrop:     { unit: 'any',   run: (sim, side, unit) => planDrop(sim, unit.id) },
     buy:          { run: (sim, side, none, order, seat) => {
       if (!ownKey(COSTS, order.item)) return null;                  // only things the store sells
-      const bought = buy(sim, side, order.item);
+      const bought = buy(sim, side, order.item, seat);
       if (bought) bought.seat = seat;
       return bought;
     } },
@@ -71,7 +119,9 @@
       if (spec.barrage != null && !ownKey(BARRAGES, spec.barrage)) return { ok: false, why: 'No such barrage' };
       const named = [].concat(spec.assault || [], spec.guns || [], spec.follow != null ? [spec.follow] : [], spec.scout != null ? [spec.scout] : []);
       if (named.some(id => !commands(sim, seat, unitById(sim, id)))) return { ok: false, why: 'Only your own units can take part' };
-      return planOffensive(sim, side, spec);
+      const result = planOffensive(sim, side, spec);
+      if (result && result.ok && result.plan) result.plan.seat = seat;     // who laid it (any commander of the side may hold, start or call it off)
+      return result;
     } },
     planHold:     { run: (sim, side, none, order) => planHold(sim, side, order.on, order.plan) },
     planGo:       { run: (sim, side, none, order) => planGo(sim, side, order.plan) },
@@ -88,6 +138,7 @@
   function command(sim, seat, order) {
     const side = seatSide(sim, seat), spec = order && ORDERS[order.type];
     if (side == null || !spec) return false;
+    shareSeatPoints(sim);
     let unit = null;
     if (spec.unit) {
       unit = unitById(sim, order.unit);

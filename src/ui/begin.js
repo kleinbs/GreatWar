@@ -7,7 +7,7 @@
   const C = Sim.C;
   const $ = id => document.getElementById(id);
   const canvas = $('map'), ctx = canvas.getContext('2d');
-  const COLOURS = { field: '#8fae66', grid: 'rgba(28,48,18,0.08)', edge: '#4f6a34', side: ['#1d4f91', '#a82e25'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
+  const COLOURS = { field: '#8fae66', grid: 'rgba(28,48,18,0.08)', edge: '#4f6a34', side: ['#1d4f91', '#a82e25'], ally: ['#3d78c2', '#cf5247'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
@@ -20,13 +20,27 @@
   let sim, battle, ai, mapSeed = 0, viewMemory = {}, viewAt = -1;
   const overWire = new URLSearchParams(location.search).get('wire') === '1';
   // Who is playing at this screen: the seat they command and the side that seat fights for. Single player
-  // is seat 0 on side 0 (west, blue); the computer plays side 1. Everything "mine" on screen goes by mySide.
+  // is seat 0 on side 0 (west, blue); the computer plays side 1. What is seen (fog, points, the side's plans) goes
+  // by mySide; what may be ordered goes by mySeat (mine()): in a network game a side can have several commanders,
+  // each with their own units, and a teammate's units are seen (shared sight) but not ordered (allied()).
   // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
   // everything that goes by mySide, ahead of network play.
   let mySeat = 0, mySide = 0;
+  // A spectator (network game only): mySeat is null, mySide is the side watched, and nothing can be ordered.
+  let watching = false;
   const addressSide = new URLSearchParams(location.search).get('side') === '1' ? 1 : 0;
   if (addressSide === 1) { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
+  // A unit this screen commands: its own seat's. A teammate's is on our side but not ours to order.
+  const mine = unit => !!unit && !watching && unit.side === mySide && Sim.seatOf(sim, unit) === mySeat;
+  const allied = unit => !!unit && unit.side === mySide && !mine(unit);
+  // Points this screen may spend: its own purse when each commander has their own, else the side's.
+  const myPoints = () => watching ? sim.points[mySide] || 0 : Sim.pointsFor(sim, mySide, mySeat);
+  // Who commands a teammate's unit, by the name of their seat (or "the computer").
+  function commanderName(unit) {
+    const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
+    return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
+  }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
   let networkGame = false;
@@ -38,6 +52,7 @@
   // count refusals) and answer is called when the server's ack comes back (ui/lobby.js, sendNetworkOrder).
   function sendOrder(type, unit, fields, answer) {
     const order = Object.assign({ type, unit: unit ? unit.id : undefined }, fields);
+    if (watching) return false;                            // a spectator orders nothing
     if (networkGame) { sendNetworkOrder(order, unit, answer); return NETWORK_ORDER; }
     const result = shownResult(Sim.command(battle, mySeat, order));
     if (answer) answer(result);
@@ -73,18 +88,20 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  // network: { seat, side } for a network game (the server runs it), else a battle against the computer here.
+  // network: { seat, side, seats, points } for a network game (the server runs it), else a battle against the computer
+  // here. seat null: watching side `side`.
   function newGame(seed, network) {
     if (networkGame && !network) leaveNetworkGame();
     mapSeed = seed;
     if (network) {
       // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
       // view will be), so nothing of the enemy shows before the server's views come in.
-      networkGame = true; mySeat = network.seat; mySide = network.side;
+      networkGame = true; mySeat = network.seat; mySide = network.side; watching = network.seat == null;
       battle = null; ai = null; viewMemory = {}; viewAt = -1;
-      sim = Sim.create(mapSeed);
+      sim = Sim.create(mapSeed, { seats: network.seats, points: network.points });
       Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
     } else {
+      watching = false;
       battle = Sim.create(mapSeed);
       ai = AI.create(battle, enemySide());
       sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;

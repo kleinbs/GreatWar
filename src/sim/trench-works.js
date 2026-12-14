@@ -6,12 +6,12 @@
     if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
     if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
     if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
-    if (sim.points[army.side] < cost) return 'Needs ' + cost + ' points';
+    if (pointsFor(sim, army.side, seatOf(sim, army)) < cost) return 'Needs ' + cost + ' points';
     return '';
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
-    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER; spend(sim, army.side, what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
+    pay(sim, army.side, seatOf(sim, army), what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
     if (what === 'wire') army.wire = 1; else army.bunker = true;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
     return true;

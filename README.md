@@ -51,6 +51,18 @@ The rules of a match between two people (playing the computer on your own keeps 
 - **Gone for good.** If a player has been gone for **5 minutes**, the other can press **Claim the win** to end the battle as their victory, or keep playing against the computer.
 - **The end.** When the battle ends, the fog lifts for both players: the whole field and the battle's statistics. If the game server is restarted (for an update), battles on it are lost: the page says so on its end card.
 
+#### Co-op, 2v2 and watching
+
+A side can have more than one commander: two friends against the computer (co-op), two against two, three against three, or two against one. Up to 6 commanders fit in a battle.
+
+- **Seats.** The room lists the seats under **West (blue)** and **East (red)**, with each commander's name and whether they are ready. The host presses **+ seat** to add a seat to a side, **×** to take one away (each side keeps at least one), and **Computer** to let the computer command an empty seat (**Free** gives it back for a friend). Anyone can press **Sit here** on an empty seat. A friend who opens the invite link sits in the first empty seat.
+- **Your own armies.** Each side's four starting armies are dealt out between its commanders in turn (with two on a side, two armies each). Whatever you buy is yours. You can select and order only your own units: your teammate's are on your map (you share your side's sight), drawn a shade lighter, labelled with their name, and listed in the units panel under **Allies**. Clicking one tells you who commands it. Planned offensives belong to the side: you can put only your own units in a plan, but any commander of the side can hold it, start it early or call it off.
+- **Points.** The host picks **Shared** (the default: the side has one purse and anyone on it spends it) or **Separate** (what the side earns is split evenly between its commanders, and each spends only their own; the points box shows yours).
+- **Watching.** Anyone in the room without a seat watches: press **West** or **East** under "Or watch" to give up your seat and watch that side. A spectator sees exactly what that side's commanders see, with a banner **Watching — west side**; they cannot give orders, buy, pause or vote on the speed. **Watch the east** (or west) switches side during the battle. After the battle, everyone sees everything. Up to 4 people can watch.
+- **The match rules** above count per commander: each has their own 3 pauses, a speed change needs every commander at their screen (not spectators) to accept, and if one teammate drops, the battle waits for them and then the computer commands their armies until they come back. The win can be claimed only when every person on the other side has been gone 5 minutes.
+
+![Co-op against the computer: Brian's own armies in the roster, Anna's listed under Allies and labelled with her name on the map](docs/screenshots/36-co-op-allies.jpg)
+
 To play on your own computer without the internet, run the server yourself (`cd server && npm install && node index.js`, see [server/README.md](server/README.md)) and open the game with `?server=localhost:8080` at the end of its address. The invite link keeps the `?server=` part.
 
 ![A dropped player: the battle waits, and the banner says who is missing and when the computer takes their army](docs/screenshots/35-player-dropped.jpg)

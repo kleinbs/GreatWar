@@ -8,7 +8,7 @@
   const C = Sim.C;
   const $ = id => document.getElementById(id);
   const canvas = $('map'), ctx = canvas.getContext('2d');
-  const COLOURS = { field: '#8fae66', grid: 'rgba(28,48,18,0.08)', edge: '#4f6a34', side: ['#1d4f91', '#a82e25'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
+  const COLOURS = { field: '#8fae66', grid: 'rgba(28,48,18,0.08)', edge: '#4f6a34', side: ['#1d4f91', '#a82e25'], ally: ['#3d78c2', '#cf5247'], dead: ['#5d6b80', '#86605a'], trench: '#4a3a22', sel: '#f2c230' };
   const SPEEDS = [0.5, 1, 2, 4];
   const HINT = document.getElementById('hint').textContent;
 
@@ -21,13 +21,27 @@
   let sim, battle, ai, mapSeed = 0, viewMemory = {}, viewAt = -1;
   const overWire = new URLSearchParams(location.search).get('wire') === '1';
   // Who is playing at this screen: the seat they command and the side that seat fights for. Single player
-  // is seat 0 on side 0 (west, blue); the computer plays side 1. Everything "mine" on screen goes by mySide.
+  // is seat 0 on side 0 (west, blue); the computer plays side 1. What is seen (fog, points, the side's plans) goes
+  // by mySide; what may be ordered goes by mySeat (mine()): in a network game a side can have several commanders,
+  // each with their own units, and a teammate's units are seen (shared sight) but not ordered (allied()).
   // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
   // everything that goes by mySide, ahead of network play.
   let mySeat = 0, mySide = 0;
+  // A spectator (network game only): mySeat is null, mySide is the side watched, and nothing can be ordered.
+  let watching = false;
   const addressSide = new URLSearchParams(location.search).get('side') === '1' ? 1 : 0;
   if (addressSide === 1) { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
+  // A unit this screen commands: its own seat's. A teammate's is on our side but not ours to order.
+  const mine = unit => !!unit && !watching && unit.side === mySide && Sim.seatOf(sim, unit) === mySeat;
+  const allied = unit => !!unit && unit.side === mySide && !mine(unit);
+  // Points this screen may spend: its own purse when each commander has their own, else the side's.
+  const myPoints = () => watching ? sim.points[mySide] || 0 : Sim.pointsFor(sim, mySide, mySeat);
+  // Who commands a teammate's unit, by the name of their seat (or "the computer").
+  function commanderName(unit) {
+    const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
+    return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
+  }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
   let networkGame = false;
@@ -39,6 +53,7 @@
   // count refusals) and answer is called when the server's ack comes back (ui/lobby.js, sendNetworkOrder).
   function sendOrder(type, unit, fields, answer) {
     const order = Object.assign({ type, unit: unit ? unit.id : undefined }, fields);
+    if (watching) return false;                            // a spectator orders nothing
     if (networkGame) { sendNetworkOrder(order, unit, answer); return NETWORK_ORDER; }
     const result = shownResult(Sim.command(battle, mySeat, order));
     if (answer) answer(result);
@@ -74,18 +89,20 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  // network: { seat, side } for a network game (the server runs it), else a battle against the computer here.
+  // network: { seat, side, seats, points } for a network game (the server runs it), else a battle against the computer
+  // here. seat null: watching side `side`.
   function newGame(seed, network) {
     if (networkGame && !network) leaveNetworkGame();
     mapSeed = seed;
     if (network) {
       // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
       // view will be), so nothing of the enemy shows before the server's views come in.
-      networkGame = true; mySeat = network.seat; mySide = network.side;
+      networkGame = true; mySeat = network.seat; mySide = network.side; watching = network.seat == null;
       battle = null; ai = null; viewMemory = {}; viewAt = -1;
-      sim = Sim.create(mapSeed);
+      sim = Sim.create(mapSeed, { seats: network.seats, points: network.points });
       Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
     } else {
+      watching = false;
       battle = Sim.create(mapSeed);
       ai = AI.create(battle, enemySide());
       sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
@@ -1196,8 +1213,8 @@
     $('eActions').hidden = !only;
     if (!only) return;
     for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
-    disableIf($('engWire'), sim.points[mySide] < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
-    disableIf($('engBunker'), sim.points[mySide] < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
+    disableIf($('engWire'), myPoints() < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
+    disableIf($('engBunker'), myPoints() < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
     $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
@@ -1397,7 +1414,8 @@
           ctx.globalAlpha = 1;
         }
       }
-      ctx.fillStyle = COLOURS.side[army.side];
+      // A teammate's army is drawn a shade lighter than your own, so you can tell whose men are whose.
+      ctx.fillStyle = army.side === mySide && !watching && allied(army) ? COLOURS.ally[army.side] : COLOURS.side[army.side];
       const dots = army.dots;
       if (army.side === mySide) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
       else for (let i = 0; i < dots.length; i++) if (canSee(dots[i].x, dots[i].y)) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
@@ -1536,7 +1554,8 @@
       const own = army.side === mySide;
       const tired = army.side === mySide || showEnemyNumbers ? Sim.stamina(sim, army) : 1;
       const status = [shortState(army), tired < 0.25 ? 'exhausted' : tired < 0.55 ? 'tired' : ''].filter(Boolean).join(' · ');
-      let text = shortName(army);
+      const ally = own && !watching && allied(army);
+      let text = (ally ? commanderName(army) + ': ' : '') + shortName(army);
       if (own || showEnemyNumbers) text += ' · ' + (army.dots.length * C.MEN_PER_DOT / 1000).toFixed(1) + 'k';
       if (status) text += (text ? ' · ' : '') + status;
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
@@ -1554,7 +1573,7 @@
       const labelX = army.mode === 'line' ? point.x - Math.cos(army.facing) * offset : point.x;
       const labelY = army.mode === 'line' ? point.y - Math.sin(army.facing) * offset : point.y - offset;
       const w = ctx.measureText(text).width + 10;
-      const danger = own && isInDanger(army);
+      const danger = own && !ally && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
       const typeBadgeLeft = badgeBesideLabel(army, labelX, w, labelY);   // infantry or engineers
@@ -1564,7 +1583,7 @@
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 12px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText('!', badgeX, labelY + 0.5);
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
       }
-      ctx.fillStyle = danger ? '#ffe3de' : own ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center';
+      ctx.fillStyle = danger ? '#ffe3de' : ally ? '#d9ecc4' : own ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center';
       ctx.fillText(text, labelX, labelY + 0.5);
       if (army.charge) {                                  // charge morale
         const barWidth = Math.max(w, 44);
@@ -1758,7 +1777,7 @@
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
     for (const unit of [...sim.armies, ...sim.guns, ...sim.planes]) {
-      if (!unit.alive || unit.side !== mySide || unit.parent) continue;
+      if (!unit.alive || !mine(unit) || unit.parent) continue;
       for (const [kind, , severity] of warningsOf(unit)) {
         if (severity !== 'bad' || !ALERT_TEXT[kind]) continue;
         const key = unit.id + ':' + kind, lastTime = alerts.get(key);
@@ -1779,7 +1798,7 @@
   let hangarKey = '';
   function refreshHangar() {
     const box = $('hangar'); if (!box) return;
-    const planes = sim.planes.filter(plane => plane.alive && plane.side === mySide);
+    const planes = sim.planes.filter(plane => plane.alive && mine(plane));
     box.hidden = !planes.length;
     const key = planes.map(plane => plane.id).join(',');
     if (key !== hangarKey) {
@@ -1815,10 +1834,12 @@
     refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === mySide && !army.parent && !army.engineer)],
-      ['Engineers', sim.armies.filter(army => army.alive && army.side === mySide && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === mySide)],
-      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === mySide)]
+      ['Armies', sim.armies.filter(army => army.alive && mine(army) && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && mine(army) && army.engineer)],
+      ['Artillery', sim.guns.filter(gun => gun.alive && mine(gun))],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && mine(plane))],
+      // A teammate's units (or, watching, the whole side): seen through shared sight, listed, never selectable.
+      [watching ? 'Watching' : 'Allies', [...sim.armies.filter(army => army.alive && allied(army) && !army.parent), ...sim.guns.filter(gun => gun.alive && allied(gun)), ...sim.planes.filter(plane => plane.alive && allied(plane))]]
     ];
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }
@@ -1829,7 +1850,7 @@
         if (!list.length) continue;
         const heading = document.createElement('div'); heading.className = 'sub'; heading.textContent = title; box.appendChild(heading);
         for (const unit of list) {
-          const el = document.createElement('button'); el.type = 'button'; el.className = 'unit'; el.dataset.id = unit.id;
+          const el = document.createElement('button'); el.type = 'button'; el.className = 'unit' + (allied(unit) ? ' ally' : ''); el.dataset.id = unit.id;
           el.innerHTML = '<span class="top"><span class="nm"></span><span class="n"></span><span class="gp" title="Group key"></span></span><span class="bar"><i></i></span>' + (unit.dots ? '<span class="bar sta" title="Stamina: drains in sustained fighting, comes back in a quiet trench"><i></i></span>' : '') + '<span class="st"></span><span class="wn"></span>';
           box.appendChild(el); rosterEls.set(unit.id, el);
         }
@@ -1851,7 +1872,7 @@
       const setIfChanged = (selector, value, prop) => { const child = el.querySelector(selector); if (child[prop || 'textContent'] !== value) child[prop || 'textContent'] = value; };
       const role = planRole(unit); if (role) status = '⚑ ' + role + ' · ' + status;
       el.classList.toggle('inplan', !!role);
-      setIfChanged('.nm', unit.name); setIfChanged('.n', amount); setIfChanged('.st', status); setIfChanged('.wn', warningHtml, 'innerHTML'); setIfChanged('.gp', groupOf(unit.id));
+      setIfChanged('.nm', allied(unit) && !watching ? unit.name + ' · ' + commanderName(unit) : unit.name); setIfChanged('.n', amount); setIfChanged('.st', status); setIfChanged('.wn', warningHtml, 'innerHTML'); setIfChanged('.gp', groupOf(unit.id));
       const barWidth = Math.round(Math.max(0, Math.min(1, fraction)) * 100) + '%'; const bar = el.querySelector('.bar i'); if (bar.style.width !== barWidth) bar.style.width = barWidth;
       const staminaBar = el.querySelector('.sta i');
       if (staminaBar) { const stamina = Sim.stamina(sim, unit), width = Math.round(stamina * 100) + '%'; if (staminaBar.style.width !== width) staminaBar.style.width = width; staminaBar.style.background = stamina < 0.25 ? '#d8594d' : stamina < 0.55 ? '#e0a23a' : '#7fb069'; }
@@ -1882,12 +1903,15 @@
     const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
     $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     $('supply').classList.toggle('warn', shortOf > 0);
-    const points = Math.floor(sim.points[mySide]);
+    // Separate points: this commander's own purse (the side's total is the sum of its commanders' purses).
+    const points = Math.floor(myPoints());
     $('points').textContent = points.toLocaleString('en-US');
-    const canBuy = STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item));
+    $('points').title = sim.seatPoints && !watching ? 'Your own points: each commander on your side has their own.' : '';
+    const canBuy = !watching && STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item, mySeat));
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = networkGame ? networkPauseLabel() : paused ? 'Resume' : 'Pause';
+    $('pause').disabled = watching; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
     $('pause').setAttribute('aria-pressed', paused);
     document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
   }
@@ -1899,10 +1923,10 @@
   }
 
   // Your batteries in the selection, and the battery (or enemy battery) under a point on the map.
-  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && plane.side === mySide && selected.has(plane.id)); }
+  function selectedPlanes() { return sim.planes.filter(plane => plane.alive && mine(plane) && selected.has(plane.id)); }
   function planeAt(wx, wy, side) {
     let best = null, bestDist = Math.max(22, 18 / cam.scale) ** 2;
-    for (const plane of sim.planes) if (plane.alive && plane.side === (side == null ? mySide : side) && (plane.side === mySide || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
+    for (const plane of sim.planes) if (plane.alive && (side == null ? mine(plane) : plane.side === side) && (plane.side === mySide || spottedIds.has(plane.id))) { const distSq = (plane.x - wx) ** 2 + (plane.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = plane; } }
     return best;
   }
   function planePanel(plane, foe) {
@@ -1925,10 +1949,10 @@
     for (const gun of guns) sendOrder('gunStorm', gun, null, done => { if (done) storming.push(gun); answered(); });
     refreshPanel();
   }
-  function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === mySide && selected.has(gun.id)); }
+  function selectedGuns() { return sim.guns.filter(gun => gun.alive && mine(gun) && selected.has(gun.id)); }
   function gunAt(wx, wy, side) {
     let best = null, bestDist = Math.max(18, 16 / cam.scale) ** 2;
-    for (const gun of sim.guns) if (gun.alive && gun.side === (side == null ? mySide : side) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
+    for (const gun of sim.guns) if (gun.alive && (side == null ? mine(gun) : gun.side === side) && shown(gun)) { const distSq = (gun.x - wx) ** 2 + (gun.y - wy) ** 2; if (distSq < bestDist) { bestDist = distSq; best = gun; } }
     return best;
   }
   const gunState = gun => gun.state === 'setup' ? 'Unlimbering, ready in ' + Math.ceil(gun.t) + ' s' : gun.state === 'packing' ? 'Limbering up, can move in ' + Math.ceil(gun.t) + ' s'
@@ -2301,7 +2325,7 @@
   function refreshStore() {
     if ($('store').hidden) return;
     const html = STORE.map(entry => {
-      const why = Sim.cantBuy(sim, mySide, entry.item);
+      const why = Sim.cantBuy(sim, mySide, entry.item, mySeat);
       return '<div class="item"><div><b>' + entry.name + '</b> <span class="cost">' + Sim.COSTS[entry.item] + ' pts</span><br><span class="muted">' + (why && !why.startsWith('Needs') ? why : entry.text) + '</span></div>' +
         '<button type="button" data-buy="' + entry.item + '"' + (why ? ' disabled' : '') + '>Buy</button></div>';
     }).join('');
@@ -2309,7 +2333,7 @@
     if (container.dataset.html !== html) { container.innerHTML = html; container.dataset.html = html; }
   }
   function buyItem(item) {
-    const why = Sim.cantBuy(sim, mySide, item);
+    const why = Sim.cantBuy(sim, mySide, item, mySeat);
     if (why) { toast(why + '. You earn a point for every 10 enemy troops killed.'); return; }
     sendOrder('buy', null, { item }, unit => {
       if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
@@ -2337,7 +2361,7 @@
 
   function armyAt(wx, wy, side) {
     let best = null, bestDistSq = (18 / cam.scale) ** 2;
-    for (const army of sim.armies) if (army.alive && army.side === (side == null ? mySide : side) && shown(army)) {
+    for (const army of sim.armies) if (army.alive && (side == null ? mine(army) : army.side === side) && shown(army)) {
       for (const dot of army.dots) { const distSq = (dot.x - wx) ** 2 + (dot.y - wy) ** 2; if (distSq < bestDistSq) { bestDistSq = distSq; best = army; } }
     }
     return best;
@@ -2455,17 +2479,17 @@
   function draftRows() {
     const target = planTarget(), rows = [];
     if (!target) return rows;
-    const ownArmies = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent);
+    const ownArmies = sim.armies.filter(army => army.alive && mine(army) && !army.parent);
     for (const army of ownArmies) {
       const role = draft.assault.includes(army.id) ? 'assault' : draft.follow === army.id ? 'follow' : null;
       const why = role ? Sim.planWhy(sim, mySide, target, army, role) : Sim.planWhy(sim, mySide, target, army, 'assault');
       rows.push({ u: army, role, why });
     }
-    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === mySide)) {
+    for (const gun of sim.guns.filter(gun => gun.alive && mine(gun))) {
       const stretch = draft.stretch, inReach = stretch && Sim.gunReach(sim, gun, stretch.x, stretch.y);
       rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
-    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === mySide && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
+    for (const plane of sim.planes.filter(plane => plane.alive && mine(plane) && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
     return rows;
   }
   const ROLE_LABEL = { assault: 'Assault', follow: 'Follow-up', gun: 'Barrage', scout: 'Spotting' };
@@ -2750,7 +2774,7 @@
     if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
     if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
       if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
-      const ownUnit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
+      const ownUnit = planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y);
       if (ownUnit) { planToggle(ownUnit, gesture.shift); return; }
       if (armyAt(worldPos.x, worldPos.y, enemySide())) { toast('Pick a trench: that enemy army is not dug in.'); return; }
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
@@ -2761,9 +2785,9 @@
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
-      for (const army of sim.armies) if (army.alive && army.side === mySide && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
-      for (const gun of sim.guns) if (gun.alive && gun.side === mySide && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
-      for (const plane of sim.planes) if (plane.alive && plane.side === mySide && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
+      for (const army of sim.armies) if (army.alive && mine(army) && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
+      for (const gun of sim.guns) if (gun.alive && mine(gun) && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
+      for (const plane of sim.planes) if (plane.alive && mine(plane) && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
       refreshPanel(); return;
     }
     if (gesture.moved) return;                                    // it was a pan
@@ -2781,7 +2805,7 @@
     if (!$('store').hidden && gesture.button === 0) toggleStore(false);
     // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
     // unless it lands on one of your own units, which selects it instead.
-    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide));
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y));
     if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
@@ -2795,12 +2819,15 @@
       cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;
     }
     if (gesture.button !== 0) return;
-    const hit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
+    const hit = planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y);
     if (hit) {
       if (gesture.shift) { selected.has(hit.id) ? selected.delete(hit.id) : selected.add(hit.id); }
       else { selected.clear(); selected.add(hit.id); }
       inspected = null;
     } else {
+      // A teammate's unit: seen (shared sight), not ours to order.
+      const friend = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y, mySide) || gunAt(worldPos.x, worldPos.y, mySide);
+      if (friend && allied(friend)) { toast(watching ? friend.name + ' (' + escapeText(commanderName(friend)) + ')' : escapeText(commanderName(friend)) + ' commands ' + friend.name + ': you can see it, but only they can order it.', mySide === 0 ? 'blue' : 'red'); if (!gesture.shift) selected.clear(); inspected = null; refreshPanel(); return; }
       const foe = planeAt(worldPos.x, worldPos.y, enemySide()) || armyAt(worldPos.x, worldPos.y, enemySide()) || gunAt(worldPos.x, worldPos.y, enemySide());
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
       inspected = null;
@@ -3052,6 +3079,7 @@
     const el = e.target.closest('.unit'); if (!el || !started) return;
     const id = Number(el.dataset.id), now = performance.now();
     const u = [...sim.armies, ...sim.guns, ...sim.planes].find(o => o.id === id); if (!u) return;
+    if (allied(u)) { findUnit(u); el.blur(); return; }          // a teammate's unit: find it on the map, never select it
     if (armed === 'plan' && draft && draft.target != null && u.alive) { planToggle(u, queuing(e)); el.blur(); return; }
     if (u.plane && u.alive && u.state === 'landed' && !u.next) launchPlane(u);
     if (queuing(e)) { selected.has(id) ? selected.delete(id) : selected.add(id); }
@@ -3154,7 +3182,7 @@
     if (digit && (e.shiftKey || e.ctrlKey || e.metaKey)) {
       // Save the selection as a group.
       e.preventDefault();
-      const ids = [...selected].filter(id => [...sim.armies, ...sim.guns, ...sim.planes].some(u => u.id === id && u.side === mySide && u.alive));
+      const ids = [...selected].filter(id => [...sim.armies, ...sim.guns, ...sim.planes].some(unit => unit.id === id && mine(unit) && unit.alive));
       if (!ids.length) { groups.delete(digit); toast('Group ' + digit + ' cleared.'); }
       else { for (const set of groups.values()) ids.forEach(id => set.delete(id)); groups.set(digit, new Set(ids)); toast('Group ' + digit + ' saved: press ' + digit + ' to select it, twice to find it.'); }
       refreshRoster(); return;
@@ -3201,9 +3229,9 @@
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {
       e.preventDefault();
-      const own = sim.armies.filter(a => a.alive && a.side === mySide && !a.parent); if (!own.length) return;
-      const cur = own.findIndex(a => selected.has(a.id));
-      selected.clear(); selected.add(own[(cur + 1) % own.length].id); refreshPanel(); refreshRoster();
+      const own = sim.armies.filter(army => army.alive && mine(army) && !army.parent); if (!own.length) return;
+      const current = own.findIndex(army => selected.has(army.id));
+      selected.clear(); selected.add(own[(current + 1) % own.length].id); refreshPanel(); refreshRoster();
     }
     else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { heldKeys.add(k); e.preventDefault(); }
   });
@@ -3336,6 +3364,7 @@
           return call('ack', message);
         }
         case 'end': return call('end', message);
+        case 'watching': return call('watching', message.side);
         case 'closed': return call('closed', message.why);
         case 'error': return call('error', message);
       }
@@ -3345,10 +3374,16 @@
     const createRoom = (name, settings) => send({ type: 'create', name, settings: settings || {} });
     const joinRoom = (code, name) => send({ type: 'join', code, name });
     const setReady = ready => send({ type: 'ready', ready: ready !== false });
-    // Host only: seed (a number, or null for a random one) and speed.
+    // Host only: seed (a number, or null for a random one), speed and points ('shared' or 'separate').
     const setSettings = settings => send(Object.assign({ type: 'settings' }, settings));
     // Host only: who sits in a seat. kind: 'person' (with player: their id), 'computer' or 'empty'.
     const setSeat = (seat, kind, player) => send({ type: 'seat', seat, kind, player });
+    // Host only: add an empty seat to a side (0 west, 1 east), or take a seat away (its side keeps one).
+    const addSeat = side => send({ type: 'addSeat', side });
+    const removeSeat = seat => send({ type: 'removeSeat', seat });
+    // Anyone: take an empty seat; or give up your seat to watch a side (in a battle: switch the side you watch).
+    const sit = seat => send({ type: 'sit', seat });
+    const watch = side => send({ type: 'watch', side });
     const setPaused = paused => send({ type: 'pause', paused: !!paused });
     // Take a seat back after a lost connection or a reload: tokens from joined messages. takeOver: this same page had
     // the seat (a reload), so a connection the server still holds for it is let go; without it, such a seat is refused.
@@ -3376,7 +3411,7 @@
       joined = null;
     }
 
-    return { on, connect, connectWaking, createRoom, joinRoom, rejoin, setReady, setSettings, setSeat, setPaused, proposeSpeed, answerSpeed, claimWin, leave, sendOrder, close,
+    return { on, connect, connectWaking, createRoom, joinRoom, rejoin, setReady, setSettings, setSeat, addSeat, removeSeat, sit, watch, setPaused, proposeSpeed, answerSpeed, claimWin, leave, sendOrder, close,
       serverAddress, inviteLink, roomFromAddress, compareVersions, versionAdvice,
       get connected() { return !!socket && socket.readyState === WebSocket.OPEN; }, get joined() { return joined; } };
   })();
@@ -3395,6 +3430,7 @@
   // Coming back after a lost connection: this many tries, this far apart (the server waits a minute before the computer takes the seat).
   const RECONNECT_TRIES = 20, RECONNECT_EVERY_MS = 3000;
   let lobbyRoom = null;          // the newest lobby message from the server
+  let networkSetup = null;       // { seats, points } of the network battle under way: its map copy is made with them
   let myPlayerId = null;         // this page's player number in the room
   let joiningCode = null;        // the room code from an invite link, until joined
   let countdownTicker = null;
@@ -3581,11 +3617,36 @@
     lobbyRoom = room;
     const me = room.players.find(player => player.id === myPlayerId) || null, host = room.host === myPlayerId, inLobby = room.state === 'lobby' || room.state === 'countdown';
     $('lbCode').textContent = room.code;
-    $('lbSeats').innerHTML = room.seats.map(seat => {
-      const who = seat.kind === 'computer' ? 'The computer' : seat.kind === 'empty' ? '<i>Waiting for a friend to open the link…</i>' : escapeText(seat.name) + (seat.player === myPlayerId ? ' (you)' : '');
-      const state = seat.kind === 'person' ? (!seat.connected ? '<span class="off">not connected</span>' : seat.ready ? '<span class="ok">ready</span>' : '<span class="wait">not ready</span>') : seat.kind === 'computer' ? '<span class="ok">ready</span>' : '';
-      return '<li class="side' + seat.side + '"><b>' + SIDE_NAME[seat.side] + '</b><span class="who">' + who + '</span>' + state + '</li>';
-    }).join('');
+    // The seats grouped by side: who sits where, ready or not, connected or not. The host can add and take away seats,
+    // and put the computer in an empty one; anyone can sit in an empty seat or watch instead.
+    const button = (data, text, tip) => '<button type="button" class="mini" ' + data + (tip ? ' data-tip="' + tip + '"' : '') + '>' + text + '</button>';
+    const maxSeats = room.maxSeats || 2, editable = inLobby && room.state === 'lobby';
+    let html = '';
+    for (const side of [0, 1]) {
+      const seats = room.seats.filter(seat => seat.side === side);
+      html += '<li class="head side' + side + '"><b>' + SIDE_NAME[side] + '</b><span class="who">' + (seats.length > 1 ? seats.length + ' commanders' : '') + '</span>' +
+        (host && editable && room.seats.length < maxSeats ? button('data-lbadd="' + side + '"', '+ seat', 'Add a commander to this side: a friend or the computer.') : '') + '</li>';
+      for (const seat of seats) {
+        const who = seat.kind === 'computer' ? 'The computer' : seat.kind === 'empty' ? '<i>Empty seat</i>' : escapeText(seat.name) + (seat.player === myPlayerId ? ' (you)' : '');
+        const state = seat.kind === 'person' ? (!seat.connected ? '<span class="off">not connected</span>' : seat.ready ? '<span class="ok">ready</span>' : '<span class="wait">not ready</span>') : seat.kind === 'computer' ? '<span class="ok">ready</span>' : '';
+        let controls = '';
+        if (editable && seat.kind === 'empty' && (!me || me.seat !== seat.seat)) controls += button('data-lbsit="' + seat.seat + '"', 'Sit here');
+        if (host && editable && seat.kind === 'empty') controls += button('data-lbkind="computer" data-seat="' + seat.seat + '"', 'Computer', 'The computer commands this seat.');
+        if (host && editable && seat.kind === 'computer') controls += button('data-lbkind="empty" data-seat="' + seat.seat + '"', 'Free', 'Free this seat for a friend.');
+        if (host && editable && seats.length > 1) controls += button('data-lbremove="' + seat.seat + '"', '×', 'Take this seat away.');
+        html += '<li class="side' + side + ' seat"><span class="who">' + who + '</span>' + state + controls + '</li>';
+      }
+    }
+    // Everyone not in a seat watches a side.
+    const watchers = room.players.filter(player => player.seat == null);
+    if (watchers.length) html += '<li class="watchers"><span class="who">Watching: ' + watchers.map(player => escapeText(player.name) + (player.id === myPlayerId ? ' (you)' : '') + ' (' + (player.watch === 1 ? 'east' : 'west') + ')').join(', ') + '</span></li>';
+    $('lbSeats').innerHTML = html;
+    $('lbWatch').hidden = !editable;
+    $('lbWatch0').setAttribute('aria-pressed', !!(me && me.seat == null && me.watch !== 1));
+    $('lbWatch1').setAttribute('aria-pressed', !!(me && me.seat == null && me.watch === 1));
+    document.querySelectorAll('[data-lbpoints]').forEach(el => el.setAttribute('aria-pressed', el.dataset.lbpoints === (room.points || 'shared')));
+    $('lbPointsNote').textContent = room.seats.length > 2 ? (room.points === 'separate' ? 'Each commander earns an even share of the side\'s points and spends only their own.' : 'Teammates share one purse of points.') : 'Points matter when a side has more than one commander.';
+    $('lbTwoSeats').hidden = room.seats.length !== 2;
     $('lbHost').hidden = !host;
     $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · the host picks the map, the speed and the sides';
     $('lbSeed').textContent = room.seed;
@@ -3598,11 +3659,11 @@
     $('lbReady').disabled = !seated || !inLobby;
     $('lbReady').textContent = me && me.ready ? 'Not ready' : 'Ready';
     $('lbReady').setAttribute('aria-pressed', !!(me && me.ready));
-    const waiting = room.seats.filter(seat => seat.kind === 'empty').length ? 'Waiting for your friend to open the invite link.'
+    const waiting = room.seats.filter(seat => seat.kind === 'empty').length ? 'Waiting for ' + (room.seats.filter(seat => seat.kind === 'empty').length > 1 ? 'friends' : 'your friend') + ' to open the invite link (or the host can give an empty seat to the computer).'
       : room.seats.some(seat => seat.kind === 'person' && !seat.ready) ? 'The battle starts when everyone is ready.' : '';
-    if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You are watching from the side: the host can seat you.');
-    // Both players look at the room's map behind the card, from the side each will fight for.
-    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : addressSide;
+    if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You will watch the ' + (me && me.watch === 1 ? 'east' : 'west') + ' side. Sit in an empty seat to fight instead.');
+    // Everyone looks at the room's map behind the card, from the side each will fight for (or watch).
+    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : me && me.watch === 1 ? 1 : me ? 0 : addressSide;
     if (room.seed !== mapSeed || side !== mySide) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
   }
   const speedLabel = speed => (speed === 0.5 ? '½' : speed) + '×';
@@ -3636,22 +3697,27 @@
   // the map again from the seed; the server's next view tells it everything. message.over: the end follows at once.
   function startNetworkBattle(seed, seat, side, message) {
     clearInterval(countdownTicker);
-    if (seat == null || side == null) { lobbyError('The battle has begun without you in a seat (watching a battle comes later).'); return; }
+    const watchSide = seat == null ? (message.watch === 1 ? 1 : 0) : null;
+    if (seat == null) side = watchSide;
     $('lobby').hidden = true; showRoom(false); $('newgame').hidden = true; $('intro').hidden = true; $('end').hidden = true;
     dropRoomFromAddress();
     const wasReconnecting = !!reconnecting;
     networkEnded = false; reconnecting = null; rejoining = null; claimLater = false;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
-    newGame(seed, { seat, side });
+    networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points };
+    newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points });
     easeReset();
     started = true; introSeen = true;
     matchRules = message.rules || null;
     takeMatch(message.match || { speed: message.speed, paused: false, pausesLeft: [], missing: [] });
     clearInterval(matchTicker); matchTicker = setInterval(tickMatch, 500);
-    if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
+    if (watching) toast('You are watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side: you see what its commanders see. After the battle you see everything.', side === 0 ? 'blue' : 'red');
+    else if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
     else {
       const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
-      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.', side === 0 ? 'blue' : 'red');
+      const teammates = (message.seats || []).filter(other => other.side === side && other.seat !== seat).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
+      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (teammates.length ? ' with ' + escapeText(teammates.join(' and ')) : '') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.' +
+        (teammates.length ? ' You order only your own units; your allies\' are shown a shade lighter, with their names.' : ''), side === 0 ? 'blue' : 'red');
     }
     refreshBar(); refreshBanner(); canvas.focus();
   }
@@ -3680,6 +3746,10 @@
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }     // a reload now starts afresh
     showPaused(true);
     endGame();
+    if (watching) {
+      $('endTitle').textContent = sim.winner === 0 ? 'The west wins' : sim.winner === 1 ? 'The east wins' : 'Mutual ruin';
+      $('endBody').textContent = 'The battle is over after ' + Math.floor(sim.time / 60) + ' min. The fog is lifted: you see both sides now.';
+    }
     const claim = message.claimed;
     if (claim) {
       const minutes = Math.floor(sim.time / 60);
@@ -3733,7 +3803,7 @@
     if (lobbyRoom) forgetRoom(lobbyRoom.code);
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     networkGame = false; networkEnded = false; reconnecting = null; matchState = null; clearInterval(matchTicker); hidePrompt();
-    mySeat = addressSide; mySide = addressSide;
+    mySeat = addressSide; mySide = addressSide; watching = false; networkSetup = null;
     lobbyRoom = null; myPlayerId = null;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear(); easeReset();
     paused = true; $('endSame').hidden = false;
@@ -3761,6 +3831,7 @@
     if (reconnecting) return { html: '<b>CONNECTION LOST</b>Connecting to the game server again' + (reconnecting.attempt > 1 ? ' (try ' + reconnecting.attempt + ')' : '') + '… the battle waits for you', cls: 'warn', first: true };
     if (!matchState || !started) return null;
     const waiting = waitingFor();
+    if (watching && !waiting.length && !matchState.pause) return { html: '<b>WATCHING — ' + (mySide === 0 ? 'WEST' : 'EAST') + ' SIDE</b>You see what its commanders see · you cannot give orders', cls: 'paused' };
     if (waiting.length) {
       const gone = waiting[0], left = secondsLeft(gone.takeOverIn);
       return { html: '<b>WAITING FOR ' + escapeText(gone.name).toUpperCase() + '</b>Their connection dropped · the battle is paused' + (left ? ' · the computer takes their army in ' + left + ' s' : ''), cls: 'warn', first: true };
@@ -3777,6 +3848,7 @@
   // The Pause button's words in a network game.
   function networkPauseLabel() {
     if (networkEnded || !matchState) return 'Pause';
+    if (watching) return 'Watching';
     if (waitingFor().length) return 'Waiting…';
     if (matchState.pause) { const endable = secondsLeft(matchState.pause.endableIn); return matchState.pause.seat !== mySeat && endable ? 'Resume in ' + endable + ' s' : 'Resume'; }
     return myPausesLeft() ? 'Pause (' + myPausesLeft() + ')' : 'No pauses left';
@@ -3785,6 +3857,7 @@
   function togglePause() {
     if (!networkGame) { setPaused(!paused); return; }
     if (networkEnded || reconnecting || !matchState) return;
+    if (watching) { toast('Only the commanders can pause the battle.'); return; }
     if (waitingFor().length) { toast('The battle waits for ' + escapeText(waitingFor()[0].name) + ' to come back.'); return; }
     if (matchState.pause) {
       const endable = secondsLeft(matchState.pause.endableIn);
@@ -3797,6 +3870,7 @@
   // A speed button or + / - in a network game: ask everyone (with nobody else at a screen it changes at once).
   function proposeNetworkSpeed(speed) {
     if (networkEnded || !matchState || speed === matchState.speed) return;
+    if (watching) { toast('Only the commanders can change the speed.'); return; }
     if (matchState.proposal) { toast('A speed change is already waiting for an answer.'); return; }
     Net.proposeSpeed(speed);
   }
@@ -3805,12 +3879,18 @@
   function refreshPrompt() {
     const el = $('netPrompt');
     if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
-    const proposal = matchState.proposal, absent = matchState.missing.find(gone => gone.claimable && gone.side !== mySide);
+    // The win can be claimed only when every person on the other side has been gone long enough.
+    const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
+    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && gone.claimable));
+    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => gone.claimable && gone.side !== mySide) : null;
     let html = '', kind = '';
-    if (proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
+    if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
       html = '<span>' + escapeText(proposal.by) + ' asks to change the speed to <b>' + speedLabel(proposal.speed) + '</b> · ' + secondsLeft(proposal.endsIn) + ' s</span>' +
         '<button type="button" class="primary" data-np="yes">Accept</button><button type="button" data-np="no">Decline</button>';
+    } else if (watching) {
+      kind = 'watch';
+      html = '<span>Watching the ' + (mySide === 0 ? 'west' : 'east') + '</span><button type="button" data-np="switch" data-tip="See the battle as the other side sees it.">Watch the ' + (mySide === 0 ? 'east' : 'west') + '</button>';
     } else if (absent && !claimLater) {
       kind = 'claim';
       html = '<span>' + escapeText(absent.name) + ' has been gone for ' + Math.round((matchRules ? matchRules.claimWinAfter : 300) / 60) + ' minutes. Claim the win, or keep playing against the computer.</span>' +
@@ -3830,6 +3910,7 @@
     if (what === 'yes' || what === 'no') { Net.answerSpeed(what === 'yes'); if (matchState && matchState.proposal && what === 'yes') matchState.proposal.accepted.push(mySeat); }
     else if (what === 'claim') Net.claimWin();
     else if (what === 'later') claimLater = true;
+    else if (what === 'switch') Net.watch(1 - mySide);
     refreshPrompt(); canvas.focus();
   });
 
@@ -3871,6 +3952,14 @@
     if (message.seats) lobbyRoom = Object.assign({}, lobbyRoom || {}, { seats: message.seats, code: (lobbyRoom && lobbyRoom.code) || (savedRoom() || {}).code });
     startNetworkBattle(seed, seat, side, message); };
   Net.on.view = view => takeView(view);
+  // A spectator switched the side they watch: the copy starts again, and the next view is whole.
+  Net.on.watching = side => {
+    if (!networkGame || !watching || networkEnded || !networkSetup) return;
+    mySide = side;
+    newGame(mapSeed, { seat: null, side, seats: networkSetup.seats, points: networkSetup.points });
+    easeReset(); hidePrompt(); refreshPrompt(); refreshBar(); refreshBanner();
+    toast('Now watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side.', side === 0 ? 'blue' : 'red');
+  };
   Net.on.match = message => {
     if (!networkGame || networkEnded) return;
     takeMatch(message.match);
@@ -3909,6 +3998,16 @@
   $('lbBack').addEventListener('click', leaveLobby);
   $('lbReady').addEventListener('click', () => { const me = lobbyRoom && lobbyRoom.players.find(player => player.id === myPlayerId); Net.setReady(!(me && me.ready)); });
   $('lbSwap').addEventListener('click', swapSides);
+  $('lbSeats').addEventListener('click', e => {
+    const el = e.target.closest('button'); if (!el) return;
+    if (el.dataset.lbadd != null) Net.addSeat(Number(el.dataset.lbadd));
+    else if (el.dataset.lbremove != null) Net.removeSeat(Number(el.dataset.lbremove));
+    else if (el.dataset.lbsit != null) Net.sit(Number(el.dataset.lbsit));
+    else if (el.dataset.lbkind) Net.setSeat(Number(el.dataset.seat), el.dataset.lbkind);
+  });
+  $('lbWatch0').addEventListener('click', () => Net.watch(0));
+  $('lbWatch1').addEventListener('click', () => Net.watch(1));
+  document.querySelectorAll('[data-lbpoints]').forEach(el => el.addEventListener('click', () => Net.setSettings({ points: el.dataset.lbpoints })));
   $('lbComputer').addEventListener('change', e => setComputerOpponent(e.target.checked));
   $('lbNewMap').addEventListener('click', () => Net.setSettings({ seed: null }));
   $('lbSeedForm').addEventListener('submit', e => {

@@ -49,7 +49,7 @@
   // because guns are what break a trench line, and an army lost is replaced as soon as it can be afforded.
   // Fighters only to answer enemy aircraft it has seen, only two at a time, and fewer the more it has lost.
   function shop(ai, mine, foes) {
-    const sim = ai.sim, side = ai.side, canBuy = item => !Sim.cantBuy(sim, side, item), points = sim.points[side];
+    const sim = ai.sim, side = ai.side, canBuy = item => !Sim.cantBuy(sim, side, item, ai.seat), points = Sim.pointsFor(sim, side, ai.seat);
     const planes = sim.planes.filter(plane => plane.alive && plane.side === side);
     const count = kind => planes.filter(p => p.kind === kind).length;
     // Keep count of aircraft lost, so the computer learns not to feed them in.
@@ -110,16 +110,16 @@
     const front = mine.filter(army => army.intel.near && army.intel.nearDist < 900), theirs = centreOf(foes), ours = centreOf(front.length ? front : mine);
     if (!theirs || !ours) return;
     if (sim.planes.some(plane => plane.alive && plane.side !== ai.side && plane.state !== 'landed' && Sim.sees(sim, ai.side, plane))) ai.airSeen = sim.time;
-    for (const plane of sim.planes) if (plane.alive && plane.side === ai.side) {
+    for (const plane of sim.planes) if (plane.alive && ownedBy(ai, plane)) {
       if (plane.state === 'returning' || Sim.unitPlan(sim, plane)) continue;
       // The scout circles just behind their front, where it can see their guns as well as their line.
       let target = plane.kind === 'scout' ? { x: theirs.x + (ai.side === 1 ? -150 : 150), y: theirs.y } : { x: (ours.x * 2 + theirs.x) / 3, y: ours.y };
       // With the sky clear for a while, the first fighter goes hunting supply columns on the road behind their front.
-      const firstFighter = sim.planes.find(other => other.alive && other.side === ai.side && other.kind === 'fighter');
+      const firstFighter = sim.planes.find(other => other.alive && ownedBy(ai, other) && other.kind === 'fighter');
       if (plane === firstFighter && sim.time - (ai.airSeen || -999) > 90) target = strafeSpot(sim, ai.side, theirs);
       if (plane.state === 'landed') {
         // Fighters go up in pairs when it has a pair: one on its own waits for the other to be repaired.
-        const mates = sim.planes.filter(mate => mate.alive && mate.side === ai.side && mate.kind === 'fighter' && mate !== plane);
+        const mates = sim.planes.filter(mate => mate.alive && ownedBy(ai, mate) && mate.kind === 'fighter' && mate !== plane);
         if (plane.kind === 'fighter' && mates.some(mate => mate.state === 'landed' && mate.hp < C.FIGHTER.hp * 0.95)) continue;
         if (!plane.next) sendOrder('planeTo', plane, { x: target.x, y: target.y }); continue;
       }
@@ -131,7 +131,7 @@
   function handleGuns(ai, mine, foes, elapsed) {
     const sim = ai.sim;
     shop(ai, mine, foes);
-    for (const gun of sim.guns) if (gun.alive && gun.side === ai.side) {
+    for (const gun of sim.guns) if (gun.alive && ownedBy(ai, gun)) {
       const notes = gun.ai;
       if (Sim.unitPlan(sim, gun)) { notes.idle = 0; continue; }          // the offensive moves and aims it
       // (12-08) Badly damaged: pull back out of harm's way and wait for the crews (and any engineers) to mend it.
