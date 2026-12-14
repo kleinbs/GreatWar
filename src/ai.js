@@ -13,6 +13,9 @@ const AI = (() => {
   function create(sim, side, seat) {
     return { sim, side, seat: seat != null ? seat : Sim.firstSeat(sim, side), clock: 0, idle: 0, stale: 0, refFoe: 0, refMine: 0 };
   }
+  // A unit this computer commands: its side's and its own seat's. With teammates on the side (co-op, 2v2) each
+  // computer seat works only its own units, so two computers never fight over the same army.
+  const ownedBy = (ai, unit) => unit.side === ai.side && Sim.seatOf(ai.sim, unit) === ai.seat;
   // Every order goes through Sim.command, like a player's: the computer can only order its own seat's units.
   const sendOrder = (type, unit, fields) => Sim.command(SIM, SEAT, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
 
@@ -233,7 +236,7 @@ const AI = (() => {
   // because guns are what break a trench line, and an army lost is replaced as soon as it can be afforded.
   // Fighters only to answer enemy aircraft it has seen, only two at a time, and fewer the more it has lost.
   function shop(ai, mine, foes) {
-    const sim = ai.sim, side = ai.side, canBuy = item => !Sim.cantBuy(sim, side, item), points = sim.points[side];
+    const sim = ai.sim, side = ai.side, canBuy = item => !Sim.cantBuy(sim, side, item, ai.seat), points = Sim.pointsFor(sim, side, ai.seat);
     const planes = sim.planes.filter(plane => plane.alive && plane.side === side);
     const count = kind => planes.filter(p => p.kind === kind).length;
     // Keep count of aircraft lost, so the computer learns not to feed them in.
@@ -294,16 +297,16 @@ const AI = (() => {
     const front = mine.filter(army => army.intel.near && army.intel.nearDist < 900), theirs = centreOf(foes), ours = centreOf(front.length ? front : mine);
     if (!theirs || !ours) return;
     if (sim.planes.some(plane => plane.alive && plane.side !== ai.side && plane.state !== 'landed' && Sim.sees(sim, ai.side, plane))) ai.airSeen = sim.time;
-    for (const plane of sim.planes) if (plane.alive && plane.side === ai.side) {
+    for (const plane of sim.planes) if (plane.alive && ownedBy(ai, plane)) {
       if (plane.state === 'returning' || Sim.unitPlan(sim, plane)) continue;
       // The scout circles just behind their front, where it can see their guns as well as their line.
       let target = plane.kind === 'scout' ? { x: theirs.x + (ai.side === 1 ? -150 : 150), y: theirs.y } : { x: (ours.x * 2 + theirs.x) / 3, y: ours.y };
       // With the sky clear for a while, the first fighter goes hunting supply columns on the road behind their front.
-      const firstFighter = sim.planes.find(other => other.alive && other.side === ai.side && other.kind === 'fighter');
+      const firstFighter = sim.planes.find(other => other.alive && ownedBy(ai, other) && other.kind === 'fighter');
       if (plane === firstFighter && sim.time - (ai.airSeen || -999) > 90) target = strafeSpot(sim, ai.side, theirs);
       if (plane.state === 'landed') {
         // Fighters go up in pairs when it has a pair: one on its own waits for the other to be repaired.
-        const mates = sim.planes.filter(mate => mate.alive && mate.side === ai.side && mate.kind === 'fighter' && mate !== plane);
+        const mates = sim.planes.filter(mate => mate.alive && ownedBy(ai, mate) && mate.kind === 'fighter' && mate !== plane);
         if (plane.kind === 'fighter' && mates.some(mate => mate.state === 'landed' && mate.hp < C.FIGHTER.hp * 0.95)) continue;
         if (!plane.next) sendOrder('planeTo', plane, { x: target.x, y: target.y }); continue;
       }
@@ -315,7 +318,7 @@ const AI = (() => {
   function handleGuns(ai, mine, foes, elapsed) {
     const sim = ai.sim;
     shop(ai, mine, foes);
-    for (const gun of sim.guns) if (gun.alive && gun.side === ai.side) {
+    for (const gun of sim.guns) if (gun.alive && ownedBy(ai, gun)) {
       const notes = gun.ai;
       if (Sim.unitPlan(sim, gun)) { notes.idle = 0; continue; }          // the offensive moves and aims it
       // (12-08) Badly damaged: pull back out of harm's way and wait for the crews (and any engineers) to mend it.
@@ -389,7 +392,7 @@ const AI = (() => {
   function explore(ai, mine) {
     const sim = ai.sim, forward = ai.side === 1 ? -1 : 1;
     // A scout looks ahead of the armies for them.
-    for (const plane of sim.planes) if (plane.alive && plane.side === ai.side && plane.kind === 'scout' && plane.state !== 'returning' && !(plane.state === 'landed' && plane.next)) {
+    for (const plane of sim.planes) if (plane.alive && ownedBy(ai, plane) && plane.kind === 'scout' && plane.state !== 'returning' && !(plane.state === 'landed' && plane.next)) {
       let x = 0, y = 0, count = 0; for (const army of mine) { x += army.x; y += army.y; count++; }
       const targetX = Math.max(300, Math.min(C.W - 300, x / count + forward * 900));
       if (!plane.order || Sim.dist(plane.order.x, plane.order.y, targetX, y / count) > 400) sendOrder('planeTo', plane, { x: targetX, y: y / count });
@@ -411,7 +414,7 @@ const AI = (() => {
 
   // Lay a planned offensive against the weakest enemy trench it can see, or watch over the one under way.
   function offensive(ai, holding, foes, stalemate) {
-    const sim = ai.sim, side = ai.side, livePlans = Sim.plansOf(sim, side);
+    const sim = ai.sim, side = ai.side, livePlans = Sim.plansOf(sim, side).filter(plan => plan.seat == null || plan.seat === ai.seat);   // its own plans, not a teammate's
     // Before zero hour it calls an attack off if the target has been reinforced or its guns are being knocked out.
     if (livePlans.length && sim.time - (ai.planCheck || 0) > 3) {
       ai.planCheck = sim.time;
@@ -435,8 +438,8 @@ const AI = (() => {
       const stretch = Sim.makeStretch(foe, x, y);
       // No attack across open river: the men cannot cross it. Over a standing bridge, yes (playtest 14): a bridgehead is worth taking.
       if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, { x, y }, stretch)) continue;
-      const guns = sim.guns.filter(gun => gun.alive && gun.side === side && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
-      const scout = sim.planes.find(p => p.alive && p.side === side && p.kind === 'scout' && p.state !== 'returning' && !Sim.unitPlan(sim, p));
+      const guns = sim.guns.filter(gun => gun.alive && ownedBy(ai, gun) && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
+      const scout = sim.planes.find(plane => plane.alive && ownedBy(ai, plane) && plane.kind === 'scout' && plane.state !== 'returning' && !Sim.unitPlan(sim, plane));
       // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
       const barrage = (foe.wire || 0) > 0.3 ? 'long' : foe.trench < 0.7 && (foe.wire || 0) < 0.1 ? 'hurricane' : 'standard';
       const spec = { target: foe.id, stretch, assault: assault.map(army => army.id), guns, scout: scout ? scout.id : null, barrage, ai: true };
@@ -470,7 +473,7 @@ const AI = (() => {
       if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) sendOrder('fortify', army, { what: 'bunker' });
       const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
       let assigned = 0;
-      for (const gun of sim.guns) if (gun.alive && gun.side === side && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {
+      for (const gun of sim.guns) if (gun.alive && ownedBy(ai, gun) && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {
         const enemyGun = theirs.filter(enemyGun => Sim.gunReach(sim, gun, enemyGun.x, enemyGun.y)).sort((first, second) => Sim.dist(gun.x, gun.y, first.x, first.y) - Sim.dist(gun.x, gun.y, second.x, second.y))[0];
         if (enemyGun) { gun.ai.counterBatteryUntil = sim.time + 60; gun.ai.counterBatteryGun = enemyGun.id; gun.ai.aimed = -99; assigned++; }
       }
@@ -617,7 +620,7 @@ const AI = (() => {
     if (ai.clock < 1) return;
     const elapsed = ai.clock; ai.clock = 0;
     const sim = ai.sim; SIM = sim; SEAT = ai.seat;
-    const everyone = sim.armies.filter(army => army.alive && army.side === ai.side);
+    const everyone = sim.armies.filter(army => army.alive && ownedBy(ai, army));
     // Engineering companies have their own jobs (ai/engineers.js); the rest of this works the armies.
     const mine = everyone.filter(army => !army.engineer), engineers = everyone.filter(army => army.engineer);
     if (!mine.length) return;

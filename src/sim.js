@@ -445,9 +445,12 @@ const Sim = (() => {
     if (inset < 200) { army.entering = true; const x = fromOwnEdge(320); army.order = { x, y: roadY(road, x), entrench: false, path: [{ x, y: roadY(road, x) }] }; }
   }
 
-  function create(seed) {
+  // options (all optional): seats, a list of { side } (the default is two seats, one a side; see sim/seats.js);
+  // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own).
+  function create(seed, options) {
+    options = options || {};
     const sim = {
-      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null, seats: defaultSeats(),
+      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null, seats: seatsFrom(options.seats),
       roads: [], nextReinf: C.REINF_EVERY, roadsOpen: [C.ROADS, C.ROADS],
       rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
@@ -492,6 +495,8 @@ const Sim = (() => {
         putOnRoad(sim, army, sim.roads[road], firstInset - placed[road]++ * 420);
       }
     }
+    dealStartingArmies(sim);
+    if (options.points === 'separate') sim.seatPoints = sim.seats.map(seat => sim.points[seat.side] / sideSeats(sim, seat.side).length);
     return sim;
   }
 
@@ -3107,12 +3112,12 @@ const Sim = (() => {
     if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
     if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
     if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
-    if (sim.points[army.side] < cost) return 'Needs ' + cost + ' points';
+    if (pointsFor(sim, army.side, seatOf(sim, army)) < cost) return 'Needs ' + cost + ' points';
     return '';
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
-    sim.points[army.side] -= what === 'wire' ? C.COST_WIRE : C.COST_BUNKER; spend(sim, army.side, what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
+    pay(sim, army.side, seatOf(sim, army), what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
     if (what === 'wire') army.wire = 1; else army.bunker = true;
     sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
     return true;
@@ -3640,9 +3645,9 @@ const Sim = (() => {
 
   const GUN_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
   // Buy a battery with points earned from kills. It comes in from that side's supply base, at the head of a road.
-  function buyGun(sim, side) {
-    if (sim.points[side] < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
-    sim.points[side] -= C.GUN_COST; spend(sim, side, C.GUN_COST);
+  function buyGun(sim, side, seat) {
+    if (pointsFor(sim, side, seat) < C.GUN_COST || sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return null;
+    pay(sim, side, seat, C.GUN_COST);
     const x0 = side === 0 ? 30 : C.W - 30, x1 = side === 0 ? 220 : C.W - 220;
     // (12-08, playtest 13) Come in on a road whose head is clear of the enemy, taking them in turn as before.
     let road = sim.roads[sim.gunsBought[side] % sim.roads.length];
@@ -4560,18 +4565,19 @@ const Sim = (() => {
 
   const COSTS = { gun: C.GUN_COST, army: C.COST_ARMY, scout: C.COST_SCOUT, fighter: C.COST_FIGHTER, engineers: C.ENG_COST };
   // Why an item cannot be bought now, or '' if it can.
-  function cantBuy(sim, side, item) {
+  function cantBuy(sim, side, item, seat) {
     if (item === 'gun' && sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return 'You have ' + C.GUN_MAX + ' batteries, the most allowed';
     if (item === 'engineers' && sim.armies.filter(army => army.alive && army.side === side && army.engineer).length >= C.ENG_LIMIT) return 'You have ' + C.ENG_LIMIT + ' engineering companies, the most allowed';
     if (item === 'army' && sim.armies.filter(army => army.alive && army.side === side && !army.parent && !army.engineer).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
     if ((item === 'scout' || item === 'fighter') && sim.planes.filter(plane => plane.alive && plane.side === side).length >= C.PLANE_MAX) return 'You have ' + C.PLANE_MAX + ' aircraft, the most allowed';
-    if (sim.points[side] < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
+    if (pointsFor(sim, side, seat) < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
     return '';
   }
-  function buy(sim, side, item) {
-    if (cantBuy(sim, side, item)) return null;
-    if (item === 'gun') return buyGun(sim, side);
-    sim.points[side] -= COSTS[item]; spend(sim, side, COSTS[item]);
+  // seat: who pays, when each commander has their own points (left out: the side's first seat).
+  function buy(sim, side, item, seat) {
+    if (cantBuy(sim, side, item, seat)) return null;
+    if (item === 'gun') return buyGun(sim, side, seat);
+    pay(sim, side, seat, COSTS[item]);
     if (item === 'army') return buyArmy(sim, side);
     if (item === 'engineers') return buyEngineers(sim, side);
     return buyPlane(sim, side, item);
@@ -4698,7 +4704,7 @@ const Sim = (() => {
       const trench = found.army || found.work;
       if (kind === 'wire' && trench.wire >= 0.95) return { why: 'The wire there is whole' };
       if (kind === 'bunker' && trench.bunker) return { why: 'That trench has its bunkers' };
-      if (sim.points[army.side] < JOB_COST[kind]) return { why: 'Needs ' + JOB_COST[kind] + ' points' };
+      if (pointsFor(sim, army.side, seatOf(sim, army)) < JOB_COST[kind]) return { why: 'Needs ' + JOB_COST[kind] + ' points' };
       const point = closestOnLine(trench, x, y);
       return { job: { kind, armyId: found.army ? found.army.id : null, workId: found.work ? found.work.id : null, x: point.x, y: point.y } };
     }
@@ -4719,7 +4725,7 @@ const Sim = (() => {
     if (!fromQueue || !army.jobQueue) army.jobQueue = [];
     const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
     if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
-    if (JOB_COST[job.kind]) { sim.points[army.side] -= JOB_COST[job.kind]; spend(sim, army.side, JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
+    if (JOB_COST[job.kind]) { pay(sim, army.side, seatOf(sim, army), JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
     army.job = job;
     return true;
   }
@@ -4784,7 +4790,7 @@ const Sim = (() => {
   function cancelJob(sim, army, quiet, keepQueue) {
     if (army && !keepQueue) { army.jobQueue = []; army.jobWait = null; }
     const job = army && army.job; if (!job) return false;
-    if (job.paid) sim.points[army.side] += job.paid;
+    if (job.paid) repay(sim, army.side, seatOf(sim, army), job.paid);
     if (job.kind === 'road') {
       const lane = sim.lanes.find(other => other.id === job.laneId);
       if (lane) { const built = Math.floor(lane.built + 1e-6); if (built < 2) sim.lanes.splice(sim.lanes.indexOf(lane), 1); else { lane.pts = lane.pts.slice(0, built); lane.built = built; lane.joinEnd = true; } sim.netDirty = true; }
@@ -5088,10 +5094,58 @@ const Sim = (() => {
   // FILE sim/seats.js : seats (who commands what) and Sim.command, the one front door every order comes through.
   /* ---------- seats and the order front door ---------- */
 
-  // A seat is one commander: a person or the computer. Each seat fights for one side. Today a battle has
-  // two seats, one a side, and seat n fights for side n; later a side can have several seats (co-op, 2v2),
-  // each commanding its own units. Every army, battery and aircraft carries the seat that commands it.
+  // A seat is one commander: a person or the computer. Each seat fights for one side. By default a battle has
+  // two seats, one a side, and seat n fights for side n; Sim.create(seed, { seats }) can give a side several
+  // seats (co-op against the computer, 2v2, 3v3, 2v1), each commanding its own units. Every army, battery and
+  // aircraft carries the seat that commands it. Teammates share their side's sight, offensives and (unless the
+  // battle keeps separate points) points.
   const defaultSeats = () => [{ side: 0 }, { side: 1 }];
+  // The seats asked for: a list of { side } with every side holding at least one seat; anything else gets the default two.
+  function seatsFrom(list) {
+    if (!Array.isArray(list) || list.length < 2) return defaultSeats();
+    const seats = list.map(seat => ({ side: seat && seat.side === 1 ? 1 : 0 }));
+    return seats.some(seat => seat.side === 0) && seats.some(seat => seat.side === 1) ? seats : defaultSeats();
+  }
+  // The starting armies of each side are dealt out between that side's seats in turn, in the order they were
+  // made, so each commander starts with their own. (With one seat a side every army stays that seat's.)
+  function dealStartingArmies(sim) {
+    for (const side of [0, 1]) {
+      const seats = sideSeats(sim, side);
+      sim.armies.filter(army => army.side === side).forEach((army, i) => { army.seat = seats[i % seats.length]; });
+    }
+  }
+  const sideSeats = (sim, side) => (sim.seats || defaultSeats()).map((seat, index) => seat.side === side ? index : -1).filter(index => index >= 0);
+
+  // Points. Shared (the default): a side's points are sim.points[side], and any commander of the side spends them.
+  // Separate (Sim.create(seed, { points: 'separate' })): each seat has its own purse in sim.seatPoints[seat]; what
+  // the side earns is split evenly between its seats, and each commander spends only their own. sim.points[side]
+  // stays the side's total (the sum of its seats' purses), so every rule that reads it is unchanged.
+  // The points a seat may spend: its own purse, or the side's when points are shared.
+  function pointsFor(sim, side, seat) {
+    if (!sim.seatPoints) return sim.points[side];
+    if (seat == null || seatSide(sim, seat) !== side) seat = firstSeat(sim, side);
+    return sim.seatPoints[seat];
+  }
+  // Pay for something: from the side's points and, when points are separate, from the seat's own purse.
+  function pay(sim, side, seat, cost) {
+    sim.points[side] -= cost; spend(sim, side, cost);
+    if (sim.seatPoints) sim.seatPoints[seat == null || seatSide(sim, seat) !== side ? firstSeat(sim, side) : seat] -= cost;
+  }
+  // Money back (an engineer job called off): to the side and to the seat that paid.
+  function repay(sim, side, seat, amount) {
+    sim.points[side] += amount;
+    if (sim.seatPoints) sim.seatPoints[seat == null || seatSide(sim, seat) !== side ? firstSeat(sim, side) : seat] += amount;
+  }
+  // Points the side earned since last time (kills, towns, trains) are split evenly between its seats.
+  function shareSeatPoints(sim) {
+    if (!sim.seatPoints) return;
+    for (const side of [0, 1]) {
+      const seats = sideSeats(sim, side);
+      const earned = sim.points[side] - seats.reduce((total, seat) => total + sim.seatPoints[seat], 0);
+      if (!earned || !seats.length) continue;
+      for (const seat of seats) sim.seatPoints[seat] += earned / seats.length;
+    }
+  }
   // The seat that new units of a side belong to, when nobody in particular asked for them (starting armies,
   // armies split off for a charge take their parent's seat instead).
   function firstSeat(sim, side) {
@@ -5148,7 +5202,7 @@ const Sim = (() => {
     planDrop:     { unit: 'any',   run: (sim, side, unit) => planDrop(sim, unit.id) },
     buy:          { run: (sim, side, none, order, seat) => {
       if (!ownKey(COSTS, order.item)) return null;                  // only things the store sells
-      const bought = buy(sim, side, order.item);
+      const bought = buy(sim, side, order.item, seat);
       if (bought) bought.seat = seat;
       return bought;
     } },
@@ -5158,7 +5212,9 @@ const Sim = (() => {
       if (spec.barrage != null && !ownKey(BARRAGES, spec.barrage)) return { ok: false, why: 'No such barrage' };
       const named = [].concat(spec.assault || [], spec.guns || [], spec.follow != null ? [spec.follow] : [], spec.scout != null ? [spec.scout] : []);
       if (named.some(id => !commands(sim, seat, unitById(sim, id)))) return { ok: false, why: 'Only your own units can take part' };
-      return planOffensive(sim, side, spec);
+      const result = planOffensive(sim, side, spec);
+      if (result && result.ok && result.plan) result.plan.seat = seat;     // who laid it (any commander of the side may hold, start or call it off)
+      return result;
     } },
     planHold:     { run: (sim, side, none, order) => planHold(sim, side, order.on, order.plan) },
     planGo:       { run: (sim, side, none, order) => planGo(sim, side, order.plan) },
@@ -5175,6 +5231,7 @@ const Sim = (() => {
   function command(sim, seat, order) {
     const side = seatSide(sim, seat), spec = order && ORDERS[order.type];
     if (side == null || !spec) return false;
+    shareSeatPoints(sim);
     let unit = null;
     if (spec.unit) {
       unit = unitById(sim, order.unit);
@@ -5826,6 +5883,7 @@ const Sim = (() => {
     // A side with nothing left but engineers has lost: the engineers are not an army.
     const side0Alive = sim.armies.some(army => army.alive && army.side === 0 && !army.engineer), side1Alive = sim.armies.some(army => army.alive && army.side === 1 && !army.engineer);
     if (!side0Alive || !side1Alive) sim.winner = side0Alive ? 0 : side1Alive ? 1 : -1;
+    shareSeatPoints(sim);           // separate points only: what the side earned this tick, split between its commanders
   }
 
   // FILE sim/end.js : closes the Sim module and lists the functions the AI and UI may call.
@@ -5837,6 +5895,6 @@ const Sim = (() => {
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
-    command, unitById, seatOf, seatSide, firstSeat, commands, ORDER_TYPES: Object.keys(ORDERS),
+    command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT };
 })();
