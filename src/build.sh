@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the game. Edit the files in sim/, ai/, ui/ and shell.html, never the outputs.
 # Outputs: sim.js, ai.js, ui.js (joined modules, read by the headless checks) and
-# index.html (the single page that is published).
+# index.html (the single page that is published) and heat-maps.html (the heat-map viewer, also published).
 #
 # Version: the number in VERSION (e.g. 0.1.0-alpha) plus a build id stamped here:
 # the short commit hash and its date when built in a git checkout (with "+dev" if the
@@ -12,7 +12,7 @@ if [ -z "$GAME_BUILD" ]; then
   if HASH="$(git rev-parse --short=7 HEAD 2>/dev/null)"; then
     DATE="$(TZ=UTC git log -1 --date=format-local:%Y-%m-%d --format=%cd)"
     GAME_BUILD="$HASH $DATE"
-    if [ -n "$(git status --porcelain -- sim ai ui shell.html files.json VERSION 2>/dev/null)" ]; then
+    if [ -n "$(git status --porcelain -- sim ai ui shell.html heat-maps-shell.html files.json VERSION analytics.json 2>/dev/null)" ]; then
       GAME_BUILD="$HASH+dev $DATE"
     fi
   else
@@ -29,9 +29,14 @@ for m in ('sim', 'ai', 'ui'):
   out[m] = BANNER.format(m=m) + ''.join(open(f).read() for f in order[m])
   open(m + '.js', 'w').write(out[m])
 version, build = os.environ['GAME_VERSION'], os.environ['GAME_BUILD']
-stamp = 'window.GAME_VERSION = %s; window.GAME_BUILD = %s;\n' % (json.dumps(version), json.dumps(build))
+# Analytics settings (ui/analytics.js): analytics.json, everything but its note.
+analytics = {k: v for k, v in json.load(open('analytics.json')).items() if k != 'about'}
+stamp = 'window.GAME_VERSION = %s; window.GAME_BUILD = %s; window.ANALYTICS_CONFIG = %s;\n' % (json.dumps(version), json.dumps(build), json.dumps(analytics))
 s = open('shell.html').read()
 s = s.replace('{{VERSION}}', version).replace('{{BUILD}}', build)
 open('index.html', 'w').write(s.replace('/*SCRIPT*/', stamp + '\n'.join(out[m] for m in ('sim', 'ai', 'ui'))))
+# The heat-map viewer (heat-maps-shell.html): the game's rules, so it can make each map again from its seed.
+viewer = open('heat-maps-shell.html').read().replace('{{VERSION}}', version)
+open('heat-maps.html', 'w').write(viewer.replace('/*SIM*/', stamp + out['sim']))
 print('Built %s (build %s)' % (version, build))
 PY

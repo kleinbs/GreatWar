@@ -36,6 +36,9 @@ function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView,
     return state;
   };
   const viewOf = (side, seatState) => Sim.viewFor(sim, side, seatState.memory);
+  // The match's statistics and heat map (src/sim/metrics.js), looked at once a second of game time; kept beside the
+  // battle, never in it.
+  const tracker = Sim.metricsTracker();
 
   const battle = {
     sim, Sim, speed, paused: false, ended: false, ticks: 0, viewsPerSecond: settings.viewsPerSecondFor(speed),
@@ -50,6 +53,7 @@ function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView,
     for (const computer of computers) AI.update(computer, TICK);
     Sim.step(sim, TICK);
     battle.ticks++;
+    if (battle.ticks % settings.ticksPerSecond === 0) Sim.trackMetrics(tracker, sim);
     const spent = Number(process.hrtime.bigint() - started) / 1e6;
     battle.measure.tickMs += spent; battle.measure.tickCount++;
     if (spent > battle.measure.worstTickMs) battle.measure.worstTickMs = spent;
@@ -102,7 +106,11 @@ function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView,
     battle.ended = true; stop();
     let stats = null;
     try { stats = JSON.parse(JSON.stringify(Sim.battleStats(sim))); } catch (problem) { log('battleStats failed: ' + problem); }
-    endFacts = { winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], claimed: battle.claimed };
+    Sim.trackMetrics(tracker, sim);
+    // The heat map goes to every page as short text (Sim.encodeHeat), for the end card.
+    const heat = { cell: tracker.heat.cell, columns: tracker.heat.columns, rows: tracker.heat.rows };
+    for (const layer of Sim.HEAT_LAYERS) heat[layer] = Sim.encodeHeat(tracker.heat, layer);
+    endFacts = { winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], claimed: battle.claimed, heat };
     // The full reveal: every unit on the field, both sides, now that the fog no longer matters. Each person's (and
     // each spectator's) reveal of their own side goes on from what they were already sent; the other side's is whole.
     const whole = [0, 1].map(side => viewOf(side, { memory: {} }));
@@ -181,7 +189,10 @@ function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView,
       (measure.droppedTicks ? ', ' + measure.droppedTicks + ' ticks dropped' : '');
   }
 
-  Object.assign(battle, { start, stop, order, summary, resetView, takeOver, handBack, computerPlays, claimWin, resetWatcher, setSpeed, endMessageFor, setPaused: paused => { battle.paused = !!paused; } });
+  // The match's totals and heat map for the statistics (rooms.js sends them), at any moment: at the end, or when the
+  // room closes with the battle unfinished.
+  function matchSummary() { try { Sim.trackMetrics(tracker, sim); return Sim.matchSummary(sim, tracker); } catch (problem) { log('matchSummary failed: ' + problem); return {}; } }
+  Object.assign(battle, { matchSummary, start, stop, order, summary, resetView, takeOver, handBack, computerPlays, claimWin, resetWatcher, setSpeed, endMessageFor, setPaused: paused => { battle.paused = !!paused; } });
   return battle;
 }
 

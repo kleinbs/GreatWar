@@ -1,6 +1,7 @@
 # Publishes the game to GitHub Pages: https://kleinbs.github.io/GreatWar/
 # Runs on every push to main (so every merged pull request), and by hand from the Actions tab.
-# It rebuilds index.html from src/ so the live page always matches the source.
+# It rebuilds index.html (the game) and heat-maps.html (the heat-map viewer) from src/ so the live pages always
+# match the source.
 #
 # Build and deploy are separate jobs, as in GitHub's own Pages starter workflow.
 # The github-pages artifact is uploaded once, by the build job, and is fully
@@ -36,6 +37,7 @@ jobs:
           sh src/build.sh
           mkdir -p _site
           cp src/index.html _site/index.html
+          cp src/heat-maps.html _site/heat-maps.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with:

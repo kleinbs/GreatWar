@@ -88,7 +88,7 @@
         try { socket = new WebSocket(serverUrl); } catch (problem) { return settle(false, problem); }
         const thisSocket = socket;
         giveUp = setTimeout(() => { if (socket === thisSocket) { socket = null; try { thisSocket.close(); } catch (problem) { /* never opened */ } } settle(false, { code: 'closed', message: 'The game server did not answer' }); }, CONNECT_TIMEOUT_MS);
-        socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null });
+        socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null, analyticsId: typeof Analytics !== 'undefined' ? Analytics.playerId() : null });   // the anonymous ID the server ties its battle events to (ui/analytics.js)
         socket.onmessage = event => {
           if (socket !== thisSocket) return;          // an old connection's last words
           let message;

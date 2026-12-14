@@ -15,6 +15,10 @@ kill_timeout = "5s"
   # The player's address comes in the Fly-Client-IP header (for the connections-per-address limit).
   TRUST_PROXY = "1"
   ALLOWED_ORIGINS = "https://kleinbs.github.io"
+  # Anonymous play statistics (server/analytics.js). The PostHog project key is public by design (the page carries the
+  # same one, src/analytics.json). Remove POSTHOG_KEY to stop the server sending any.
+  POSTHOG_KEY = "phc_C4TFrsS3BQaENMtkRndMS2mY73TaftQLyaJvsAWnMbDU"
+  POSTHOG_HOST = "https://us.i.posthog.com"
 
 # One small machine that sleeps when nobody plays (costs nothing then) and wakes on the first connection.
 # Battles live in the machine's memory, so there must only ever be one machine (deploy with --ha=false).

@@ -63,6 +63,9 @@ Otherwise the answer is
 ```
 
 Anything sent before hello gets error `hello-first`. `name` is optional here (create and join take one too).
+`analyticsId` is optional: the anonymous ID the page made for play statistics (8 to 64 letters, digits and dashes;
+left out or null when the player turned statistics off). The server ties its PostHog events about this player to it
+(server/match-stats.js) and to nothing else.
 
 ### create: make a room
 
@@ -399,10 +402,12 @@ again at the next (errors about pauses and speed carry it too). Countdowns are w
 
 ```json
 { "type": "end", "winner": 0, "time": 1534.2, "strength": [812, 0], "stats": { ...Sim.battleStats(sim)... },
-  "claimed": null, "reveal": [ { ...view of side 0... }, { ...view of side 1... } ] }
+  "claimed": null, "heat": { "cell": 50, "columns": 64, "rows": 40, "deaths": "1k.3,1l.12", "shells": "...", "charges": "..." }, "reveal": [ { ...view of side 0... }, { ...view of side 1... } ] }
 ```
 
-`claimed` is `{ "side": 0, "by": "Brian", "absent": "Anna" }` when the battle ended by `claimWin`.
+`claimed` is `{ "side": 0, "by": "Brian", "absent": "Anna" }` when the battle ended by `claimWin`. `heat` is the
+battle's heat map for the end card: a grid of `columns` x `rows` cells `cell` world units square, each layer as
+`Sim.encodeHeat` text (base-36 `cell.count` pairs for the cells that have any; `Sim.decodeHeat` reads it back).
 
 Sent once, after the last view, when `sim.winner` is no longer null (`0` west, `1` east, `-1` if
 both armies were destroyed: whatever the sim writes). `stats` is `Sim.battleStats(sim)` for the end

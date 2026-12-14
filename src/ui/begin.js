@@ -92,6 +92,7 @@
   // here. seat null: watching side `side`.
   function newGame(seed, network) {
     if (networkGame && !network) leaveNetworkGame();
+    analyticsNewGame();       // a single-player battle left unfinished is reported as abandoned (ui/analytics.js)
     mapSeed = seed;
     if (network) {
       // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first

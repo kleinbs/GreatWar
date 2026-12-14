@@ -8,5 +8,6 @@
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
-    viewFor, applyView, VIEW_FORMAT };
+    viewFor, applyView, VIEW_FORMAT,
+    metricsTracker, trackMetrics, matchMode, matchSummary, endReason, sideName, HEAT_LAYERS, HEAT_WEIGHTS, encodeHeat, decodeHeat, newHeat };
 })();

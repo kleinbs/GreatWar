@@ -7,6 +7,7 @@ const { VERSION } = require('./game-code');
 const { newRoomCode, cleanCode, newToken, newSeed, sameToken } = require('./codes');
 const { cleanName, orderProblem, isId, encode } = require('./protocol');
 const { createBattle } = require('./battle');
+const matchStats = require('./match-stats');   // what PostHog is told (match-stats.js, analytics.js)
 
 const rooms = new Map();          // code -> room
 let nextPlayerId = 1;
@@ -70,6 +71,7 @@ function createRoom(connection, message) {
   const player = addPlayer(room, connection, message.name);
   room.hostId = player.id;
   log(room, 'created by player ' + player.id + ' (' + rooms.size + ' rooms)');
+  matchStats.roomCreated(room, player, rooms);
   sendLobby(room);
 }
 
@@ -86,13 +88,15 @@ function joinRoom(connection, message) {
   if (!room) return sendError(connection, 'no-room', 'There is no battle with that code. Check the code, or ask for a new invite.');
   if (room.state !== 'lobby') return sendError(connection, 'started', 'That battle has already started.');
   if (room.players.size >= room.seats.length + settings.maxSpectators) return sendError(connection, 'room-full', 'That room is full.');
-  addPlayer(room, connection, message.name);
+  const player = addPlayer(room, connection, message.name);
+  matchStats.roomJoined(room, player);
   touch(room);
   sendLobby(room);
 }
 
 function addPlayer(room, connection, name) {
-  const player = { id: nextPlayerId++, name: cleanName(name, 'Player ' + (room.players.size + 1)), connection, token: newToken(), ready: false, seat: null, watch: 0 };
+  // analyticsId: the anonymous ID the player's page sent with hello (null if they turned statistics off).
+  const player = { id: nextPlayerId++, name: cleanName(name, 'Player ' + (room.players.size + 1)), connection, token: newToken(), ready: false, seat: null, watch: 0, analyticsId: connection.analyticsId || null };
   room.players.set(player.id, player);
   connection.room = room; connection.player = player;
   // Sit in the first empty seat, if there is one (the host takes the west, a guest the east).
@@ -125,6 +129,7 @@ function disconnect(connection, why) {
   player.connection = null;
   if (room.state === 'lobby' || room.state === 'countdown') {
     room.players.delete(player.id);
+    matchStats.lobbyLeft(room, player);
     if (player.seat != null && room.seats[player.seat].playerId === player.id) { room.seats[player.seat].kind = 'empty'; room.seats[player.seat].playerId = null; }
     if (room.hostId === player.id) { const next = room.players.values().next().value; room.hostId = next ? next.id : null; }
     cancelCountdown(room);
@@ -137,8 +142,10 @@ function disconnect(connection, why) {
   if (![...room.players.values()].some(other => other.connection)) room.emptySince = Date.now();
 }
 
-function closeRoom(room, why) {
+// endReason: what the statistics call it when a battle under way closes with the room (match-stats.js).
+function closeRoom(room, why, endReason) {
   if (!rooms.has(room.code)) return;
+  if (room.state === 'battle' && room.battle) matchStats.matchEnded(room, endReason || 'abandoned');
   rooms.delete(room.code);
   if (room.battle) room.battle.stop();
   clearTimeout(room.countdownTimer); clearTimeout(room.closeTimer);
@@ -304,6 +311,7 @@ function startBattle(room) {
   }
   for (const player of room.players.values()) sendTo(player, startMessage(room, player, false));
   log(room, 'battle started, seed ' + room.seed + ', speed ' + room.speed + ', seats ' + room.seats.map(seat => seat.kind).join('/'));
+  matchStats.matchStarted(room, rooms);
   room.battle.start();
 }
 // What a page needs to start (or, rejoined, to start again from) a network battle: the seed makes its map.
@@ -316,10 +324,11 @@ function startMessage(room, player, rejoined) {
 }
 
 function endBattle(room, result) {
+  if (result.failed) { clearMatchTimers(room); room.pause = null; room.proposal = null; return closeRoom(room, 'The battle stopped because of a server error', 'server error'); }
+  matchStats.matchEnded(room, room.battle && room.battle.claimed ? 'claim win' : room.battle ? room.battle.Sim.endReason(room.battle.sim) : 'unknown');
   room.state = 'ended';
   clearMatchTimers(room);
   room.pause = null; room.proposal = null;
-  if (result.failed) return closeRoom(room, 'The battle stopped because of a server error');
   room.closeTimer = setTimeout(() => closeRoom(room, 'The battle is over'), settings.roomEndLingerSeconds * 1000);
 }
 function clearMatchTimers(room) {
@@ -364,6 +373,7 @@ function requestPause(room, player, wanted) {
       timer: setTimeout(() => endPause(room, null, 'time'), MATCH.pauseSeconds * 1000) };
     applyPause(room);
     log(room, 'paused by player ' + player.id + ' (' + room.pausesLeft[player.seat] + ' pauses left)');
+    matchStats.matchPaused(room, player);
     return sendMatch(room, { type: 'paused', paused: true, by: player.name, reason: 'player', time: room.battle.sim.time });
   }
   if (!room.pause) {
@@ -391,7 +401,8 @@ function seatGone(room, player, onPurpose) {
   const seat = player.seat, now = Date.now();
   // A pause running now gives way to the wait (the pause it used stays used).
   if (room.pause) { clearTimeout(room.pause.timer); room.pause = null; }
-  room.missing.set(seat, { playerId: player.id, name: player.name, since: now, computer: false, claimable: false, overdue: false,
+  matchStats.playerDropped(room, player, onPurpose);
+  room.missing.set(seat, { playerId: player.id, name: player.name, analyticsId: player.analyticsId, since: now, computer: false, claimable: false, overdue: false,
     takeOverTimer: setTimeout(() => takeOverSeat(room, seat), MATCH.dropWaitSeconds * 1000),
     claimTimer: setTimeout(() => claimableNow(room, seat), MATCH.claimWinAfterSeconds * 1000) });
   applyPause(room);
@@ -407,6 +418,7 @@ function takeOverSeat(room, seat) {
   gone.computer = true; gone.overdue = false;
   room.battle.takeOver(seat);
   log(room, 'the computer takes over seat ' + seat + ' from player ' + gone.playerId);
+  matchStats.computerTookOver(room, gone);
   applyPause(room);
   sendMatch(room, { type: 'takenOver', seat, name: gone.name });
 }
@@ -425,6 +437,7 @@ function seatBack(room, player) {
   room.missing.delete(player.seat);
   if (gone.computer) room.battle.handBack(player.seat);
   log(room, 'player ' + player.id + ' is back in seat ' + player.seat + (gone.computer ? ', taken back from the computer' : ''));
+  matchStats.playerRejoined(room, player, gone.computer);
   // Seats whose wait ran out while nobody was here go to the computer now.
   for (const [seat, other] of room.missing) if (other.overdue) takeOverSeat(room, seat);
   applyPause(room);
@@ -477,6 +490,7 @@ function endProposal(room, outcome, byName) {
 }
 function changeSpeed(room, speed, byName) {
   room.speed = speed; room.battle.setSpeed(speed);
+  matchStats.speedChanged(room, speed);
   log(room, 'speed now ' + speed + ' (' + room.battle.viewsPerSecond + ' views a second)');
   sendMatch(room, { type: 'speedChanged', speed, by: byName, viewsPerSecond: room.battle.viewsPerSecond });
 }
@@ -501,6 +515,7 @@ function rejoinRoom(connection, message) {
     if (old.close) old.close();
   }
   player.connection = connection; connection.room = room; connection.player = player;
+  if (connection.analyticsId) player.analyticsId = connection.analyticsId;
   room.emptySince = null; touch(room);
   log(room, 'player ' + player.id + ' rejoined (' + room.state + ')');
   sendTo(player, { type: 'joined', code: room.code, player: player.id, host: room.hostId === player.id, token: player.token, seed: room.seed, version: VERSION, rejoined: true });
@@ -553,7 +568,7 @@ function sweep() {
       && now - room.emptySince > settings.roomIdleSeconds * 1000 / 5) closeRoom(room, 'Everyone left');
   }
 }
-setInterval(sweep, 15 * 1000).unref();
+setInterval(() => { sweep(); matchStats.checkHealth(rooms); }, 15 * 1000).unref();
 
 // Numbers for /stats and the load test: no codes, names or anything a stranger could use.
 function stats() {
@@ -574,6 +589,6 @@ function stats() {
 
 // The server is stopping (a new version is being deployed, or the machine is going to sleep): every room is closed
 // with a message saying so, so no page waits for a battle that is gone. Battles are not kept through a restart.
-function closeAll(why) { for (const room of [...rooms.values()]) closeRoom(room, why); }
+function closeAll(why) { for (const room of [...rooms.values()]) closeRoom(room, why, 'server restart'); }
 
 module.exports = { handle, disconnect, stats, closeAll, roomCount: () => rooms.size, sendError };

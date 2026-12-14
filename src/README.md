@@ -146,6 +146,14 @@ sends its orders as the same plain `{ type, unit, ... }` data `Sim.command` take
   broken stretches, supply along any open route), engineers (`engineers.js`, and `ai/engineers.js` for the
   computer's), rivers, streams and bridges (`rivers.js`: the water grid, bridges, pontoons, who holds each bridge; `ai/tactics.js` `pickBridge` for the computer), railway and towns, trains (`trains.js`: supply trains that can be shot up, armoured trains), hills, forests, routes, fog, the store.
   The `ui/` and `ai/` files use the same names for the same systems.
+- **Play statistics and heat maps:** `sim/metrics.js` reads a battle into one match's totals and its heat map (a
+  coarse grid of men killed, shell bursts and charging), with a tracker the caller keeps beside the battle (never
+  in it, so the fingerprint is unchanged). `ui/analytics.js` sends the page's events to PostHog (settings in
+  `analytics.json`, stamped in by `build.sh`; nothing is sent from a local copy, a test or an automated browser) and
+  tracks a single-player match; `ui/heat-map.js` draws the end card's heat map; `../server/analytics.js` and
+  `../server/match-stats.js` are the server's side. `heat-maps-shell.html` is the heat-map viewer: `build.sh` puts
+  `sim.js` into it as `heat-maps.html` so it can make each map again from its seed. Commit the rebuilt root
+  `heat-maps.html` beside `index.html`.
 
 ## Adding a new system (for example, tanks)
 
