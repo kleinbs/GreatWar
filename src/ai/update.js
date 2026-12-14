@@ -4,7 +4,7 @@
     if (ai.clock < 1) return;
     const elapsed = ai.clock; ai.clock = 0;
     const sim = ai.sim; SIM = sim; SEAT = ai.seat;
-    const everyone = sim.armies.filter(army => army.alive && army.side === ai.side);
+    const everyone = sim.armies.filter(army => army.alive && ownedBy(ai, army));
     // Engineering companies have their own jobs (ai/engineers.js); the rest of this works the armies.
     const mine = everyone.filter(army => !army.engineer), engineers = everyone.filter(army => army.engineer);
     if (!mine.length) return;

@@ -60,5 +60,6 @@
     // A side with nothing left but engineers has lost: the engineers are not an army.
     const side0Alive = sim.armies.some(army => army.alive && army.side === 0 && !army.engineer), side1Alive = sim.armies.some(army => army.alive && army.side === 1 && !army.engineer);
     if (!side0Alive || !side1Alive) sim.winner = side0Alive ? 0 : side1Alive ? 1 : -1;
+    shareSeatPoints(sim);           // separate points only: what the side earned this tick, split between its commanders
   }
 

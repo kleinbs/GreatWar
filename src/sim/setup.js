@@ -57,9 +57,12 @@
     if (inset < 200) { army.entering = true; const x = fromOwnEdge(320); army.order = { x, y: roadY(road, x), entrench: false, path: [{ x, y: roadY(road, x) }] }; }
   }
 
-  function create(seed) {
+  // options (all optional): seats, a list of { side } (the default is two seats, one a side; see sim/seats.js);
+  // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own).
+  function create(seed, options) {
+    options = options || {};
     const sim = {
-      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null, seats: defaultSeats(),
+      C, time: 0, armies: [], corpses: [], events: [], nextId: 1, winner: null, seats: seatsFrom(options.seats),
       roads: [], nextReinf: C.REINF_EVERY, roadsOpen: [C.ROADS, C.ROADS],
       rand: seededRandom(seed || 1),
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
@@ -104,6 +107,8 @@
         putOnRoad(sim, army, sim.roads[road], firstInset - placed[road]++ * 420);
       }
     }
+    dealStartingArmies(sim);
+    if (options.points === 'separate') sim.seatPoints = sim.seats.map(seat => sim.points[seat.side] / sideSeats(sim, seat.side).length);
     return sim;
   }
 

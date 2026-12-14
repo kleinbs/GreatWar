@@ -12,6 +12,9 @@ const AI = (() => {
   function create(sim, side, seat) {
     return { sim, side, seat: seat != null ? seat : Sim.firstSeat(sim, side), clock: 0, idle: 0, stale: 0, refFoe: 0, refMine: 0 };
   }
+  // A unit this computer commands: its side's and its own seat's. With teammates on the side (co-op, 2v2) each
+  // computer seat works only its own units, so two computers never fight over the same army.
+  const ownedBy = (ai, unit) => unit.side === ai.side && Sim.seatOf(ai.sim, unit) === ai.seat;
   // Every order goes through Sim.command, like a player's: the computer can only order its own seat's units.
   const sendOrder = (type, unit, fields) => Sim.command(SIM, SEAT, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
 

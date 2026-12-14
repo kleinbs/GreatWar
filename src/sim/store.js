@@ -3,18 +3,19 @@
 
   const COSTS = { gun: C.GUN_COST, army: C.COST_ARMY, scout: C.COST_SCOUT, fighter: C.COST_FIGHTER, engineers: C.ENG_COST };
   // Why an item cannot be bought now, or '' if it can.
-  function cantBuy(sim, side, item) {
+  function cantBuy(sim, side, item, seat) {
     if (item === 'gun' && sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return 'You have ' + C.GUN_MAX + ' batteries, the most allowed';
     if (item === 'engineers' && sim.armies.filter(army => army.alive && army.side === side && army.engineer).length >= C.ENG_LIMIT) return 'You have ' + C.ENG_LIMIT + ' engineering companies, the most allowed';
     if (item === 'army' && sim.armies.filter(army => army.alive && army.side === side && !army.parent && !army.engineer).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
     if ((item === 'scout' || item === 'fighter') && sim.planes.filter(plane => plane.alive && plane.side === side).length >= C.PLANE_MAX) return 'You have ' + C.PLANE_MAX + ' aircraft, the most allowed';
-    if (sim.points[side] < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
+    if (pointsFor(sim, side, seat) < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
     return '';
   }
-  function buy(sim, side, item) {
-    if (cantBuy(sim, side, item)) return null;
-    if (item === 'gun') return buyGun(sim, side);
-    sim.points[side] -= COSTS[item]; spend(sim, side, COSTS[item]);
+  // seat: who pays, when each commander has their own points (left out: the side's first seat).
+  function buy(sim, side, item, seat) {
+    if (cantBuy(sim, side, item, seat)) return null;
+    if (item === 'gun') return buyGun(sim, side, seat);
+    pay(sim, side, seat, COSTS[item]);
     if (item === 'army') return buyArmy(sim, side);
     if (item === 'engineers') return buyEngineers(sim, side);
     return buyPlane(sim, side, item);
