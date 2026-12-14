@@ -256,6 +256,8 @@ The game sends anonymous play statistics to [PostHog](https://posthog.com) so we
 - **What a match-ended event carries:** the seed, the mode (`single player`, `vs computer`, `co-op vs computer`, `1v1`, `2v2`, ...), the winner side, the end reason (`wipe-out`, `mutual ruin`, `claim win`, `abandoned`, `server restart`, `server error`), game and real minutes, and each side's men lost and standing, charges and charges won, offensives, armies broken, guns and planes bought and lost, armies bought, points spent and earned, times dug in, and share of time holding the railway, plus the heat map.
 - **It never gets in the way.** Nothing is sent from a local copy, a test or an automated browser, events go in one small request every few seconds, and events that could not be sent (offline) wait in the browser and go next time. The headless checks and `fingerprint.js` are unchanged.
 
+[docs/posthog-dashboard.md](docs/posthog-dashboard.md) is a starter dashboard: match length, maps, win rates by side and mode, countries, browsers and the funnels.
+
 The PostHog project key is public by design. The page's is in `src/analytics.json`; the server's is `POSTHOG_KEY` (and `POSTHOG_HOST`) in `fly.toml`. Empty them to stop sending.
 
 ### The screen
