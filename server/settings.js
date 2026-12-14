@@ -31,6 +31,9 @@ module.exports = {
   // A finished battle stays open this long, so players can read the result, then the room closes.
   roomEndLingerSeconds: number('ROOM_END_LINGER_SECONDS', 60),
   countdownSeconds: number('COUNTDOWN_SECONDS', 3),
+  // Seats in a room, both sides together (co-op, 2v2, 3v3, 2v1...), and people who may watch beyond them.
+  maxSeats: number('MAX_SEATS', 6),
+  maxSpectators: number('MAX_SPECTATORS', 4),
 
   // Orders: a burst of this many at once, refilled at this many a second.
   orderBurst: 40, ordersPerSecond: 20,

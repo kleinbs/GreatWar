@@ -12,8 +12,11 @@ const rooms = new Map();          // code -> room
 let nextPlayerId = 1;
 const log = (room, text) => console.log(new Date().toISOString() + ' room ' + (room ? room.code : '-') + ': ' + text);
 
-// The sides seat n fights for: today two seats, west then east. Later a side may have several seats.
+// The sides seat n fights for in a new room: two seats, west then east. The host can add seats to either side
+// (co-op, 2v2, 3v3, 2v1), up to settings.maxSeats in all, and take them away again (each side keeps one).
 const DEFAULT_SEAT_SIDES = [0, 1];
+const POINTS_MODES = new Set(['shared', 'separate']);
+const sideFrom = value => value === 1 ? 1 : value === 0 ? 0 : null;
 const SEAT_KINDS = new Set(['person', 'computer', 'empty']);
 
 /* ---------- sending ---------- */
@@ -28,12 +31,14 @@ const sendError = (connection, code, text) => connection.send(encode({ type: 'er
 function lobbyState(room) {
   return {
     type: 'lobby', code: room.code, state: room.state, host: room.hostId, seed: room.seed, speed: room.speed, version: VERSION,
+    points: room.points, maxSeats: settings.maxSeats, maxSpectators: settings.maxSpectators,
     seats: room.seats.map((seat, index) => {
       const player = seat.playerId != null ? room.players.get(seat.playerId) : null;
       return { seat: index, side: seat.side, kind: seat.kind, player: player ? player.id : null, name: player ? player.name : seat.kind === 'computer' ? 'Computer' : null,
         ready: seat.kind === 'computer' || !!(player && player.ready), connected: seat.kind !== 'person' || !!(player && player.connection) };
     }),
-    players: [...room.players.values()].map(player => ({ id: player.id, name: player.name, seat: player.seat, ready: player.ready, connected: !!player.connection })),
+    // A player with no seat (seat null) is a spectator, watching side `watch`.
+    players: [...room.players.values()].map(player => ({ id: player.id, name: player.name, seat: player.seat, watch: player.watch, ready: player.ready, connected: !!player.connection })),
   };
 }
 const sendLobby = room => broadcast(room, lobbyState(room));
@@ -52,14 +57,15 @@ function createRoom(connection, message) {
   const code = newRoomCode(taken => rooms.has(taken));
   const room = {
     code, state: 'lobby', seed: seedFrom(wanted.seed, newSeed()), speed: speedFrom(wanted.speed, 1),
-    seats: DEFAULT_SEAT_SIDES.map(side => ({ side, kind: 'empty', playerId: null })),
+    seats: seatsFrom(wanted.seats) || DEFAULT_SEAT_SIDES.map(side => ({ side, kind: 'empty', playerId: null })),
+    points: POINTS_MODES.has(wanted.points) ? wanted.points : 'shared',
     players: new Map(), hostId: null, battle: null, countdownTimer: null, closeTimer: null, endMessage: null,
     createdAt: Date.now(), lastActivity: Date.now(), emptySince: null,
     // The match rules (battle only): the pause running now, pauses each seat has left, the seats whose player has
     // dropped (seat -> { playerId, name, since, computer, claimable, timers }), and an open speed proposal.
     pause: null, pausesLeft: [], missing: new Map(), proposal: null,
   };
-  if (wanted.opponent === 'computer') room.seats[1].kind = 'computer';
+  if (wanted.opponent === 'computer' && !Array.isArray(wanted.seats)) room.seats[1].kind = 'computer';
   rooms.set(code, room);
   const player = addPlayer(room, connection, message.name);
   room.hostId = player.id;
@@ -67,18 +73,26 @@ function createRoom(connection, message) {
   sendLobby(room);
 }
 
+// Seats asked for when making a room: [{ side, kind: 'computer' | 'empty' }], 2 to maxSeats, each side at least one.
+function seatsFrom(list) {
+  if (!Array.isArray(list) || list.length < 2 || list.length > settings.maxSeats) return null;
+  const seats = list.map(seat => ({ side: sideFrom(seat && seat.side), kind: seat && seat.kind === 'computer' ? 'computer' : 'empty', playerId: null }));
+  if (seats.some(seat => seat.side === null) || !seats.some(seat => seat.side === 0) || !seats.some(seat => seat.side === 1)) return null;
+  return seats;
+}
+
 function joinRoom(connection, message) {
   const room = rooms.get(cleanCode(message.code));
   if (!room) return sendError(connection, 'no-room', 'There is no battle with that code. Check the code, or ask for a new invite.');
   if (room.state !== 'lobby') return sendError(connection, 'started', 'That battle has already started.');
-  if (room.players.size >= room.seats.length + 2) return sendError(connection, 'room-full', 'That room is full.');
+  if (room.players.size >= room.seats.length + settings.maxSpectators) return sendError(connection, 'room-full', 'That room is full.');
   addPlayer(room, connection, message.name);
   touch(room);
   sendLobby(room);
 }
 
 function addPlayer(room, connection, name) {
-  const player = { id: nextPlayerId++, name: cleanName(name, 'Player ' + (room.players.size + 1)), connection, token: newToken(), ready: false, seat: null };
+  const player = { id: nextPlayerId++, name: cleanName(name, 'Player ' + (room.players.size + 1)), connection, token: newToken(), ready: false, seat: null, watch: 0 };
   room.players.set(player.id, player);
   connection.room = room; connection.player = player;
   // Sit in the first empty seat, if there is one (the host takes the west, a guest the east).
@@ -93,7 +107,13 @@ function seatPlayer(room, player, seatIndex) {
   if (player.seat != null) { const old = room.seats[player.seat]; if (old && old.playerId === player.id) { old.kind = 'empty'; old.playerId = null; } }
   const seat = room.seats[seatIndex];
   if (seat.kind === 'person' && seat.playerId != null) { const sitting = room.players.get(seat.playerId); if (sitting) sitting.seat = null; }
-  seat.kind = 'person'; seat.playerId = player.id; player.seat = seatIndex;
+  seat.kind = 'person'; seat.playerId = player.id; player.seat = seatIndex; player.watch = seat.side;
+}
+// The player leaves their seat (it stands empty) and watches.
+function unseat(room, player) {
+  const seat = player.seat != null ? room.seats[player.seat] : null;
+  if (seat && seat.playerId === player.id) { seat.kind = 'empty'; seat.playerId = null; }
+  player.seat = null;
 }
 
 // A connection went away (closed, or the player left). In the lobby the player leaves the room; in a battle
@@ -133,6 +153,7 @@ function changeSettings(room, player, message) {
   if (room.hostId !== player.id) return sendTo(player, { type: 'error', code: 'not-host', message: 'Only the host can change the battle settings.' });
   if (message.seed !== undefined) room.seed = message.seed === null ? newSeed() : seedFrom(message.seed, room.seed);
   if (message.speed !== undefined) room.speed = speedFrom(message.speed, room.speed);
+  if (POINTS_MODES.has(message.points)) room.points = message.points;
   unreadyAll(room); sendLobby(room);
 }
 
@@ -150,6 +171,49 @@ function changeSeat(room, player, message) {
     seat.kind = message.kind; seat.playerId = null;
   }
   unreadyAll(room); sendLobby(room);
+}
+
+// The host adds an empty seat to a side, up to maxSeats in all.
+function addSeat(room, player, message) {
+  if (room.hostId !== player.id) return sendTo(player, { type: 'error', code: 'not-host', message: 'Only the host can add seats.' });
+  const side = sideFrom(message.side);
+  if (side === null) return sendTo(player, { type: 'error', code: 'bad-message', message: 'No such side.' });
+  if (room.seats.length >= settings.maxSeats) return sendTo(player, { type: 'error', code: 'seats-full', message: 'A battle has at most ' + settings.maxSeats + ' commanders.' });
+  room.seats.push({ side, kind: 'empty', playerId: null });
+  unreadyAll(room); sendLobby(room);
+}
+// The host takes a seat away; its side must keep one. Whoever sat there watches instead. Later seats move up one.
+function removeSeat(room, player, message) {
+  if (room.hostId !== player.id) return sendTo(player, { type: 'error', code: 'not-host', message: 'Only the host can take seats away.' });
+  const index = message.seat, seat = Number.isInteger(index) ? room.seats[index] : null;
+  if (!seat) return sendTo(player, { type: 'error', code: 'bad-message', message: 'No such seat.' });
+  if (room.seats.filter(other => other.side === seat.side).length <= 1) return sendTo(player, { type: 'error', code: 'last-seat', message: 'Each side needs at least one commander.' });
+  if (seat.playerId != null) { const sitting = room.players.get(seat.playerId); if (sitting) sitting.seat = null; }
+  room.seats.splice(index, 1);
+  for (const other of room.players.values()) if (other.seat != null && other.seat > index) other.seat--;
+  unreadyAll(room); sendLobby(room);
+}
+// A player takes an empty seat themselves.
+function sit(room, player, message) {
+  const index = message.seat, seat = Number.isInteger(index) ? room.seats[index] : null;
+  if (!seat) return sendTo(player, { type: 'error', code: 'bad-message', message: 'No such seat.' });
+  if (seat.kind !== 'empty' && seat.playerId !== player.id) return sendTo(player, { type: 'error', code: 'seat-taken', message: 'That seat is taken.' });
+  seatPlayer(room, player, index);
+  unreadyAll(room); sendLobby(room);
+}
+// A player gives up their seat to watch a side (lobby), or a spectator switches the side they watch (any time).
+// Switching sides mid-battle lets a spectator see both sides' secrets: a spectator commands nothing, so it is allowed.
+function watch(room, player, message) {
+  const side = sideFrom(message.side);
+  if (side === null) return sendTo(player, { type: 'error', code: 'bad-message', message: 'No such side.' });
+  if (room.state === 'lobby' || room.state === 'countdown') {
+    unseat(room, player); player.watch = side;
+    unreadyAll(room); return sendLobby(room);
+  }
+  if (commanding(room, player)) return sendTo(player, { type: 'error', code: 'wrong-state', message: 'A commander cannot leave their seat to watch during the battle.' });
+  player.watch = side;
+  if (room.battle) room.battle.resetWatcher(player.id);
+  sendTo(player, { type: 'watching', side });
 }
 
 function unreadyAll(room) { for (const player of room.players.values()) player.ready = false; cancelCountdown(room); }
@@ -224,10 +288,13 @@ function startBattle(room) {
   const seats = room.seats.map(seat => ({ side: seat.side, kind: seat.kind, playerId: seat.playerId }));
   try {
     room.battle = createBattle({
-      seed: room.seed, speed: room.speed, seats,
+      seed: room.seed, speed: room.speed, seats, points: room.points,
       send: (seatIndex, text) => sendTo(room.players.get(seats[seatIndex].playerId), text),
       // A dropped player's view is not built while they are gone: they get a whole one when they come back.
       wantsView: seatIndex => { const player = seatedPlayer(room, seatIndex); return !!(player && player.connection); },
+      // Spectators: every connected player without a seat, each with the side they watch.
+      watchers: () => [...room.players.values()].filter(player => player.connection && !commanding(room, player)).map(player => ({ id: player.id, side: player.watch === 1 ? 1 : 0 })),
+      sendWatcher: (id, text) => sendTo(room.players.get(id), text),
       onEnd: result => endBattle(room, result),
       log: text => log(room, text),
     });
@@ -242,7 +309,8 @@ function startBattle(room) {
 // What a page needs to start (or, rejoined, to start again from) a network battle: the seed makes its map.
 function startMessage(room, player, rejoined) {
   const seat = commanding(room, player) ? player.seat : null;
-  return { type: 'start', seed: room.seed, seat, side: seat != null ? room.seats[seat].side : null, speed: room.speed,
+  return { type: 'start', seed: room.seed, seat, side: seat != null ? room.seats[seat].side : null, watch: seat != null ? null : player.watch === 1 ? 1 : 0,
+    points: room.points, speed: room.speed,
     seats: lobbyState(room).seats, ticksPerSecond: settings.ticksPerSecond, viewsPerSecond: room.battle.viewsPerSecond, version: VERSION,
     rules: matchRules(), match: matchState(room), rejoined: !!rejoined, over: room.state === 'ended' };
 }
@@ -318,8 +386,8 @@ function endPause(room, byName, why) {
 /* drops: the battle waits for the player, then the computer takes their seat; they can come back and take it again */
 // onPurpose: the player left the battle themselves (not a dropped connection): the computer takes the seat at once.
 function seatGone(room, player, onPurpose) {
+  if (!commanding(room, player) || room.missing.has(player.seat)) return;      // a spectator going changes nothing
   if (room.proposal) endProposal(room, 'cancelled', null);
-  if (!commanding(room, player) || room.missing.has(player.seat)) return;
   const seat = player.seat, now = Date.now();
   // A pause running now gives way to the wait (the pause it used stays used).
   if (room.pause) { clearTimeout(room.pause.timer); room.pause = null; }
@@ -366,7 +434,10 @@ function seatBack(room, player) {
 function claimWin(room, player) {
   if (!mayAct(room, player, 'claim the win')) return;
   const side = room.seats[player.seat].side;
-  const absent = [...room.missing].find(([seat, gone]) => gone.claimable && room.seats[seat].side !== side);
+  // Every person of the other side must have been gone long enough (one of two teammates leaving is not a win).
+  const theirPeople = room.seats.map((seat, index) => index).filter(index => room.seats[index].side !== side && room.seats[index].kind === 'person');
+  const absentAll = theirPeople.length && theirPeople.every(index => room.missing.has(index) && room.missing.get(index).claimable);
+  const absent = absentAll ? [theirPeople[0], room.missing.get(theirPeople[0])] : null;
   if (!absent) return sendTo(player, { type: 'error', code: 'cannot-claim', message: 'You can claim the win only when your opponent has been gone for ' + Math.round(MATCH.claimWinAfterSeconds / 60) + ' minutes.' });
   touch(room);
   log(room, 'player ' + player.id + ' claims the win: player ' + absent[1].playerId + ' has left');
@@ -435,7 +506,7 @@ function rejoinRoom(connection, message) {
   sendTo(player, { type: 'joined', code: room.code, player: player.id, host: room.hostId === player.id, token: player.token, seed: room.seed, version: VERSION, rejoined: true });
   if (room.state === 'battle' && room.battle) {
     sendTo(player, startMessage(room, player, true));
-    if (commanding(room, player)) seatBack(room, player);
+    if (commanding(room, player)) seatBack(room, player); else room.battle.resetWatcher(player.id);
   } else if (room.state === 'ended' && room.battle) {
     sendTo(player, startMessage(room, player, true));
     const end = room.battle.endMessageFor();
@@ -460,11 +531,15 @@ function handle(connection, message) {
     case 'speed': return proposeSpeed(room, player, message.speed);
     case 'speedAnswer': return answerSpeed(room, player, message.accept === true);
     case 'claimWin': return claimWin(room, player);
+    case 'watch': return watch(room, player, message);
   }
   if (room.state !== 'lobby' && room.state !== 'countdown') return sendError(connection, 'wrong-state', 'The battle has already started.');
   touch(room);
   if (message.type === 'settings') return changeSettings(room, player, message);
   if (message.type === 'seat') return changeSeat(room, player, message);
+  if (message.type === 'addSeat') return addSeat(room, player, message);
+  if (message.type === 'removeSeat') return removeSeat(room, player, message);
+  if (message.type === 'sit') return sit(room, player, message);
   if (message.type === 'ready') return setReady(room, player, message.ready !== false);
 }
 

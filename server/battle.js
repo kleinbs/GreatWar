@@ -8,23 +8,33 @@ const { encode } = require('./protocol');
 
 const TICK = 1 / settings.ticksPerSecond;
 
-// seats: [{ side, kind: 'person' | 'computer' }] in seat order (seat n is sim.seats[n]).
+// seats: [{ side, kind: 'person' | 'computer' }] in seat order (seat n is sim.seats[n]); any number a side.
+// points: 'shared' (one purse a side) or 'separate' (each seat its own; see src/sim/seats.js).
 // send(seatIndex, text): sends an already-encoded message to the person in that seat, if connected;
 //   returns the bytes sent, or 0 when nobody got it.
 // onEnd(): called once, after the end message went out.
 // wantsView(seatIndex) (optional): false when nobody is there to get that seat's view (a dropped player): it is not
 //   built at all, and the player starts again from a full view when they come back (resetView).
-function createBattle({ seed, speed, seats, send, onEnd, log, wantsView }) {
+// watchers() (optional): the spectators to send views to now, [{ id, side }]: each gets the view of the side it
+//   watches (that side's shared sight), with its own memory; sendWatcher(id, text) sends one an encoded message.
+function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView, watchers, sendWatcher }) {
   const { Sim, AI } = loadRules();
-  const sim = Sim.create(seed);
-  // The room's seats become the sim's seats: who fights for which side.
-  sim.seats = seats.map(seat => ({ side: seat.side }));
+  // The room's seats become the sim's seats: who fights for which side. Each side's starting armies are dealt
+  // out between its seats.
+  const sim = Sim.create(seed, { seats: seats.map(seat => ({ side: seat.side })), points: points === 'separate' ? 'separate' : 'shared' });
   // The computer players: one for each computer seat, and one for each person's seat it has taken over (takeOver).
   const computers = [];
   seats.forEach((seat, index) => { if (seat.kind === 'computer') computers.push(AI.create(sim, seat.side, index)); });
   // Each seat's view memory (Sim.viewFor): what that player has already been told, so marks and events go once and
   // what they saw of the enemy's works is remembered as seen. A new {} whenever the player connects again (resetView).
   const seatStates = seats.map(() => ({ memory: {} }));
+  // Each spectator's view memory, by player id: { side, memory }. Watching another side starts it again.
+  const watcherStates = new Map();
+  const watcherState = (id, side) => {
+    let state = watcherStates.get(id);
+    if (!state || state.side !== side) { state = { side, memory: {} }; watcherStates.set(id, state); }
+    return state;
+  };
   const viewOf = (side, seatState) => Sim.viewFor(sim, side, seatState.memory);
 
   const battle = {
@@ -58,6 +68,11 @@ function createBattle({ seed, speed, seats, send, onEnd, log, wantsView }) {
       if (battle.measure.viewCount % 20 === 1) { battle.measure.deflatedBytes += zlib.deflateRawSync(text).length; battle.measure.deflatedSamples++; }
       if (forPerson) send(index, text);
     });
+    // Spectators: the view of the side each one watches, never an order of their own.
+    if (watchers && sendWatcher) for (const watcher of watchers()) {
+      const text = '{"type":"view","tick":' + battle.ticks + ',"view":' + JSON.stringify(viewOf(watcher.side, watcherState(watcher.id, watcher.side))) + '}';
+      sendWatcher(watcher.id, text);
+    }
   }
 
   function wake() {
@@ -88,13 +103,14 @@ function createBattle({ seed, speed, seats, send, onEnd, log, wantsView }) {
     let stats = null;
     try { stats = JSON.parse(JSON.stringify(Sim.battleStats(sim))); } catch (problem) { log('battleStats failed: ' + problem); }
     endFacts = { winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], claimed: battle.claimed };
-    // The full reveal: every unit on the field, both sides, now that the fog no longer matters.
-    // Each person's own reveal goes on from what they were already sent; a side nobody watched gets a whole one.
-    const reveal = [0, 1].map(side => { const index = seats.findIndex(seat => seat.side === side && seat.kind === 'person'); return viewOf(side, index >= 0 ? seatStates[index] : { memory: {} }); });
-    const text = encode(Object.assign({ type: 'end' }, endFacts, { reveal }));
-    seats.forEach((seat, index) => { if (seat.kind === 'person' && (!wantsView || wantsView(index))) send(index, text); });
+    // The full reveal: every unit on the field, both sides, now that the fog no longer matters. Each person's (and
+    // each spectator's) reveal of their own side goes on from what they were already sent; the other side's is whole.
+    const whole = [0, 1].map(side => viewOf(side, { memory: {} }));
+    const endFor = (side, state) => encode(Object.assign({ type: 'end' }, endFacts, { reveal: whole.map((view, other) => other === side ? viewOf(side, state) : view) }));
+    seats.forEach((seat, index) => { if (seat.kind === 'person' && (!wantsView || wantsView(index))) send(index, endFor(seat.side, seatStates[index])); });
+    if (watchers && sendWatcher) for (const watcher of watchers()) sendWatcher(watcher.id, endFor(watcher.side, watcherState(watcher.id, watcher.side)));
     log(summary() + ' ended, winner ' + sim.winner + (battle.claimed ? ' (claimed: the other side left)' : ''));
-    onEnd({ failed: false, text });
+    onEnd({ failed: false });
   }
   // The end again, for a player who comes back after it: their page starts from nothing, so the reveal is whole.
   function endMessageFor() {
@@ -133,6 +149,8 @@ function createBattle({ seed, speed, seats, send, onEnd, log, wantsView }) {
   }
   // The player in a seat starts again from nothing (a new connection): their next view tells everything they may know.
   function resetView(seatIndex) { if (seatStates[seatIndex]) seatStates[seatIndex].memory = {}; }
+  // A spectator starts again from nothing (a new connection), or has gone.
+  function resetWatcher(id) { watcherStates.delete(id); }
 
   // The computer takes a person's seat (they have been gone too long), with the game's own computer opponent, which
   // plays under the same fog and gives the same orders a player can. handBack gives the seat back to the person.
@@ -163,7 +181,7 @@ function createBattle({ seed, speed, seats, send, onEnd, log, wantsView }) {
       (measure.droppedTicks ? ', ' + measure.droppedTicks + ' ticks dropped' : '');
   }
 
-  Object.assign(battle, { start, stop, order, summary, resetView, takeOver, handBack, computerPlays, claimWin, setSpeed, endMessageFor, setPaused: paused => { battle.paused = !!paused; } });
+  Object.assign(battle, { start, stop, order, summary, resetView, takeOver, handBack, computerPlays, claimWin, resetWatcher, setSpeed, endMessageFor, setPaused: paused => { battle.paused = !!paused; } });
   return battle;
 }
 
