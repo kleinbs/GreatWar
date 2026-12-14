@@ -5,7 +5,11 @@ people play each other, both pages connect here. The server runs the battle with
 built `src/sim.js` and `src/ai.js`, loaded the way `src/fingerprint.js` loads them), one battle per room, at
 30 ticks a second, plays any computer seat with the game's own computer opponent, carries out the orders
 each player sends (only for their own seat's units), and sends each player what their side may see about
-10 times a second. The wire protocol is in [PROTOCOL.md](PROTOCOL.md).
+10 times a second (fewer at faster speeds). It also keeps the match rules: pauses, speed changes, players who
+drop and come back. The wire protocol is in [PROTOCOL.md](PROTOCOL.md).
+
+The deployed server is **https://empire-of-the-infantry.fly.dev** (the page connects to
+`wss://empire-of-the-infantry.fly.dev`, `DEFAULT_SERVER` in `src/ui/net.js`); see "Deploy" below.
 
 ## Run it on your computer
 
@@ -19,7 +23,7 @@ node index.js
 ```
 
 It listens on port 8080: `http://localhost:8080/health` answers
-`{"ok":true,"version":"0.8.0-alpha","rooms":0}`. The server reads the version from `src/VERSION`, and
+`{"ok":true,"version":"0.9.0-alpha","rooms":0}`. The server reads the version from `src/VERSION`, and
 turns away a page of any other version with "refresh the page to update", so rebuild and restart the
 server whenever the version changes.
 
@@ -33,7 +37,8 @@ server whenever the version changes.
 - `protocol.js`: reading and checking client messages and orders; rate limits.
 - `codes.js`: room codes and rejoin tokens. `settings.js`: every limit and timing, from the environment.
 - `game-code.js`: loads the built game rules into a sealed context for each room.
-- `test/two-clients.js`, `test/full-match.js`, `test/load.js`, `test/helpers.js`: the tests below.
+- `test/two-clients.js`, `test/full-match.js`, `test/match-rules.js`, `test/load.js`, `test/helpers.js`: the tests below.
+- `Dockerfile` (with `fly.toml` and `.dockerignore` at the repo root): the image deployed to Fly.io.
 
 ## Environment variables
 
@@ -52,6 +57,78 @@ server whenever the version changes.
 | `LOG_EVERY_SECONDS` | 60 | How often each battle logs its tick and view numbers. |
 | `TEST_SPEEDS` | none | Tests only: extra speeds a room may use, e.g. `8,16`. |
 | `MEASURE_COMPUTER_VIEWS` | off | Tests only: build (not send) views for computer seats too, to measure their cost. |
+| `PAUSES_PER_PLAYER` | 3 | Pauses each player has in a battle. |
+| `PAUSE_SECONDS` | 60 | A pause ends by itself after this long. |
+| `PAUSE_ENDABLE_AFTER_SECONDS` | 15 | Another player may end someone's pause once it is this old (the one who paused, at any time). |
+| `SPEED_PROPOSAL_SECONDS` | 20 | A speed change asked for mid-battle lapses if not everyone accepts it in this time. |
+| `DROP_WAIT_SECONDS` | 60 | A player drops: the battle waits this long, paused, then the computer takes their seat. |
+| `CLAIM_WIN_AFTER_SECONDS` | 300 | A player gone this long (from the drop) lets the other side claim the win. |
+
+## The match rules
+
+Single player keeps its free pause and four speeds; a network battle has these rules (numbers in `settings.js`,
+`match`, each with its variable above; the page is told them in the start message):
+
+- **Speed**: the one picked in the lobby. A player may ask for another mid-battle (`speed`); it changes only when
+  every person at their screen accepts (`speedAnswer`); a refusal or no answer in 20 s leaves it. With nobody
+  else connected it changes at once. Faster speeds send fewer views a second (`viewsPerSecondAtSpeed`).
+- **Pauses**: 3 each, 60 s each at most; the one who paused may end it at any time, anyone else after 15 s.
+  Orders are refused while paused.
+- **Drops**: a player in a seat drops: the battle pauses for everyone (nobody's pauses are used) and waits 60 s.
+  Then the computer (`AI.create(sim, side, seat)`, the game's own computer opponent, under the same fog and
+  orders) takes the seat and the battle goes on. A player who leaves on purpose (`leave`) hands over at once. If
+  nobody is left at a screen, the battle stays paused instead (until someone comes back or the room closes).
+- **Coming back**: `rejoin` with the room code and the token from `joined` (the page keeps it): the computer hands
+  the seat back, the player's view memory starts again from nothing and their next view is whole. A reload does
+  the same; the old connection, if the server still has it, is let go.
+- **The long absence**: 5 minutes after the drop the other side may claim the win (`claimWin`), or keep playing.
+- **The end**: every player gets the stats and the whole field; one who comes back after the end gets them again.
+- **Restarts**: battles live in memory only. On SIGINT/SIGTERM (a deploy, or Fly stopping the machine) every room
+  is closed with a message saying so; after a crash, a page that tries to rejoin hears there is no such room.
+  Either way the page shows "the battle was lost".
+
+## Deploy (Fly.io)
+
+The server runs on [Fly.io](https://fly.io) as the app **`empire-of-the-infantry`**, on one small machine
+(shared CPU, 256 MB) that sleeps when nobody is connected and wakes on the first connection (the page says
+"Waking the game server…" and retries for a few seconds). Settings: `fly.toml` at the repo root (the app name is
+set there, in `.github/workflows/server.yml`'s comments and in `DEFAULT_SERVER` in `src/ui/net.js`); the image:
+`server/Dockerfile`, built from the repo root with only the server and the built `src/sim.js`, `src/ai.js` and
+`src/VERSION` (`.dockerignore`). Fly checks `GET /health` every 30 s.
+
+**Deploys happen by themselves**: `.github/workflows/server.yml` runs on every push to `main` that touches
+`server/`, `src/sim/`, `src/ai/`, `src/VERSION`, `src/files.json`, `fly.toml`, `.dockerignore` or the workflow
+(and by hand: Actions → "Deploy the game server to Fly.io" → Run workflow). It rebuilds the game rules, runs
+`test/match-rules.js`, then `flyctl deploy --remote-only --ha=false` (the image is built on Fly's builders;
+`--ha=false` keeps one machine: battles live in its memory, so a second machine would split the rooms). Without
+the `FLY_API_TOKEN` secret it skips the deploy and passes with a notice.
+
+The page (GitHub Pages) and the server deploy separately, so for a minute or two after a release they can run
+different versions: the page then says the server is updating (server older) or asks for a refresh (page older).
+A deploy restarts the server, which ends any battle being played.
+
+First deploy, once:
+
+1. Install flyctl (`curl -L https://fly.io/install.sh | sh`) and `fly auth login`.
+2. If the app does not exist yet: `fly apps create empire-of-the-infantry` (or change the name in `fly.toml` and
+   `DEFAULT_SERVER`).
+3. A deploy token for GitHub: `fly tokens create deploy -a empire-of-the-infantry`; add it as the repository
+   secret `FLY_API_TOKEN` (Settings → Secrets and variables → Actions → New repository secret).
+4. Run the workflow (Actions → "Deploy the game server to Fly.io" → Run workflow), or deploy from your computer
+   at the repo root: `sh src/build.sh && fly deploy --remote-only --ha=false`.
+5. Check: `curl https://empire-of-the-infantry.fly.dev/health` answers `{"ok":true,"version":"…","rooms":0}`
+   with the version in `src/VERSION`; `fly status` shows one machine. Then open the published page, **Play a
+   friend**, make a room and open the invite link in another browser.
+
+Watching it: `fly logs -a empire-of-the-infantry` (each room logs its start, drops, rejoins, end, and a line a
+minute with its tick and view numbers); `fly status`; `curl https://empire-of-the-infantry.fly.dev/stats`. If
+`fly status` ever shows two machines: `fly scale count 1`. Redeploy by hand: run the workflow again, or `fly
+deploy --remote-only --ha=false`.
+
+Cost: with `auto_stop_machines` and `min_machines_running = 0` the machine runs only while someone is connected
+(and a few minutes after). A shared-cpu-1x with 256 MB costs about $2 a month if it ran all the time, so a few
+evenings of play a month come to cents, plus a little for outbound data (a 1x battle is about 30–40 KB a second
+a player, so roughly 150 MB an hour for two). Fly bills monthly and may waive tiny bills; check fly.io/pricing.
 
 ## Play a friend on your computer
 
@@ -70,8 +147,7 @@ tab: type another name, **Join the battle**, and press **Ready** in both. Pages 
 
 The page finds the server from its address: `?server=wss://example.fly.dev` (or `?server=localhost:8080`
 for a server on your computer; a bare host name gets `wss://`, a localhost one `ws://`). Without it, the page
-uses the deployed server's address in `DEFAULT_SERVER` in `src/ui/net.js`, which stays empty until the server is
-deployed (milestone 4): until then **Play a friend** says network play is not available without `?server=`. An
+uses the deployed server's address in `DEFAULT_SERVER` in `src/ui/net.js` (`wss://empire-of-the-infantry.fly.dev`). An
 invite link is the page's address with `?room=CODE` (plus `?server=` when one was given): `Net.inviteLink(code)`
 makes it and `Net.roomFromAddress()` reads it back.
 
@@ -85,7 +161,8 @@ page runs no battle and no computer of its own: it lays each view over its copy 
 ```sh
 cd server
 node test/two-clients.js        # about 1.5 minutes; GAME_SECONDS=60 for a shorter one
-node test/full-match.js         # a whole match, about a minute (SEED=11 SPEED=16 MAX_GAME_SECONDS=3600)
+node test/full-match.js         # a whole match, about a minute (SEED=11 SPEED=16 MAX_GAME_SECONDS=3600 RELOAD_AT=90)
+node test/match-rules.js        # pauses, speed requests, drops, rejoin, claiming the win, restart: about 40 s
 node test/load.js 4 60          # 4 computer-against-computer rooms at 1x for 60 s
 ```
 
@@ -93,8 +170,8 @@ node test/load.js 4 60          # 4 computer-against-computer rooms at 1x for 60
 three minutes of game time at 4x, giving ordinary orders by unit id (march, dig in, buy a battery, move it).
 It checks the version check, the allowed-pages check, bad and too-big messages, orders before the battle,
 orders for the enemy's units, unknown orders, strange fields, the order rate limit, pause (and orders while
-paused), that views come about 10 a second, that every view holds only the player's own units and enemy
-units inside that side's sight, that the battle goes on when one player drops, and `src/ui/net.js` itself
+paused, and another player ending a pause), that views come at the rate for the speed, that every view holds only the player's own units and enemy
+units inside that side's sight, that the battle waits when one player drops and the computer takes the seat (timers shortened), and `src/ui/net.js` itself
 against the server (when Node has a built-in WebSocket, Node 22). It exits non-zero if anything failed.
 `SHOW_SERVER_LOG=1` prints the server's log as it goes. Each scripted player lays every view over its own
 copy of the map (`Sim.create(seed)` and `Sim.applyView`, as the page does) and the fog checks read that copy.
@@ -102,7 +179,15 @@ copy of the map (`Sim.create(seed)` and `Sim.applyView`, as the page does) and t
 `full-match.js` plays a whole match the same way, two scripted players giving orders only from their own copies
 (march on the nearest enemy they can see, charge when close, buy armies and guns), at 16x until one side wins:
 no crash, no NaN in either copy, nothing either side may not know, the end with its stats and a reveal that lifts
-the fog. It also measures the bytes a view takes, raw and deflated.
+the fog. Part way through, the east page "reloads": a new connection takes the seat back with its token and a new
+copy of the map, so the end is checked for a player who came back too. It also measures the bytes a view takes.
+
+`match-rules.js` runs the server with its match timers shortened and checks every rule: pauses (who, how long,
+how many, who may end one, ending by itself, orders refused), speed requests (accepted, declined, lapsed, one at a
+time), a reload mid-match (the seat comes back, the old connection goes, the next view is whole), made-up and
+other rooms' tokens refused, a drop (the wait, nobody's pauses used, the computer taking over, the clock), coming
+back by the invite link (the computer hands the seat back), the long absence and claiming the win, the end shown
+to a player who comes back after it, and a server restart (rejoining is refused: no such room).
 
 `load.js` reports the server's CPU use, milliseconds a tick, and the bytes a second each player would get.
 
@@ -117,6 +202,17 @@ Measured on the development machine (Node 22, 4 cores), with the real view (`Sim
   87% of one core, 4.2 ms a tick on average (worst single tick about 60 ms), 129 MB of memory.
 - Making a battle (`Sim.create`) takes about a third of a second, during which the other rooms wait and then
   catch up (at most 10 ticks at once; a few ticks are dropped if they fell further behind).
+- Views a second by speed (`viewsPerSecondAtSpeed`): 10 at ½x and 1x, 6 at 2x, 3 at 4x; the page eases the men
+  between views (`src/ui/smooth.js`). Measured on the wire (deflated socket bytes, two scripted players marching
+  and charging, seeds 11 and 7, 150 s each; the bytes the socket really read):
+
+  | Speed | Views a second | Average a player | Worst 10 s |
+  | --- | --- | --- | --- |
+  | 1x | 10 | 30 KB/s | 39 KB/s |
+  | 2x | 6 | 29–31 KB/s | 37–39 KB/s |
+  | 4x | 3 | 23–25 KB/s | 28–30 KB/s |
+
+  Earlier, with 10 views a second at every speed:
 - A view is about 12 KB of JSON at 1x and about 3.5 KB once the socket deflates it (`permessage-deflate`, on
   for every message over 1 KB), so about **35 KB a second a player** at 10 views a second. At 4x the men move
   four times as far between views, and a view is about 16 KB (5.8 KB deflated): about 58 KB a second. (Before

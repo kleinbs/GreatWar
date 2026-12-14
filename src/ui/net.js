@@ -8,9 +8,17 @@
   //   Net.setReady(true); Net.sendOrder({ type: 'orderMove', unit: 12, x: 900, y: 640 }).then(ack => ack.ok || ...);
   // Every callback is optional. The server decides everything; this only sends requests and passes on answers.
   const Net = (() => {
-    // Where the server is: ?server=wss://... in the address, else the deployed server (not deployed yet).
-    const DEFAULT_SERVER = '';
-    const on = { welcome: null, joined: null, lobby: null, countdown: null, start: null, view: null, ack: null, paused: null, seatLeft: null, end: null, closed: null, error: null, close: null };
+    // Where the server is: ?server=wss://... in the address, else the deployed server on Fly.io (server/fly.toml).
+    const DEFAULT_SERVER = 'wss://empire-of-the-infantry.fly.dev';
+    // The deployed server sleeps when nobody plays and wakes on the first connection, which can take a few seconds:
+    // connectWaking tries this many times, this long apart, and says "waking" after the first wait.
+    const WAKE_TRIES = 6, WAKE_RETRY_MS = 2500, WAKE_NOTICE_MS = 1500;
+    // A connection with no welcome this long after it was asked for is given up (and, by connectWaking, tried again).
+    const CONNECT_TIMEOUT_MS = 12000;
+    // match: every match message (paused, seatLeft, takenOver, seatBack, claimable, speedProposal, speedProposalEnded,
+    // speedChanged), each carrying the whole match state in message.match.
+    const on = { welcome: null, joined: null, lobby: null, countdown: null, start: null, view: null, ack: null, match: null, end: null, closed: null, error: null, close: null };
+    const MATCH_MESSAGES = new Set(['paused', 'seatLeft', 'takenOver', 'seatBack', 'claimable', 'speedProposal', 'speedProposalEnded', 'speedChanged']);
     let socket = null, nextOrderId = 1, joined = null;
     const waitingAcks = new Map();          // order id -> resolve function
     const call = (name, ...args) => { const handler = on[name]; if (typeof handler === 'function') { try { handler(...args); } catch (problem) { console.error('Net.on.' + name + ' failed', problem); } } };
@@ -37,15 +45,49 @@
       return true;
     }
 
+    // Which of two versions (0.9.0-alpha) is newer: below 0 when a is older, above 0 when newer, 0 when the same.
+    // Numbers first; with the same numbers a version with no -suffix is newer, else the suffixes compare as text.
+    function compareVersions(a, b) {
+      const parse = text => { const [numbers, suffix] = String(text || '').split('-'); return { numbers: numbers.split('.').map(part => parseInt(part, 10) || 0), suffix: suffix || '' }; };
+      const first = parse(a), second = parse(b);
+      for (let i = 0; i < 3; i++) if ((first.numbers[i] || 0) !== (second.numbers[i] || 0)) return (first.numbers[i] || 0) - (second.numbers[i] || 0);
+      if (first.suffix === second.suffix) return 0;
+      if (!first.suffix || !second.suffix) return first.suffix ? -1 : 1;
+      return first.suffix < second.suffix ? -1 : 1;
+    }
+    // What to tell the player when the server runs another version. The page and the server are published
+    // separately, a minute or so apart: an older server is still being updated; an older page needs a refresh.
+    function versionAdvice(problem) {
+      const server = problem && problem.serverVersion, page = window.GAME_VERSION;
+      if (server && compareVersions(server, page) < 0) return 'The game server is updating to version ' + page + '. Try again in a minute.';
+      if (server && compareVersions(server, page) > 0) return 'A newer version of the game (' + server + ') is out. Refresh the page to update.';
+      return (problem && problem.message) || 'This page and the game server run different versions. Refresh the page.';
+    }
+
+    // connect, tried again a few times when the server does not answer (a sleeping server takes a few seconds to
+    // wake). waking(try) is called when it is taking a while, and before each new try. A version refusal is not retried.
+    async function connectWaking(serverUrl, waking) {
+      for (let attempt = 1; ; attempt++) {
+        const notice = setTimeout(() => { if (waking) waking(attempt); }, WAKE_NOTICE_MS);
+        try { return await connect(serverUrl); }
+        catch (problem) {
+          if ((problem && problem.code === 'version') || attempt >= WAKE_TRIES) throw problem;
+          if (waking) waking(attempt + 1);
+          await new Promise(resolve => setTimeout(resolve, WAKE_RETRY_MS));
+        } finally { clearTimeout(notice); }
+      }
+    }
+
     // Opens the connection and says hello with this page's version. Resolves on the server's welcome;
-    // rejects on a version mismatch (the error callback gets { code: 'version', message }) or a failed connection.
+    // rejects on a version mismatch (the error callback gets { code: 'version', message, serverVersion }) or a failed connection.
     function connect(serverUrl) {
       close();
       return new Promise((resolve, reject) => {
-        let settled = false;
-        const settle = (ok, value) => { if (!settled) { settled = true; (ok ? resolve : reject)(value); } };
+        let settled = false, giveUp = null;
+        const settle = (ok, value) => { if (!settled) { settled = true; clearTimeout(giveUp); (ok ? resolve : reject)(value); } };
         try { socket = new WebSocket(serverUrl); } catch (problem) { return settle(false, problem); }
         const thisSocket = socket;
+        giveUp = setTimeout(() => { if (socket === thisSocket) { socket = null; try { thisSocket.close(); } catch (problem) { /* never opened */ } } settle(false, { code: 'closed', message: 'The game server did not answer' }); }, CONNECT_TIMEOUT_MS);
         socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null });
         socket.onmessage = event => {
           if (socket !== thisSocket) return;          // an old connection's last words
@@ -69,6 +111,7 @@
     }
 
     function receive(message) {
+      if (MATCH_MESSAGES.has(message.type)) return call('match', message);
       switch (message.type) {
         case 'joined': joined = message; return call('joined', message);
         case 'lobby': return call('lobby', message);
@@ -80,8 +123,6 @@
           if (resolveAck) { waitingAcks.delete(message.id); resolveAck({ ok: message.ok, why: message.why || null, answer: message.answer || null }); }
           return call('ack', message);
         }
-        case 'paused': return call('paused', message.paused, message.by, message);
-        case 'seatLeft': return call('seatLeft', message);
         case 'end': return call('end', message);
         case 'closed': return call('closed', message.why);
         case 'error': return call('error', message);
@@ -97,6 +138,13 @@
     // Host only: who sits in a seat. kind: 'person' (with player: their id), 'computer' or 'empty'.
     const setSeat = (seat, kind, player) => send({ type: 'seat', seat, kind, player });
     const setPaused = paused => send({ type: 'pause', paused: !!paused });
+    // Take a seat back after a lost connection or a reload: tokens from joined messages. takeOver: this same page had
+    // the seat (a reload), so a connection the server still holds for it is let go; without it, such a seat is refused.
+    const rejoin = (code, tokens, name, takeOver) => send({ type: 'rejoin', code, tokens, name, takeOver: !!takeOver });
+    // Mid-match: ask everyone to change the speed; answer someone's request; claim the win when the other side has left.
+    const proposeSpeed = speed => send({ type: 'speed', speed });
+    const answerSpeed = accept => send({ type: 'speedAnswer', accept: !!accept });
+    const claimWin = () => send({ type: 'claimWin' });
     const leave = () => send({ type: 'leave' });
 
     // An order, as plain data: { type, unit: id, ...fields } (the same shape Sim.command takes).
@@ -116,7 +164,8 @@
       joined = null;
     }
 
-    return { on, connect, createRoom, joinRoom, setReady, setSettings, setSeat, setPaused, leave, sendOrder, close, serverAddress, inviteLink, roomFromAddress,
+    return { on, connect, connectWaking, createRoom, joinRoom, rejoin, setReady, setSettings, setSeat, setPaused, proposeSpeed, answerSpeed, claimWin, leave, sendOrder, close,
+      serverAddress, inviteLink, roomFromAddress, compareVersions, versionAdvice,
       get connected() { return !!socket && socket.readyState === WebSocket.OPEN; }, get joined() { return joined; } };
   })();
 

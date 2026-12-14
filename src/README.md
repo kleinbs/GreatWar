@@ -91,7 +91,9 @@ page of another version). The server runs the battle and the computer; each page
 sends its orders as the same plain `{ type, unit, ... }` data `Sim.command` takes.
 
 - `ui/net.js` is the page's side of the protocol (`Net`). The server's address comes from `?server=` in the
-  page's address (`DEFAULT_SERVER` stays empty until the server is deployed).
+  page's address, else `DEFAULT_SERVER` (the deployed server, `wss://empire-of-the-infantry.fly.dev`).
+  `Net.connectWaking` tries a few times, so a sleeping server has time to wake; `Net.versionAdvice` says whether
+  the server or the page is behind when their versions differ.
 - `ui/lobby.js` is "Play a friend": the lobby card (name, invite link `?room=CODE`, sides, the host's map,
   speed, side swap and computer opponent, ready, the countdown) and the network battle. On `start`,
   `newGame(seed, { seat, side })` sets `networkGame`: then there is no `battle` and no computer on the page;
@@ -99,7 +101,18 @@ sends its orders as the same plain `{ type, unit, ... }` data `Sim.command` take
   server and returns `NETWORK_ORDER` at once (callers that count refusals take it as done); a refusal comes
   back as a toast, and callers that need the result (buy, planOffensive, shapeTo, planGo, gunStorm) pass an
   `answer` function, which single player calls at once with the same result as before. Pause and speed belong
-  to the server (`togglePause`, `Net.on.paused`); the end lays the reveal over the copy and shows the end card.
+  to the server: every match message (`Net.on.match`: paused, seatLeft, takenOver, seatBack, claimable,
+  speedProposal, speedProposalEnded, speedChanged) carries the whole match state, which `takeMatch` keeps;
+  `networkBanner` and `networkPauseLabel` show it, `togglePause` and `proposeNetworkSpeed` ask the server, and
+  the `#netPrompt` card answers a speed request or claims the win. The end lays the reveal over the copy and
+  shows the end card.
+- Taking a seat back: `joined` gives a token, kept in `sessionStorage` (this tab: a reload rejoins at start-up,
+  `startFromAddress`) and in `localStorage` by room code (the invite link rejoins from any tab of the browser).
+  A lost connection mid-battle reconnects by itself (`reconnectBattle`); the server answers with `start`
+  (`rejoined: true`) and the page makes its copy again from the seed (`newGame`); the next view is whole.
+- `ui/smooth.js` eases the men between a network game's views (fewer views a second at faster speeds): each
+  view's places are reached over about the time to the next view; before the next view is laid, everything goes
+  back to exactly where the last view put it (`easeCapture`, `easeBegin`, `easeFrame`).
 - The battle log is written from the point of view of the side each event happened to; `eventText` in
   `ui/roster-log.js` turns it round for the side reading it ("enemy 1st Scout is strafing your column"), so the
   battle's own text (and the fingerprint) is unchanged.

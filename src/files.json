@@ -69,6 +69,7 @@
   "ui/keys.js",
   "ui/net.js",
   "ui/lobby.js",
+  "ui/smooth.js",
   "ui/main-loop.js"
  ]
 }

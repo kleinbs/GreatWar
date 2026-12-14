@@ -143,6 +143,13 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 #planReport .x { position: absolute; right: 4px; top: 4px; padding: 0 6px; }
 .unit.inplan { box-shadow: inset 0 0 0 1px rgba(242,194,48,0.55); }
 #banner.paused { border-color: var(--rule); color: var(--muted); }
+#banner.warn { border-color: #d8594d; background: rgba(58,32,28,0.95); color: #ffd5cd; }
+#banner.warn b { color: #ffb3a6; }
+/* A network battle's question to this player: a speed change someone asked for, or claiming the win. */
+#netPrompt { position: absolute; left: 50%; top: 48px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; background: rgba(34,42,36,0.97); border: 1px solid var(--brass); border-radius: 4px; padding: 6px 10px; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); max-width: calc(100% - 40px); z-index: 3; }
+#netPrompt[hidden] { display: none; }
+#netPrompt.claimSmall { padding: 3px; border-color: var(--rule); }
+#netPrompt b { color: var(--brass); }
 #banner[hidden] { display: none; }
 .keys { position: absolute; right: 12px; top: 10px; width: min(400px, calc(100% - 24px)); max-height: calc(100% - 20px); overflow: auto; background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--brass); border-radius: 4px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
 .keys[hidden] { display: none; }
@@ -232,6 +239,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   #hangar .tile .st { font-size: 10px; }
   #toasts { left: 6px; max-width: calc(100% - 156px); }
   #banner, #planBar { left: 6px; transform: none; max-width: calc(100% - 156px); font-size: 12px; }
+  #netPrompt { left: 6px; transform: none; top: auto; bottom: 8px; max-width: calc(100% - 110px); font-size: 12px; justify-content: flex-start; }
+  #netPrompt button { padding: 8px 12px; }
   .toast { font-size: 12px; }
   .toast:nth-last-child(n+3) { display: none; }
   #planReport { left: 6px; right: 98px; bottom: 6px; max-width: none; max-height: 50%; overflow: auto; font-size: 12px; }
@@ -343,6 +352,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <canvas id="map" tabindex="0" aria-label="Battlefield"></canvas>
   <div id="planBar" hidden></div>
   <div id="banner" hidden></div>
+  <div id="netPrompt" hidden aria-live="polite"></div>
   <div id="planPanel" hidden></div>
   <div id="planReport" hidden></div>
   <div id="hangar" aria-label="Your aircraft" hidden></div>

@@ -65,6 +65,7 @@ function createServer() {
         webSocket.send(text);
         return text.length;
       },
+      close() { try { webSocket.close(4001, 'replaced'); } catch (ignored) { /* already closing */ } },
     };
     const fail = (code, text) => connection.send(encode({ type: 'error', code, message: text }));
     webSocket.on('pong', () => { connection.alive = true; });
@@ -78,7 +79,10 @@ function createServer() {
         if (error) return fail('bad-message', error);
         if (message.type === 'hello') {
           if (message.version !== VERSION) {
-            fail('version', 'This page is version ' + String(message.version).slice(0, 32) + ' but the server runs ' + VERSION + '. Refresh the page to update.');
+            // serverVersion lets the page say which is behind: an older server is being updated (Pages and the server
+            // deploy separately, a minute or so apart); an older page needs a refresh.
+            connection.send(encode({ type: 'error', code: 'version', serverVersion: VERSION,
+              message: 'This page is version ' + String(message.version).slice(0, 32) + ' but the server runs ' + VERSION + '. Refresh the page to update.' }));
             return webSocket.close(4000, 'version');
           }
           connection.saidHello = true;
@@ -86,7 +90,7 @@ function createServer() {
           return connection.send(encode({ type: 'welcome', version: VERSION, speeds: settings.speeds }));
         }
         if (!connection.saidHello) return fail('hello-first', 'Say hello (with your version) first.');
-        if ((message.type === 'create' || message.type === 'join') && message.name == null) message.name = connection.name;
+        if ((message.type === 'create' || message.type === 'join' || message.type === 'rejoin') && message.name == null) message.name = connection.name;
         rooms.handle(connection, message);
       } catch (problem) {
         console.error('message handling failed:', problem && problem.stack || problem);
@@ -119,7 +123,13 @@ if (require.main === module) {
   loadRules();   // fail at once, with a clear message, if the game has not been built
   const server = createServer();
   server.listen(settings.port, () => console.log('Empire of the Infantry server ' + VERSION + ' listening on port ' + server.address().port));
-  const stop = () => { console.log('shutting down'); server.close(); process.exit(0); };
+  // Fly.io sends SIGINT before it stops the machine (a deploy, or no connections left): pages are told first.
+  const stop = () => {
+    console.log('shutting down');
+    rooms.closeAll('The game server restarted for an update, and the battle was lost with it. Sorry: battles are not kept through a restart yet.');
+    server.close();
+    setTimeout(() => process.exit(0), 300);
+  };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
 }
 

@@ -24,7 +24,7 @@
     const canBuy = STORE.some(entry => !Sim.cantBuy(sim, mySide, entry.item));
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
-    $('pause').textContent = paused ? 'Resume' : 'Pause';
+    $('pause').textContent = networkGame ? networkPauseLabel() : paused ? 'Resume' : 'Pause';
     $('pause').setAttribute('aria-pressed', paused);
     document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
   }

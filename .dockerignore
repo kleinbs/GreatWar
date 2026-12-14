@@ -1,0 +1,8 @@
+# The game server's image (server/Dockerfile) needs only these. Everything else stays out of the upload to Fly.io.
+*
+!server/package.json
+!server/package-lock.json
+!server/*.js
+!src/sim.js
+!src/ai.js
+!src/VERSION

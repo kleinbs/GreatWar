@@ -45,7 +45,8 @@ function viewProblems(copy, view, side, seat) {
 }
 
 async function main() {
-  const server = await startServer({ COUNTDOWN_SECONDS: '1', LOG_EVERY_SECONDS: '15' });
+  // The match rules shortened: another player may end a pause after 1 s; a dropped seat waits 2 s for its player.
+  const server = await startServer({ COUNTDOWN_SECONDS: '1', LOG_EVERY_SECONDS: '15', PAUSE_ENDABLE_AFTER_SECONDS: '1', DROP_WAIT_SECONDS: '2' });
   const port = server.port;
   console.log('server on port ' + port + ', version ' + VERSION);
   let finished = false;
@@ -154,7 +155,8 @@ async function run(port) {
   const viewsBefore = host.messages.filter(message => message.type === 'view').length;
   await sleep(3000);
   const viewsPerSecond = (host.messages.filter(message => message.type === 'view').length - viewsBefore) / 3;
-  check(viewsPerSecond >= 8 && viewsPerSecond <= 12, 'views arrive about 10 a second (' + viewsPerSecond.toFixed(1) + ')');
+  const expectedViews = hostStart.viewsPerSecond;     // fewer at faster speeds (settings.viewsPerSecondAtSpeed)
+  check(Math.abs(viewsPerSecond - expectedViews) <= expectedViews * 0.2, 'views arrive about ' + expectedViews + ' a second at ' + SPEED + 'x (' + viewsPerSecond.toFixed(1) + ')');
   check(players.every(player => player.views && player.view.armies.some(army => army.side === player.side && army.alive)), 'each player sees their own armies');
 
   // Ask for an answer to one order and wait for it.
@@ -194,10 +196,10 @@ async function run(port) {
   check((await order(players[1], { type: 'halt', unit: ownArmies(players[1])[0].id })).why === 'The battle is paused', 'orders while paused are refused');
   await sleep(1000);
   check(players[1].view.time === pausedAt, 'the battle clock stands still while paused');
-  guest.send({ type: 'pause', paused: false });
+  guest.send({ type: 'pause', paused: false });     // the other player may end a pause once it is old enough (1 s here)
   await host.waitFor(message => message.type === 'paused' && message.paused === false);
   await sleep(600);
-  check(players[0].view.time > pausedAt, 'either player can resume');
+  check(players[0].view.time > pausedAt, 'the other player can end the pause once it is old enough');
 
   console.log('\nplaying ' + GAME_SECONDS + ' s of game time at ' + SPEED + 'x');
   const okOrders = [0, 0];
@@ -237,10 +239,12 @@ async function run(port) {
   console.log('\ndisconnect');
   guest.close();
   const leftNote = await host.waitFor(message => message.type === 'seatLeft', 3000).catch(() => null);
-  check(leftNote && leftNote.seat === 1, 'the host is told the guest dropped');
+  check(leftNote && leftNote.seat === 1 && leftNote.match.paused, 'the host is told the guest dropped, and the battle waits');
+  const takenOver = await host.waitFor(message => message.type === 'takenOver', 4000).catch(() => null);
+  check(takenOver && takenOver.seat === 1, 'after the wait the computer takes the guest\'s seat');
   const timeAtDrop = players[0].view.time;
   await sleep(2000);
-  check(players[0].view.time > timeAtDrop + 3, 'the battle keeps running after one player disconnects (' + timeAtDrop.toFixed(1) + ' -> ' + players[0].view.time.toFixed(1) + ')');
+  check(players[0].view.time > timeAtDrop + 3, 'the battle goes on with the computer in the seat (' + timeAtDrop.toFixed(1) + ' -> ' + players[0].view.time.toFixed(1) + ')');
   const stillOk = await order(players[0], { type: 'halt', unit: ownArmies(players[0])[0].id });
   check(stillOk.ok !== undefined, 'the remaining player can still give orders');
 

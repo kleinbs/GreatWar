@@ -53,16 +53,16 @@
   }
   $('keysBtn').addEventListener('click', () => toggleKeys());
   $('keysClose').addEventListener('click', () => toggleKeys(false));
-  // In a network game the host set the speed in the lobby, and only the server pauses (ui/lobby.js, togglePause).
-  const networkSpeedNote = () => toast('The host set this battle\'s speed (' + speedLabel(SPEEDS[speedIndex]) + ') in the lobby.');
-  function setSpeed(level) { if (networkGame) { networkSpeedNote(); return; } speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
+  // In a network game the speed changes only when everyone accepts (ui/lobby.js, proposeNetworkSpeed), and only the
+  // server pauses (togglePause).
+  function setSpeed(level) { if (networkGame) { proposeNetworkSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, level))]); return; } speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
   function setPaused(isPaused) { if (networkGame) return; showPaused(isPaused); }
   function showPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
   function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
   $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started && $('lobby').hidden) togglePause(); });
-  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { if (networkGame) { networkSpeedNote(); return; } speedIndex = Number(el.dataset.speed); refreshBar(); }));
+  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { if (networkGame) { proposeNetworkSpeed(SPEEDS[Number(el.dataset.speed)]); return; } speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
   $('marchDig').addEventListener('click', () => arm('dig'));

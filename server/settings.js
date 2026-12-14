@@ -37,6 +37,11 @@ module.exports = {
   // Every message (orders included): a larger allowance. A connection far past it is closed.
   messageBurst: 80, messagesPerSecond: 40,
 
+  // Views a second at each match speed. A view carries the battle's state, not its ticks, so a faster match can send
+  // fewer of them: the page eases the men between views. At 4x ten a second came to about 58 KB a second a player;
+  // these keep every speed under about 40 KB a second (server/README.md, "Load"). Test speeds use the last entry.
+  viewsPerSecondAtSpeed: { 0.5: 10, 1: 10, 2: 6, 4: 3 },
+
   ticksPerSecond: 30,
   // A battle loop that has fallen behind catches up at most this many ticks at a time, then lets the rest go.
   maxTicksPerWake: 10,
@@ -51,4 +56,21 @@ module.exports = {
   // How often each room writes its tick and view numbers to the log.
   logEverySeconds: number('LOG_EVERY_SECONDS', 60),
   heartbeatSeconds: 30,
+
+  // The match rules of a network battle (single player keeps its free pause and four speeds). The page is told
+  // these in the start message, so it never keeps copies of its own. The tests shorten them with the variables.
+  match: {
+    pausesPerPlayer: number('PAUSES_PER_PLAYER', 3),
+    // A pause ends by itself after this long; any player may end someone else's pause once it is this old.
+    pauseSeconds: number('PAUSE_SECONDS', 60),
+    pauseEndableAfterSeconds: number('PAUSE_ENDABLE_AFTER_SECONDS', 15),
+    // A speed change asked for mid-match lapses if not everyone accepts it within this long.
+    speedProposalSeconds: number('SPEED_PROPOSAL_SECONDS', 20),
+    // A player drops: the battle waits this long for them, paused, then the computer takes their seat.
+    dropWaitSeconds: number('DROP_WAIT_SECONDS', 60),
+    // A player gone this long (counted from the drop) lets the other side claim the win.
+    claimWinAfterSeconds: number('CLAIM_WIN_AFTER_SECONDS', 5 * 60),
+  },
 };
+const viewTable = module.exports.viewsPerSecondAtSpeed;
+module.exports.viewsPerSecondFor = speed => viewTable[speed] || viewTable[Math.max(...Object.keys(viewTable).map(Number).filter(key => key <= speed))] || module.exports.viewsPerSecond;
