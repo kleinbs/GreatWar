@@ -242,6 +242,8 @@
     $('lbComputer').disabled = friendSeated;
     $('lbComputerLabel').title = friendSeated ? 'Your friend has joined: they are your opponent.' : '';
     const seated = !!(me && me.seat != null);
+    // A spectator need not be ready (the battle starts when the commanders are), so they get no Ready button.
+    $('lbReady').hidden = !!me && !seated;
     $('lbReady').disabled = !seated || !inLobby;
     $('lbReady').textContent = me && me.ready ? 'Not ready' : 'Ready';
     $('lbReady').setAttribute('aria-pressed', !!(me && me.ready));
@@ -468,8 +470,10 @@
     if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
     // The win can be claimed only when every person on the other side has been gone long enough.
     const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
-    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && gone.claimable));
-    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => gone.claimable && gone.side !== mySide) : null;
+    // By the clock as well as the server's word, so a missed claimable message cannot hide the button (playtest, 12-14).
+    const claimable = gone => gone.claimable || secondsLeft(gone.claimIn) === 0;
+    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && claimable(gone)));
+    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => claimable(gone) && gone.side !== mySide) : null;
     let html = '', kind = '';
     if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
@@ -518,7 +522,7 @@
       case 'speedProposalEnded':
         return toast(message.outcome === 'declined' ? (message.by ? escapeText(message.by) : 'Someone') + ' declined the change to ' + speedLabel(message.speed) + '.'
           : message.outcome === 'lapsed' ? 'Nobody answered the change to ' + speedLabel(message.speed) + ' in time: the speed stays.' : 'The speed change was called off.', 'blue');
-      case 'speedChanged': return toast('The battle runs at ' + speedLabel(message.speed) + ' now.', 'blue');
+      case 'speedChanged': return toast((message.reason === 'server' ? 'The game server could not keep up, so the battle runs at ' : 'The battle runs at ') + speedLabel(message.speed) + ' now.', 'blue');
     }
   }
 

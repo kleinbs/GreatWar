@@ -45,6 +45,7 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 #field { position: relative; flex: 1; min-width: 0; }
 #side { width: 232px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: #1b211c; min-height: 0; }
 .sideHead { font: 600 11px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 10px 6px; display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.sideHead b { font-weight: inherit; }
 .sideHead span { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 11px; opacity: 0.8; }
 #roster { overflow-y: auto; padding: 0 6px 4px; display: flex; flex-direction: column; gap: 3px; flex: 0 1 auto; max-height: 62%; }
 #roster .sub { font-size: 11px; color: var(--muted); padding: 5px 4px 1px; }
@@ -312,7 +313,10 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   #newgame { padding: 10px; align-items: flex-end; justify-content: center; }
   #newgame .card { padding: 14px 16px; gap: 9px; max-height: 78%; }
   #lobby { padding: 10px; align-items: flex-end; justify-content: center; }
-  #lobby .card { padding: 14px 16px; gap: 9px; max-height: 86%; }
+  #lobby .card { padding: 14px 16px; gap: 9px; max-height: 100%; }
+  /* While the lobby is open there is nothing to select or order: the bottom panel and map buttons give it their room
+     (multiplayer playtest: on an iPhone 13 the card had only 410 of 664 px). */
+  body:has(#lobby:not([hidden])) #panel, body:has(#lobby:not([hidden])) #mapBtns { display: none !important; }
   #ngAbout { display: none; }
   .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
   .seedForm input { padding: 9px 10px; font-size: 16px; }
@@ -355,7 +359,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 </header>
 <main>
   <aside id="side" aria-label="Your forces and battle log">
-    <div class="sideHead">Your forces <span>double click to find</span></div>
+    <div class="sideHead"><b id="rosterTitle">Your forces</b> <span>double click to find</span></div>
     <div id="roster"></div>
     <div class="sideHead">Battle log <span>click to find</span></div>
     <ol id="log" aria-live="polite"></ol>

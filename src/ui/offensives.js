@@ -167,7 +167,9 @@
     const head = ours
       ? (report.won ? (barrageWon ? 'Success: the barrage won it' : 'Success: trench taken') : report.kind === 'ended' ? 'Offensive ended early' : calledOff ? 'Offensive called off' : 'Failure: trench not taken')
       : (report.won ? 'Enemy offensive succeeded: ' + report.target + ' lost its trench' : report.kind === 'ended' ? 'Enemy offensive ended' : calledOff ? 'Enemy offensive called off' : 'Enemy offensive beaten off');
-    const where = ours ? 'Offensive on enemy ' + report.target : 'Against your ' + report.target;
+    // An enemy offensive on a teammate's army in co-op is against theirs, not yours.
+    const targetOwner = ours ? 'the enemy' : ownerWord(report.target) === 'our' ? 'your' : ownerWord(report.target);
+    const where = ours ? 'Offensive on enemy ' + report.target : 'Against ' + targetOwner + ' ' + report.target;
     const row = (label, mine, theirs) => '<tr><th>' + label + '</th><td>' + (ours ? mine : theirs) + '</td><td>' + (ours ? theirs : mine) + '</td></tr>';
     let rows = row('Men lost in the attack', num(report.mine), num(report.theirs));
     if (front) {
@@ -187,13 +189,13 @@
     const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
     const detail = [];
     if (!(report.won && !barrageWon) && why) detail.push(why);
-    if (front && fate) detail.push((ours ? 'the enemy ' : 'your ') + report.target + fate);
+    if (front && fate) detail.push(targetOwner + ' ' + report.target + fate);
     if (front && front.assaultNames && front.assaultNames.length) detail.push((ours ? 'attacking: ' : 'attacked by ') + front.assaultNames.join(', '));
-    return '<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
-      '<table class="statTable"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>' +
+    return forSpectator('<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
+      '<table class="statTable"><tr><th></th>' + youEnemyHeads() + '</tr>' + rows + '</table>' +
       '<div>' + lines.join(' · ') + '</div>' +
       (ours && report.tired.length ? '<div>Stamina after: ' + report.tired.join(', ') + '</div>' : '') +
-      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>';
+      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>');
   }
   function showReports() {
     while (reportsSeen < sim.reports.length) {

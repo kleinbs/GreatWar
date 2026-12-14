@@ -32,7 +32,8 @@ server whenever the version changes.
 - `index.js`: the HTTP server (`/health`, `/stats`), the WebSocket, the checks at the door (allowed pages,
   connections per address, message size and rate) and the hello with its version check.
 - `rooms.js`: rooms, codes, players and seats, the lobby, ready and countdown, starting and ending battles,
-  orders and pause, closing idle rooms.
+  orders and pause, closing idle rooms (never a battle someone is still in), and slowing battles down when the
+  server cannot keep up (`checkLoad`).
 - `battle.js`: one battle: the sim and computer players, the tick loop with catch-up, the views, the end.
 - `protocol.js`: reading and checking client messages and orders; rate limits.
 - `codes.js`: room codes and rejoin tokens. `settings.js`: every limit and timing, from the environment.
@@ -217,6 +218,14 @@ the buyer's, and no view carries an enemy purse. `ONLY=coop` or `ONLY=2v2` runs 
 `load.js` reports the server's CPU use, milliseconds a tick, and the bytes a second each player would get.
 
 ## Load
+
+**Keeping up.** The Fly machine (`shared-cpu-1x`) can count on only part of one core, and a 4x battle in mid game
+needs 55 to 85% of one (multiplayer playtest, 12-14: 4.6 to 7 ms a tick). Every 15 s `rooms.js` (`checkLoad`) looks
+at how busy each battle kept the thread (ticks and views, measured in wall time, so a throttled machine shows up as
+busier): a battle that dropped more than `DROPPED_TICK_SHARE` (5%) of its ticks steps down one speed, and when all
+battles together used more than `CPU_BUDGET` (0.8 of a core) the fastest one does; never below 1x, and everyone is
+told why. A request for a faster speed that would take the server past the budget is refused (`server-busy`).
+`node test/keep-up.js` checks it with a tiny budget. Both numbers are guesses.
 
 Measured on the development machine (Node 22, 4 cores), with the real view (`Sim.viewFor`):
 

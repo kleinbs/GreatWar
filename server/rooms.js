@@ -279,7 +279,7 @@ function matchState(room) {
     pause: pause ? { by: pause.name, seat: pause.seat, endsIn: secondsLeft(pause.endsAt), endableIn: secondsLeft(pause.endableAt) } : null,
     pausesLeft: room.pausesLeft.slice(),
     missing: [...room.missing].map(([seat, gone]) => ({ seat, side: room.seats[seat].side, name: gone.name, computer: gone.computer,
-      takeOverIn: gone.computer ? null : secondsLeft(gone.since + MATCH.dropWaitSeconds * 1000), claimable: gone.claimable, claimIn: secondsLeft(gone.since + MATCH.claimWinAfterSeconds * 1000) })),
+      takeOverIn: gone.computer ? null : secondsLeft(gone.since + MATCH.dropWaitSeconds * 1000), claimable: claimableSeat(room, seat), claimIn: secondsLeft(gone.since + MATCH.claimWinAfterSeconds * 1000) })),
     proposal: proposal ? { speed: proposal.speed, by: proposal.name, seat: proposal.seat, endsIn: secondsLeft(proposal.endsAt),
       accepted: [...proposal.accepted].map(id => { const voter = room.players.get(id); return voter ? voter.seat : null; }).filter(seat => seat != null) } : null,
   };
@@ -289,7 +289,7 @@ const sendMatch = (room, message) => broadcast(room, Object.assign(message, { ma
 function startBattle(room) {
   room.countdownTimer = null;
   if (room.state !== 'countdown' || !rooms.has(room.code)) return;
-  room.state = 'battle'; touch(room);
+  room.state = 'battle'; touch(room); room.battleStartedAt = Date.now(); room.loadMark = null; room.share = null;
   room.pausesLeft = room.seats.map(() => MATCH.pausesPerPlayer);
   room.pause = null; room.missing = new Map(); room.proposal = null;
   const seats = room.seats.map(seat => ({ side: seat.side, kind: seat.kind, playerId: seat.playerId }));
@@ -422,6 +422,13 @@ function takeOverSeat(room, seat) {
   applyPause(room);
   sendMatch(room, { type: 'takenOver', seat, name: gone.name });
 }
+// Gone long enough to claim against: by the clock, so a claim does not hang on the claimable timer having fired.
+function claimableSeat(room, seat) {
+  const gone = room.missing.get(seat);
+  if (!gone) return false;
+  if (!gone.claimable && Date.now() - gone.since >= MATCH.claimWinAfterSeconds * 1000) gone.claimable = true;
+  return gone.claimable;
+}
 function claimableNow(room, seat) {
   const gone = room.missing.get(seat);
   if (!gone || room.state !== 'battle') return;
@@ -449,7 +456,7 @@ function claimWin(room, player) {
   const side = room.seats[player.seat].side;
   // Every person of the other side must have been gone long enough (one of two teammates leaving is not a win).
   const theirPeople = room.seats.map((seat, index) => index).filter(index => room.seats[index].side !== side && room.seats[index].kind === 'person');
-  const absentAll = theirPeople.length && theirPeople.every(index => room.missing.has(index) && room.missing.get(index).claimable);
+  const absentAll = theirPeople.length && theirPeople.every(index => room.missing.has(index) && claimableSeat(room, index));
   const absent = absentAll ? [theirPeople[0], room.missing.get(theirPeople[0])] : null;
   if (!absent) return sendTo(player, { type: 'error', code: 'cannot-claim', message: 'You can claim the win only when your opponent has been gone for ' + Math.round(MATCH.claimWinAfterSeconds / 60) + ' minutes.' });
   touch(room);
@@ -465,6 +472,7 @@ function proposeSpeed(room, player, value) {
   if (speed === null) return refuse('bad-message', 'No such speed.');
   if (speed === room.speed) return refuse('same-speed', 'The battle already runs at that speed.');
   if (room.proposal) return refuse('proposal-open', 'A speed change is already waiting for an answer.');
+  if (tooBusyFor(room, speed)) return refuse('server-busy', 'The game server is too busy for ' + speed + 'x just now. Try again later.');
   touch(room);
   if (connectedCommanders(room).length <= 1) return changeSpeed(room, speed, player.name);
   room.proposal = { speed, playerId: player.id, name: player.name, seat: player.seat, accepted: new Set([player.id]), endsAt: Date.now() + MATCH.speedProposalSeconds * 1000,
@@ -488,11 +496,14 @@ function endProposal(room, outcome, byName) {
   clearTimeout(proposal.timer); room.proposal = null;
   sendMatch(room, { type: 'speedProposalEnded', outcome, speed: proposal.speed, by: byName, askedBy: proposal.name });
 }
-function changeSpeed(room, speed, byName) {
+// reason 'server': the server slowed the battle down because it could not keep up (checkLoad).
+function changeSpeed(room, speed, byName, reason) {
+  const before = room.speed;
   room.speed = speed; room.battle.setSpeed(speed);
+  if (room.share != null) room.share *= speed / before;
   matchStats.speedChanged(room, speed);
   log(room, 'speed now ' + speed + ' (' + room.battle.viewsPerSecond + ' views a second)');
-  sendMatch(room, { type: 'speedChanged', speed, by: byName, viewsPerSecond: room.battle.viewsPerSecond });
+  sendMatch(room, Object.assign({ type: 'speedChanged', speed, by: byName, viewsPerSecond: room.battle.viewsPerSecond }, reason ? { reason } : {}));
 }
 
 /* coming back: a player who dropped (or reloaded the page) takes their seat again with their token */
@@ -560,15 +571,63 @@ function handle(connection, message) {
 
 /* ---------- housekeeping ---------- */
 // Closes rooms nobody has used for a while, and battles everyone has left.
+// A battle with anyone still connected, playing or watching, is in use however quiet it is (multiplayer playtest
+// 12-14: a co-op battle was closed mid-fight after 10 minutes without an order); it counts as used up to now, so
+// the idle time starts when the last person leaves.
 function sweep() {
   const now = Date.now();
   for (const room of [...rooms.values()]) {
+    if (room.state === 'battle' && room.battleStartedAt && now - room.battleStartedAt > settings.maxBattleSeconds * 1000) {
+      closeRoom(room, 'The battle reached the time limit of ' + Math.round(settings.maxBattleSeconds / 3600) + ' hours', 'time limit'); continue;
+    }
+    if (room.state === 'battle' && [...room.players.values()].some(player => player.connection)) { touch(room); continue; }
     if (now - room.lastActivity > settings.roomIdleSeconds * 1000) closeRoom(room, 'Nobody did anything for ' + Math.round(settings.roomIdleSeconds / 60) + ' minutes');
     else if (room.state === 'battle' && room.emptySince && ![...room.players.values()].some(player => player.connection) && room.seats.some(seat => seat.kind === 'person')
       && now - room.emptySince > settings.roomIdleSeconds * 1000 / 5) closeRoom(room, 'Everyone left');
   }
 }
-setInterval(() => { sweep(); matchStats.checkHealth(rooms); }, 15 * 1000).unref();
+
+/* ---------- keeping up: a server too busy for a battle's speed slows it down ---------- */
+// The share of the server's thread each battle used since the last look (ticks and views), and all of them together.
+let serverShare = 0;
+function checkLoad() {
+  const now = Date.now(), running = [];
+  let total = 0;
+  for (const room of rooms.values()) {
+    if (room.state !== 'battle' || !room.battle) continue;
+    const measure = room.battle.measure, mark = { at: now, busyMs: measure.tickMs + measure.viewMs, dropped: measure.droppedTicks, ticks: measure.tickCount };
+    const last = room.loadMark; room.loadMark = mark;
+    if (!last || now - last.at < Math.min(5, settings.sweepSeconds / 2) * 1000) continue;
+    const seconds = (now - last.at) / 1000;
+    room.share = (mark.busyMs - last.busyMs) / 1000 / seconds;
+    total += room.share;
+    const handled = mark.ticks - last.ticks + mark.dropped - last.dropped;
+    running.push({ room, behind: handled > 0 ? (mark.dropped - last.dropped) / handled : 0 });
+  }
+  serverShare = total;
+  const slowed = new Set();
+  for (const entry of running) if (entry.behind > settings.load.droppedTickShare && slowDown(entry.room)) slowed.add(entry.room);
+  if (total > settings.load.cpuBudget) {
+    const fastest = running.map(entry => entry.room).filter(room => !slowed.has(room) && room.speed > 1).sort((first, second) => second.speed - first.speed || second.share - first.share)[0];
+    if (fastest) slowDown(fastest);
+  }
+}
+// One speed down, not below 1x. Returns true if it changed.
+function slowDown(room) {
+  const slower = settings.speeds.filter(speed => speed >= 1 && speed < room.speed).pop();
+  if (!slower || room.state !== 'battle' || !room.battle) return false;
+  if (room.proposal) endProposal(room, 'cancelled', null);
+  log(room, 'the server cannot keep up at ' + room.speed + 'x (' + Math.round(serverShare * 100) + '% busy)');
+  changeSpeed(room, slower, null, 'server');
+  return true;
+}
+// Would running this battle at `speed` take the server past its budget? Judged from what it used at its own speed.
+function tooBusyFor(room, speed) {
+  if (speed <= room.speed || room.share == null) return false;
+  return serverShare - room.share + room.share * speed / room.speed > settings.load.cpuBudget;
+}
+
+setInterval(() => { sweep(); checkLoad(); matchStats.checkHealth(rooms); }, settings.sweepSeconds * 1000).unref();
 
 // Numbers for /stats and the load test: no codes, names or anything a stranger could use.
 function stats() {
