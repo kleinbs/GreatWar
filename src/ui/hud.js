@@ -27,7 +27,7 @@
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = networkGame ? networkPauseLabel() : paused ? 'Resume' : 'Pause';
-    $('pause').disabled = watching; $('storeBtn').hidden = watching;
+    $('pause').disabled = watching; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
     $('pause').setAttribute('aria-pressed', paused);
     document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
   }
