@@ -37,6 +37,9 @@ server whenever the version changes.
 - `protocol.js`: reading and checking client messages and orders; rate limits.
 - `codes.js`: room codes and rejoin tokens. `settings.js`: every limit and timing, from the environment.
 - `game-code.js`: loads the built game rules into a sealed context for each room.
+- `analytics.js`: sends anonymous play statistics to PostHog (only when `POSTHOG_KEY` is set), in batches, never in the
+  battle's way. `match-stats.js`: what is sent and when (rooms, matches and their results and heat maps, drops,
+  rejoins, takeovers, pauses, lag, load); see the README's "Play statistics".
 - `test/two-clients.js`, `test/full-match.js`, `test/match-rules.js`, `test/load.js`, `test/helpers.js`: the tests below.
 - `Dockerfile` (with `fly.toml` and `.dockerignore` at the repo root): the image deployed to Fly.io.
 
@@ -64,6 +67,8 @@ server whenever the version changes.
 | `PAUSE_ENDABLE_AFTER_SECONDS` | 15 | Another player may end someone's pause once it is this old (the one who paused, at any time). |
 | `SPEED_PROPOSAL_SECONDS` | 20 | A speed change asked for mid-battle lapses if not everyone accepts it in this time. |
 | `DROP_WAIT_SECONDS` | 60 | A player drops: the battle waits this long, paused, then the computer takes their seat. |
+| `POSTHOG_KEY` | none | The PostHog project key: set, the server sends play statistics (`fly.toml` sets it; tests and local runs send nothing). |
+| `POSTHOG_HOST` | `https://us.i.posthog.com` | PostHog's address (`https://eu.i.posthog.com` for the EU cloud). |
 | `CLAIM_WIN_AFTER_SECONDS` | 300 | When every player of a side has been gone this long (from each drop), the other side may claim the win. |
 
 ## The match rules

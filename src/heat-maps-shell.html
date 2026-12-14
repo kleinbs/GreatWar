@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat maps · Empire of the Infantry</title>
+<!-- Built by build.sh from heat-maps-shell.html: the game's own rules (sim.js) are put in below, so each battlefield
+     is made again from its seed exactly as the game makes it. Edit heat-maps-shell.html, not heat-maps.html. -->
+<style>
+  :root { --bg: #161b17; --card: #222a23; --ink: #e9e4d4; --muted: #a9a58f; --line: #3a463b; --gold: #f2c230; --red: #c8392d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 14px 20px 6px; }
+  h1 { font-size: 20px; margin: 0 0 2px; } h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted, .small { color: var(--muted); font-size: 12px; }
+  main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 10px 20px 24px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; }
+  label { display: block; margin: 7px 0 2px; font-size: 12px; color: var(--muted); }
+  input, select, button { font: inherit; color: var(--ink); background: #11150f; border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; }
+  input, select { width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .row input { width: auto; flex: 1; }
+  button { cursor: pointer; background: #2d3a2e; } button.primary { background: var(--gold); color: #1b1b12; border-color: var(--gold); font-weight: 600; }
+  .checks label { display: inline-flex; gap: 4px; align-items: center; margin-right: 10px; color: var(--ink); }
+  .checks input { width: auto; }
+  #status { min-height: 1.4em; } .err { color: #ff8a7a; }
+  .stage { position: relative; }
+  canvas { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 4px; background: #8fae66; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; } td, th { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+  tr.pick { cursor: pointer; } tr.pick:hover { background: #2d3a2e; }
+  .legend { display: flex; gap: 6px; align-items: center; } .ramp { width: 140px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, rgba(255,210,60,0.2), #ff9a2a, #d8261c, #5a0000); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Heat maps</h1>
+  <div class="muted">Where the fighting was in Empire of the Infantry (v{{VERSION}}), added up over the matches sent to PostHog. Each map is made again from its seed with the game's own code.</div>
+</header>
+<main>
+  <div>
+    <section id="keyCard">
+      <h2>PostHog access</h2>
+      <p class="small">This page reads the match results from PostHog with a <b>personal API key</b> that has only the <b>Query Read</b> permission (README.md, "Heat maps", says how to make one). The key is kept in this browser's localStorage, on this device only. It is never put in the page or sent anywhere but PostHog.</p>
+      <label for="key">Personal API key (phx_…)</label><input id="key" type="password" autocomplete="off" spellcheck="false">
+      <label for="project">Project ID (the number in your PostHog address, /project/<b>12345</b>)</label><input id="project" inputmode="numeric" autocomplete="off">
+      <label for="host">PostHog</label><select id="host"><option value="https://us.posthog.com">US cloud</option><option value="https://eu.posthog.com">EU cloud</option></select>
+      <div class="row"><button id="saveKey" type="button" class="primary">Keep in this browser</button><button id="forgetKey" type="button">Forget the key</button></div>
+      <p class="small" id="keyState"></p>
+    </section>
+    <section>
+      <h2>Matches</h2>
+      <label for="seed">Map seed (empty: list the maps played)</label><input id="seed" inputmode="numeric" placeholder="e.g. 482913">
+      <label for="mode">Mode</label>
+      <select id="mode"><option value="">Any</option><option>single player</option><option>vs computer</option><option>co-op vs computer</option><option>1v1</option><option>2v2</option><option>2v1</option><option>1v2</option><option>3v3</option></select>
+      <label for="winner">Winner</label><select id="winner"><option value="">Any</option><option value="west">West (blue)</option><option value="east">East (red)</option><option value="none">Nobody</option></select>
+      <label for="version">Game version (empty: any)</label><input id="version" placeholder="e.g. 0.11.0-alpha">
+      <label for="from">From</label><input id="from" type="date">
+      <label for="to">To</label><input id="to" type="date">
+      <div class="checks" style="margin-top:10px"><label><input type="checkbox" id="layerDeaths" checked> Men killed</label><label><input type="checkbox" id="layerShells" checked> Shell bursts</label><label><input type="checkbox" id="layerCharges" checked> Charges</label></div>
+      <div class="row"><button id="load" type="button" class="primary">Load from PostHog</button></div>
+      <label for="file">Or open a file of exported "match ended" events (JSON)</label><input id="file" type="file" accept=".json,application/json">
+      <p id="status" class="small" role="status"></p>
+    </section>
+  </div>
+  <div>
+    <section class="stage">
+      <div class="row" style="margin:0 0 8px;justify-content:space-between"><b id="caption">No map yet</b><span class="legend small">less <span class="ramp"></span> more</span></div>
+      <canvas id="map" width="1600" height="1000"></canvas>
+      <div class="row"><button id="download" type="button" disabled>Download image</button><span class="small" id="counts"></span></div>
+    </section>
+    <section id="seedsCard" hidden><h2>Maps played</h2><p class="small">Click a map to see its heat map.</p><table id="seeds"></table></section>
+  </div>
+</main>
+<script>
+/*SIM*/
+</script>
+<script>
+(() => {
+  const C = Sim.C;
+  const $ = id => document.getElementById(id);
+  const KEY_STORE = 'empireOfTheInfantry.heatMaps.access';
+  const canvas = $('map'), ctx = canvas.getContext('2d');
+  const LAYERS = [['deaths', 'layerDeaths'], ['shells', 'layerShells'], ['charges', 'layerCharges']].map(([layer, box]) => [layer, box, Sim.HEAT_WEIGHTS[layer]]);   // the game's own weights (sim/metrics.js)
+  let rows = [], shownSeed = null;
+
+  /* the key: localStorage only */
+  function readAccess() { try { return JSON.parse(localStorage.getItem(KEY_STORE) || 'null'); } catch (err) { return null; } }
+  function showAccess() {
+    const access = readAccess();
+    if (access) { $('key').value = access.key; $('project').value = access.project; $('host').value = access.host; }
+    $('keyState').textContent = access ? 'A key is kept in this browser.' : 'No key kept yet.';
+  }
+  $('saveKey').addEventListener('click', () => {
+    const access = { key: $('key').value.trim(), project: $('project').value.trim(), host: $('host').value };
+    if (!/^phx_/.test(access.key) || !/^\d+$/.test(access.project)) { $('keyState').textContent = 'A personal key starts with phx_, and the project ID is a number.'; return; }
+    try { localStorage.setItem(KEY_STORE, JSON.stringify(access)); } catch (err) { $('keyState').textContent = 'This browser would not keep it (private browsing?). It is used for this visit only.'; return; }
+    showAccess();
+  });
+  $('forgetKey').addEventListener('click', () => { try { localStorage.removeItem(KEY_STORE); } catch (err) { /* nothing kept */ } $('key').value = ''; $('project').value = ''; showAccess(); });
+
+  /* the query */
+  const status = (text, bad) => { $('status').textContent = text; $('status').className = 'small' + (bad ? ' err' : ''); };
+  const quote = text => "'" + String(text).replace(/[^0-9A-Za-z .\-]/g, '') + "'";      // only plain characters reach the query
+  function filtersSql() {
+    const where = ["event = 'match ended'", 'properties.heat_columns IS NOT NULL'];
+    const seed = parseInt($('seed').value, 10);
+    if (seed > 0) where.push('toInt64OrNull(toString(properties.seed)) = ' + seed);
+    if ($('mode').value) where.push('properties.mode = ' + quote($('mode').value));
+    if ($('winner').value) where.push('properties.winner = ' + quote($('winner').value));
+    if ($('version').value.trim()) where.push('properties.game_version = ' + quote($('version').value.trim()));
+    if ($('from').value) where.push('timestamp >= toDateTime(' + quote($('from').value) + ')');
+    if ($('to').value) where.push('timestamp < toDateTime(' + quote($('to').value) + ') + INTERVAL 1 DAY');
+    return { where: where.join(' AND '), seed: seed > 0 ? seed : null };
+  }
+  async function query(sql) {
+    const access = readAccess() || { key: $('key').value.trim(), project: $('project').value.trim(), host: $('host').value };
+    if (!access.key || !access.project) throw new Error('Put in a personal API key and the project ID first.');
+    const response = await fetch(access.host + '/api/projects/' + encodeURIComponent(access.project) + '/query/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access.key },
+      body: JSON.stringify({ query: { kind: 'HogQLQuery', query: sql }, name: 'heat maps page' }),
+    });
+    if (!response.ok) throw new Error('PostHog answered ' + response.status + (response.status === 401 || response.status === 403 ? ': check the key, its Query Read permission and the project ID.' : '.'));
+    const answer = await response.json();
+    return { columns: answer.columns || [], results: answer.results || [] };
+  }
+  const asObjects = ({ columns, results }) => results.map(values => Object.fromEntries(columns.map((name, i) => [name, values[i]])));
+
+  $('load').addEventListener('click', async () => {
+    const { where, seed } = filtersSql();
+    try {
+      if (seed) {
+        status('Loading the matches on map ' + seed + '…');
+        const found = asObjects(await query('SELECT properties.seed AS seed, properties.heat_columns AS heat_columns, properties.heat_rows AS heat_rows, properties.heat_cell AS heat_cell, ' +
+          'properties.heat_deaths AS heat_deaths, properties.heat_shells AS heat_shells, properties.heat_charges AS heat_charges, properties.winner AS winner, properties.mode AS mode FROM events WHERE ' + where + ' ORDER BY timestamp DESC LIMIT 5000'));
+        rows = found; showSeed(seed);
+      } else {
+        status('Listing the maps played…');
+        const found = asObjects(await query('SELECT toInt64OrNull(toString(properties.seed)) AS seed, count() AS matches, countIf(properties.winner = \'west\') AS west, countIf(properties.winner = \'east\') AS east, ' +
+          'round(avg(toFloat64OrNull(toString(properties.game_minutes))), 1) AS minutes, max(timestamp) AS last FROM events WHERE ' + where + ' GROUP BY seed ORDER BY matches DESC LIMIT 200'));
+        showSeeds(found);
+      }
+    } catch (problem) {
+      status((problem && problem.message || 'Could not reach PostHog.') + (problem instanceof TypeError ? ' The browser could not reach PostHog: if this keeps happening, export the "match ended" events as JSON from PostHog and open the file below.' : ''), true);
+    }
+  });
+  $('file').addEventListener('change', async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const data = JSON.parse(await file.text()), list = Array.isArray(data) ? data : data.results || data.events || [];
+      rows = list.map(item => item && item.properties ? item.properties : item).filter(item => item && item.heat_columns);
+      const seed = parseInt($('seed').value, 10) || (rows[0] && Number(rows[0].seed));
+      if (!rows.length) return status('No match-ended events with a heat map in that file.', true);
+      showSeed(seed);
+    } catch (problem) { status('Could not read that file: ' + (problem && problem.message), true); }
+  });
+
+  function showSeeds(list) {
+    $('seedsCard').hidden = false;
+    $('seeds').innerHTML = '<tr><th>Map seed</th><th>Matches</th><th>West won</th><th>East won</th><th>Average minutes</th></tr>' +
+      list.filter(row => row.seed).map(row => '<tr class="pick" data-seed="' + row.seed + '"><td>' + row.seed + '</td><td>' + row.matches + '</td><td>' + row.west + '</td><td>' + row.east + '</td><td>' + (row.minutes == null ? '' : row.minutes) + '</td></tr>').join('');
+    status(list.length ? list.length + ' maps. Pick one.' : 'No matches with a heat map yet for these filters.');
+  }
+  $('seeds').addEventListener('click', e => { const row = e.target.closest('tr[data-seed]'); if (!row) return; $('seed').value = row.dataset.seed; $('load').click(); });
+
+  /* the map, made again from its seed */
+  const LEVELS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15];
+  function drawMap(sim) {
+    const width = canvas.width, height = canvas.height, sx = width / C.W, sy = height / C.H;
+    const tintWidth = 400, tintHeight = 250, tint = document.createElement('canvas'); tint.width = tintWidth; tint.height = tintHeight;
+    const tintCtx = tint.getContext('2d'), pixels = tintCtx.createImageData(tintWidth, tintHeight);
+    const low = [143, 174, 102], high = [150, 128, 78];
+    for (let j = 0; j < tintHeight; j++) for (let i = 0; i < tintWidth; i++) {
+      const x = (i + 0.5) * C.W / tintWidth, y = (j + 0.5) * C.H / tintHeight, at = (j * tintWidth + i) * 4;
+      let band = 0; const h = Sim.heightAt(sim, x, y); for (const level of LEVELS) if (h >= level) band++;
+      let colour = low.map((c, k) => c + (high[k] - c) * band / LEVELS.length * 0.9);
+      if (Sim.forestAt(sim, x, y) > 0.3) colour = [70, 104, 56];
+      if (Sim.waterAt(sim, x, y)) colour = [92, 132, 168];
+      pixels.data[at] = colour[0]; pixels.data[at + 1] = colour[1]; pixels.data[at + 2] = colour[2]; pixels.data[at + 3] = 255;
+    }
+    tintCtx.putImageData(pixels, 0, 0);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(tint, 0, 0, width, height);
+    // Roads and the railway.
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(122, 96, 58, 0.9)'; ctx.lineWidth = 3;
+    for (const road of sim.roads) { ctx.beginPath(); for (let x = 0; x <= C.W; x += 20) { const y = Sim.roadY(road, x); x ? ctx.lineTo(x * sx, y * sy) : ctx.moveTo(x * sx, y * sy); } ctx.stroke(); }
+    if (sim.rail) { ctx.strokeStyle = 'rgba(50, 44, 38, 0.85)'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); for (let y = 0; y <= C.H; y += 20) { const x = Sim.railX(sim, y); y ? ctx.lineTo(x * sx, y * sy) : ctx.moveTo(x * sx, y * sy); } ctx.stroke(); ctx.setLineDash([]); }
+    // Towns.
+    ctx.font = '600 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+    for (const town of sim.towns || []) {
+      const radius = Sim.holdRadius ? Sim.holdRadius(town) : 60;
+      ctx.fillStyle = 'rgba(120, 104, 90, 0.75)'; ctx.beginPath(); ctx.arc(town.x * sx, town.y * sy, radius * sx * 0.55, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(20, 20, 16, 0.85)'; ctx.fillText(town.name || '', town.x * sx, town.y * sy - radius * sx * 0.6 - 4);
+    }
+  }
+  // The heat: each cell a soft red glow, brighter where more happened. Strength by the square root, so one big
+  // fight does not hide every smaller one.
+  function drawHeat(grid, columns, rows, cell) {
+    const sx = canvas.width / C.W, sy = canvas.height / C.H, top = Math.max(...grid, 0);
+    if (!top) return;
+    const glow = document.createElement('canvas'); glow.width = canvas.width; glow.height = canvas.height;
+    const g = glow.getContext('2d');
+    for (let index = 0; index < grid.length; index++) {
+      if (!grid[index]) continue;
+      const share = Math.sqrt(grid[index] / top), x = ((index % columns) + 0.5) * cell * sx, y = (Math.floor(index / columns) + 0.5) * cell * sy, radius = cell * sx * (1.2 + share * 1.3);
+      const gradient = g.createRadialGradient(x, y, 0, x, y, radius);
+      gradient.addColorStop(0, 'rgba(255, ' + Math.round(200 - share * 190) + ', 40, ' + (0.25 + share * 0.6) + ')');
+      gradient.addColorStop(1, 'rgba(200, 20, 10, 0)');
+      g.fillStyle = gradient; g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.9; ctx.drawImage(glow, 0, 0); ctx.restore();
+  }
+
+  function showSeed(seed) {
+    shownSeed = seed;
+    const matches = rows.filter(row => Number(row.seed) === Number(seed));
+    if (!matches.length) { status('No matches with a heat map on map ' + seed + ' for these filters.', true); return; }
+    status('Making map ' + seed + '…');
+    setTimeout(() => {
+      const sim = Sim.create(seed);
+      drawMap(sim);
+      const first = matches[0], columns = Number(first.heat_columns), rowCount = Number(first.heat_rows), cell = Number(first.heat_cell) || 50;
+      const total = new Array(columns * rowCount).fill(0);
+      for (const match of matches) {
+        if (Number(match.heat_columns) !== columns || Number(match.heat_rows) !== rowCount) continue;     // another map size (an older version)
+        for (const [layer, box, weight] of LAYERS) {
+          if (!$(box).checked) continue;
+          const grid = Sim.decodeHeat(match['heat_' + layer], columns, rowCount);
+          for (let i = 0; i < grid.length; i++) total[i] += grid[i] * weight;
+        }
+      }
+      drawHeat(total, columns, rowCount, cell);
+      $('caption').textContent = 'Map ' + seed;
+      $('counts').textContent = matches.length + ' match' + (matches.length === 1 ? '' : 'es') + ' added up';
+      $('download').disabled = false;
+      status('');
+    }, 20);
+  }
+  for (const [, box] of LAYERS) $(box).addEventListener('change', () => { if (shownSeed) showSeed(shownSeed); });
+  $('download').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'empire-heat-map-' + shownSeed + '.png'; link.href = canvas.toDataURL('image/png'); link.click();
+  });
+  showAccess();
+})();
+</script>
+</body>
+</html>

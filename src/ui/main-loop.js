@@ -20,7 +20,7 @@
       while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
       if (steps === 16) pendingTime = 0;
       refreshShown();
-      if (steps) runQueues();
+      if (steps) { runQueues(); analyticsTick(); }
       if (sim.winner !== null) endGame();
     } else refreshShown();
     while (eventCursor < sim.events.length) logEvent(sim.events[eventCursor++]);   // also while paused: orders given then report at once
@@ -31,6 +31,8 @@
   }
 
   function endGame() {
+    // Single player: the page sends the result and has the heat. A network battle's come from the server (ui/lobby.js).
+    const heat = networkGame ? networkHeat : analyticsMatchEnded();
     const won = sim.winner === mySide;
     $('endTitle').textContent = won ? 'Victory' : sim.winner === enemySide() ? 'Defeat' : 'Mutual ruin';
     const seconds = Math.floor(sim.time);
@@ -41,10 +43,14 @@
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here
     $('end').hidden = false; refreshBar(); refreshBanner();
+    showEndHeat(heat);
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
+  seedSource = seedFromAddress ? 'link' : 'random';
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
+  Analytics.capture('game opened', { from_invite: !!Net.roomFromAddress(), seed_in_address: !!seedFromAddress, east_side: addressSide === 1 });
+  Analytics.refreshNotice(); Analytics.sendOnLeaving();
   startFromAddress();     // an invite link (?room=CODE), or a reload in the middle of a network battle (ui/lobby.js)
   requestAnimationFrame(frame);
   // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.

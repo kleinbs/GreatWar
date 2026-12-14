@@ -93,6 +93,7 @@
   // here. seat null: watching side `side`.
   function newGame(seed, network) {
     if (networkGame && !network) leaveNetworkGame();
+    analyticsNewGame();       // a single-player battle left unfinished is reported as abandoned (ui/analytics.js)
     mapSeed = seed;
     if (network) {
       // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
@@ -739,6 +740,7 @@
   }
   const shown = unit => unit.side === mySide || spottedIds.has(unit.id);
   function drawFog() {
+    if (drawingPicture) return;      // the end card's picture shows the whole field (ui/heat-map.js)
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(fogCanvas, 0, 0, vision.nx * vision.st, vision.ny * vision.st); ctx.restore();
   }
@@ -2918,6 +2920,66 @@
   }
   $('statsBtn').addEventListener('click', () => toggleStats());
   $('statsClose').addEventListener('click', () => toggleStats(false));
+  // FILE ui/heat-map.js : the heat map on the end card: the whole battlefield as it ended, with a red glow where the
+  // fighting was (men killed, shell bursts, charges; sim/metrics.js records them), and a button to download it.
+  // Single player takes the heat from the page's own record of the match (ui/analytics.js); a network battle from
+  // the server's end message. tools: heat-maps.html adds many matches up from PostHog.
+
+  let drawingPicture = false;      // true while the end card's picture is drawn: no fog over it
+
+  // heat: { cell, columns, rows, deaths, shells, charges }, each layer an array of counts or its encodeHeat text.
+  function heatTotals(heat) {
+    const total = new Array(heat.columns * heat.rows).fill(0);
+    for (const layer of Sim.HEAT_LAYERS) {
+      const grid = typeof heat[layer] === 'string' ? Sim.decodeHeat(heat[layer], heat.columns, heat.rows) : heat[layer] || [];
+      for (let i = 0; i < total.length; i++) total[i] += (grid[i] || 0) * Sim.HEAT_WEIGHTS[layer];
+    }
+    return total;
+  }
+  // Draws the glow onto a 2D context whose map spans width x height pixels from (0, 0). Strength goes by the square
+  // root, so one great fight does not hide every smaller one.
+  function paintHeat(target, heat, width, height) {
+    const total = heatTotals(heat), top = Math.max(0, ...total);
+    if (!top) return false;
+    const sx = width / C.W, sy = height / C.H;
+    for (let index = 0; index < total.length; index++) {
+      if (!total[index]) continue;
+      const share = Math.sqrt(total[index] / top), x = ((index % heat.columns) + 0.5) * heat.cell * sx, y = (Math.floor(index / heat.columns) + 0.5) * heat.cell * sy;
+      const radius = heat.cell * sx * (1.2 + share * 1.3), gradient = target.createRadialGradient(x, y, 0, x, y, radius);
+      gradient.addColorStop(0, 'rgba(255, ' + Math.round(200 - share * 190) + ', 40, ' + (0.25 + share * 0.6) + ')');
+      gradient.addColorStop(1, 'rgba(200, 20, 10, 0)');
+      target.fillStyle = gradient; target.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    return true;
+  }
+  // The end card's picture: the whole map drawn once at the end (everything is revealed then), cut out of the
+  // canvas, with the heat laid over it. The camera is put back afterwards.
+  function showEndHeat(heat) {
+    const figure = $('endHeat'); if (!figure) return;
+    figure.hidden = true;
+    try {
+      if (!heat || !heat.columns) return;
+      const saved = { x: cam.x, y: cam.y, scale: cam.scale };
+      fit(); drawingPicture = true;
+      try { draw(performance.now()); } finally { drawingPicture = false; }
+      const corner = toScreen(0, 0), far = toScreen(C.W, C.H);
+      const sourceX = corner.x * pixelRatio, sourceY = corner.y * pixelRatio, sourceWidth = (far.x - corner.x) * pixelRatio, sourceHeight = (far.y - corner.y) * pixelRatio;
+      const width = Math.round(Math.min(1600, sourceWidth)), height = Math.round(width * C.H / C.W);
+      const picture = document.createElement('canvas'); picture.width = width; picture.height = height;
+      const target = picture.getContext('2d');
+      target.drawImage(canvas, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, width, height);
+      const glow = document.createElement('canvas'); glow.width = width; glow.height = height;
+      if (!paintHeat(glow.getContext('2d'), heat, width, height)) { Object.assign(cam, saved); return; }
+      target.globalAlpha = 0.9; target.drawImage(glow, 0, 0); target.globalAlpha = 1;
+      Object.assign(cam, saved); draw(performance.now());
+      const url = picture.toDataURL('image/png');
+      $('endHeatImg').src = url;
+      $('endHeatDownload').href = url;
+      $('endHeatDownload').download = 'empire-of-the-infantry-map-' + mapSeed + '-heat.png';
+      figure.hidden = false;
+    } catch (err) { figure.hidden = true; }
+  }
+  $('endHeatDownload').addEventListener('click', () => Analytics.capture('heat map downloaded', { seed: mapSeed, network: !!networkGame }));
   // FILE ui/new-game.js : the new-battle screen (a random map or a typed seed), the current map's seed shown in
   // the game, and the maps the player saved. Saved maps live in this browser's localStorage, on this device only.
   const SAVED_MAPS_KEY = 'empireOfTheInfantry.savedMaps';
@@ -2990,6 +3052,7 @@
     toggleStats(false); toggleKeys(false); toggleStore(false);
     $('end').hidden = true; $('intro').hidden = true; $('saveMap').hidden = true;
     $('newgame').hidden = false;
+    Analytics.capture('new battle screen opened');
     $('ngInput').value = ''; $('ngError').textContent = '';
     if (seed) showMap(seed); else refreshMapSeed();
     refreshBanner();
@@ -3006,13 +3069,15 @@
 
   function useTypedSeed() {
     const seed = readSeed($('ngInput').value);
-    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; return; }
+    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; Analytics.capture('seed refused'); return; }
+    seedSource = 'typed'; Analytics.capture('seed typed', { seed });
     showMap(seed); $('ngInput').blur();
   }
 
   function saveShownMap(name, quiet) {
     if (!saveMap(mapSeed, name)) { toast('This browser would not save the map (private browsing or storage switched off). Note the seed: ' + mapSeed + '.', 'red'); return false; }
     refreshMapSeed();
+    Analytics.capture('map saved', { seed: mapSeed, named: !!String(name || '').trim() });
     if (!quiet) toast('Saved map ' + mapSeed + (name ? ' as "' + name.trim() + '"' : '') + '. Pick it on the new-battle screen.', 'blue');
     return true;
   }
@@ -3030,14 +3095,14 @@
   function closeSaveCard() { $('saveMap').hidden = true; canvas.focus(); }
 
   $('ngPlay').addEventListener('click', () => playShownMap(false));
-  $('ngRandom').addEventListener('click', () => showMap(randomSeed()));
+  $('ngRandom').addEventListener('click', () => { seedSource = 'random'; Analytics.capture('random map rolled'); showMap(randomSeed()); });
   $('ngForm').addEventListener('submit', e => { e.preventDefault(); useTypedSeed(); });
   $('ngSaveForm').addEventListener('submit', e => { e.preventDefault(); saveShownMap($('ngSaveName').value); $('ngSaveName').blur(); });
   $('ngSaved').addEventListener('click', e => {
     const row = e.target.closest('li[data-seed]'); if (!row) return;
     const seed = Number(row.dataset.seed);
     if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
-    if (e.target.closest('.pick')) showMap(seed);
+    if (e.target.closest('.pick')) { seedSource = 'saved'; Analytics.capture('saved map picked', { seed }); showMap(seed); }
   });
   $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
   $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });
@@ -3045,12 +3110,12 @@
   $('smCancel').addEventListener('click', closeSaveCard);
   $('smCopy').addEventListener('click', () => {
     const link = mapLink(mapSeed);
-    const copied = () => toast('Link to map ' + mapSeed + ' copied.', 'blue');
+    const copied = () => { toast('Link to map ' + mapSeed + ' copied.', 'blue'); Analytics.capture('map link copied', { seed: mapSeed }); };
     const fallback = () => { $('smLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });
   $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
-  $('endSame').addEventListener('click', () => { $('end').hidden = true; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
+  $('endSame').addEventListener('click', () => { $('end').hidden = true; seedSource = 'same map again'; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
   $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });
   // FILE ui/keys.js : hover tips, the key card, speed and pause, and keyboard shortcuts.
   /* ---------- buttons and keys ---------- */
@@ -3238,6 +3303,185 @@
   window.addEventListener('keyup', e => heldKeys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => heldKeys.clear());
 
+  // FILE ui/analytics.js : anonymous play statistics sent to PostHog, so the owner can see how the game is played
+  // (match length, maps, win rates, where players drop off, errors). Settings come from src/analytics.json, stamped
+  // into the page by build.sh as window.ANALYTICS_CONFIG.
+  //
+  // What is sent: a random ID made in this browser (no name, no account, no address), what happened (event names
+  // below) and the browser, system, screen size and language. PostHog works out the country from the connection and
+  // is set to throw the IP address away. Nothing is sent when the key is empty, when the page is not the published
+  // one (a local copy, a test, a headless harness), when the browser is driven by automation, or after the player
+  // turns it off (the line on the new-battle card). In a network battle the server sends the result, not the page.
+  //
+  // It must never break or slow the game: every call is wrapped, events wait in a small queue and go in one request
+  // every few seconds, and events that could not be sent (offline) are kept in localStorage and sent next time.
+  const Analytics = (() => {
+    const config = window.ANALYTICS_CONFIG || {};
+    const ID_KEY = 'empireOfTheInfantry.analyticsId';
+    const OFF_KEY = 'empireOfTheInfantry.analyticsOff';
+    const WAITING_KEY = 'empireOfTheInfantry.analyticsWaiting';
+    const SEND_EVERY_MS = 8000, MAX_WAITING = 200, MAX_ERRORS_A_PAGE = 5;
+    const address = new URLSearchParams(location.search);
+    const forced = address.get('analytics') === '1';
+    const publishedPage = (config.pages || []).includes(location.hostname);
+    const readStore = key => { try { return localStorage.getItem(key); } catch (err) { return null; } };
+    const writeStore = (key, value) => { try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch (err) { /* private browsing: kept for this page only */ } };
+    const newId = () => {
+      try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (err) { /* older browser */ }
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3) | 8).toString(16); });
+    };
+    let turnedOff = readStore(OFF_KEY) === '1';
+    // Could this page send at all (a key, the published page, not a robot)? The player can still turn it off.
+    const possible = !!config.key && !!config.host && (publishedPage || forced) && (forced || !navigator.webdriver);
+    const on = () => possible && !turnedOff;
+
+    let distinctId = readStore(ID_KEY);
+    if (!distinctId) { distinctId = newId(); writeStore(ID_KEY, distinctId); }
+    const sessionId = newId();
+    let queue = [], timer = null, errorsSent = 0;
+
+    // The browser, system and device, worked out from the user agent: PostHog's own names, so its charts know them.
+    function deviceProperties() {
+      const agent = navigator.userAgent || '';
+      const pick = (list, fallback) => { for (const [name, pattern] of list) { const found = agent.match(pattern); if (found) return [name, found[1] || '']; } return [fallback, '']; };
+      const [browser, browserVersion] = pick([['Edge', /Edg(?:e|A|iOS)?\/([\d.]+)/], ['Opera', /OPR\/([\d.]+)/], ['Samsung Internet', /SamsungBrowser\/([\d.]+)/],
+        ['Firefox', /(?:Firefox|FxiOS)\/([\d.]+)/], ['Chrome', /(?:Chrome|CriOS)\/([\d.]+)/], ['Safari', /Version\/([\d.]+).*Safari/]], 'Other');
+      const [os] = pick([['iOS', /(iPhone|iPad|iPod)/], ['Android', /(Android)/], ['Windows', /(Windows)/], ['Mac OS X', /(Mac OS X|Macintosh)/], ['Chrome OS', /(CrOS)/], ['Linux', /(Linux)/]], 'Other');
+      const touch = (navigator.maxTouchPoints || 0) > 0;
+      // An iPad says it is a Mac; it is the only "Mac" with a touch screen.
+      const tablet = /iPad|Tablet/.test(agent) || (os === 'Mac OS X' && touch) || (os === 'Android' && !/Mobile/.test(agent));
+      const phone = !tablet && /Mobi|iPhone|Android/.test(agent);
+      return {
+        $browser: browser, $browser_version: parseFloat(browserVersion) || null, $os: tablet && os === 'Mac OS X' ? 'iOS' : os,
+        $device_type: phone ? 'Mobile' : tablet ? 'Tablet' : 'Desktop',
+        $screen_width: screen.width, $screen_height: screen.height, $viewport_width: innerWidth, $viewport_height: innerHeight,
+        $browser_language: navigator.language || '', touch,
+      };
+    }
+    // Where the page is, without its query (it can hold a room code or a seed): those go in events where they matter.
+    function pageProperties() {
+      let referrer = '';
+      try { referrer = document.referrer ? new URL(document.referrer).hostname : ''; } catch (err) { /* no referrer */ }
+      return { $current_url: location.origin + location.pathname, $host: location.hostname, $pathname: location.pathname, $referring_domain: referrer || '$direct' };
+    }
+
+    // An event to send. properties: plain values only (numbers, short text, true/false).
+    function capture(event, properties) {
+      try {
+        if (!on()) return;
+        queue.push({ uuid: newId(), event, timestamp: new Date().toISOString(), properties: Object.assign({
+          distinct_id: distinctId, $session_id: sessionId, $lib: 'empire-web', game_version: window.GAME_VERSION || '', game_build: window.GAME_BUILD || '',
+        }, deviceProperties(), pageProperties(), properties || {}) });
+        if (queue.length > MAX_WAITING) queue = queue.slice(-MAX_WAITING);
+        if (!timer) timer = setTimeout(() => send(false), SEND_EVERY_MS);
+      } catch (err) { /* analytics never breaks the game */ }
+    }
+
+    // Sends what is waiting. leaving: the page is closing, so the request must outlive it (keepalive). Whatever has
+    // not been sent for sure stays in localStorage until a later send goes through (PostHog keeps one copy an id).
+    function send(leaving) {
+      clearTimeout(timer); timer = null;
+      try {
+        if (!on()) { queue = []; return; }
+        const stored = waitingEvents(), batch = stored.concat(queue.filter(item => !stored.some(other => other.uuid === item.uuid))).slice(-MAX_WAITING);
+        queue = [];
+        if (!batch.length) return;
+        writeStore(WAITING_KEY, JSON.stringify(batch));
+        if (!navigator.onLine && !leaving) return;              // offline: they wait for the next event or visit
+        const sent = batch.map(item => item.uuid);
+        fetch(config.host.replace(/\/$/, '') + '/batch/', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: !!leaving,
+          body: JSON.stringify({ api_key: config.key, batch }),
+        }).then(response => { if (response.ok) forgetSent(sent); }, () => { /* offline or blocked: they wait */ });
+      } catch (err) { /* analytics never breaks the game */ }
+    }
+    function waitingEvents() {
+      try { const list = JSON.parse(readStore(WAITING_KEY) || '[]'); return Array.isArray(list) ? list : []; } catch (err) { return []; }
+    }
+    function forgetSent(uuids) {
+      const left = waitingEvents().filter(item => !uuids.includes(item.uuid));
+      writeStore(WAITING_KEY, left.length ? JSON.stringify(left) : null);
+    }
+
+    // The player turns the statistics off (or on again). Off also stops the game server tying a battle to this
+    // browser: the page then sends it no ID.
+    function setOff(off) {
+      if (off && on()) { capture('analytics turned off'); send(true); }
+      turnedOff = !!off; writeStore(OFF_KEY, off ? '1' : null);
+      if (off) writeStore(WAITING_KEY, null);
+      refreshNotice();
+      if (!off) capture('analytics turned on');
+    }
+    // The one-line notice on the new-battle card, shown only where something could be sent.
+    function refreshNotice() {
+      const el = document.getElementById('ngPrivacy'); if (!el) return;
+      el.hidden = !possible;
+      const text = document.getElementById('ngPrivacyText'), button = document.getElementById('ngPrivacyToggle');
+      if (text) text.textContent = turnedOff ? 'Anonymous play statistics are off in this browser.' : 'The game sends anonymous play statistics (no names, no IP addresses) to help improve it.';
+      if (button) button.textContent = turnedOff ? 'Turn on' : 'Turn off';
+    }
+
+    // Errors and crashes: the message and where, a few a page at most.
+    function reportError(message, where, stack) {
+      if (errorsSent >= MAX_ERRORS_A_PAGE) return;
+      errorsSent++;
+      capture('game error', { message: String(message || '').slice(0, 300), where: String(where || '').slice(0, 120), stack: String(stack || '').slice(0, 1200) });
+      send(false);
+    }
+    try {
+      window.addEventListener('error', e => reportError(e.message, (e.filename ? e.filename.split('/').pop() : '') + ':' + e.lineno + ':' + e.colno, e.error && e.error.stack));
+      window.addEventListener('unhandledrejection', e => reportError(e.reason && e.reason.message || e.reason, 'promise', e.reason && e.reason.stack));
+      window.addEventListener('online', () => send(false));
+    } catch (err) { /* no window events: nothing to listen to */ }
+    // Sends what is waiting when the page is hidden or closed. Called once at start-up, after every other module has
+    // added its own pagehide listener (they capture last events first, then this sends them).
+    function sendOnLeaving() {
+      try {
+        window.addEventListener('pagehide', () => send(true));
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') send(true); });
+      } catch (err) { /* no window events */ }
+    }
+
+    // The ID the game server ties a network battle's events to: null when the player turned statistics off, so the
+    // server sends nothing about them.
+    const playerId = () => on() ? distinctId : null;
+    return { capture, send, sendOnLeaving, setOff, refreshNotice, playerId, get on() { return on(); }, get possible() { return possible; } };
+  })();
+
+  /* a single-player match: tracked from its first tick (for the heat map on the end card, ui/heat-map.js, and for
+     the statistics). A network battle's result and heat come from the server. */
+  let playedMatch = null;          // { seed, seedSource, startedAt, tracker, trackedAt } from the first tick played
+  let seedSource = 'random';       // how the map behind the new-battle card was picked: random, typed, saved, link, same map again
+  function analyticsTick() {
+    try {
+      if (networkGame || !battle) return;
+      if (!playedMatch) {
+        playedMatch = { seed: mapSeed, seedSource, startedAt: Date.now(), tracker: Sim.metricsTracker(), trackedAt: 0 };
+        Analytics.capture('match started', { mode: 'single player', seed: mapSeed, seed_source: seedSource, side: Sim.sideName(mySide) });
+      }
+      if (battle.time - playedMatch.trackedAt >= 1) { playedMatch.trackedAt = battle.time; Sim.trackMetrics(playedMatch.tracker, battle); }
+    } catch (err) { /* statistics never break the game */ }
+  }
+  // reason: left out at the end ('wipe-out' or 'mutual ruin'); 'abandoned' when a new battle starts or the page closes
+  // first. Returns the match's heat (for the end card), or null.
+  function analyticsMatchEnded(reason) {
+    const match = playedMatch; playedMatch = null;
+    try {
+      if (!match || !battle || networkGame) return null;
+      Sim.trackMetrics(match.tracker, battle);
+      const winner = battle.winner === 0 || battle.winner === 1 ? battle.winner : null;
+      Analytics.capture('match ended', Object.assign({
+        mode: 'single player', seed: match.seed, seed_source: match.seedSource, side: Sim.sideName(mySide),
+        end_reason: reason || Sim.endReason(battle), winner: Sim.sideName(winner), result: reason === 'abandoned' ? 'abandoned' : winner === null ? 'draw' : winner === mySide ? 'won' : 'lost',
+        real_minutes: Math.round((Date.now() - match.startedAt) / 6000) / 10,
+      }, Sim.matchSummary(battle, match.tracker)));
+      return match.tracker.heat;
+    } catch (err) { return null; }
+  }
+  try { window.addEventListener('pagehide', () => { if (playedMatch && battle && battle.winner === null) analyticsMatchEnded('abandoned'); }); } catch (err) { /* no window events */ }
+  // A new battle replaces the one on the page: an unfinished single-player battle that was played is abandoned.
+  function analyticsNewGame() { if (playedMatch && battle && battle.winner === null) analyticsMatchEnded('abandoned'); else playedMatch = null; }
+  $('ngPrivacyToggle').addEventListener('click', () => Analytics.setOff(Analytics.on));
   // FILE ui/net.js : the network client: talks to the game server (server/PROTOCOL.md). ui/lobby.js uses it to play
   // a friend; single player never touches it.
   /* ---------- network client ---------- */
@@ -3328,7 +3572,7 @@
         try { socket = new WebSocket(serverUrl); } catch (problem) { return settle(false, problem); }
         const thisSocket = socket;
         giveUp = setTimeout(() => { if (socket === thisSocket) { socket = null; try { thisSocket.close(); } catch (problem) { /* never opened */ } } settle(false, { code: 'closed', message: 'The game server did not answer' }); }, CONNECT_TIMEOUT_MS);
-        socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null });
+        socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null, analyticsId: typeof Analytics !== 'undefined' ? Analytics.playerId() : null });   // the anonymous ID the server ties its battle events to (ui/analytics.js)
         socket.onmessage = event => {
           if (socket !== thisSocket) return;          // an old connection's last words
           let message;
@@ -3434,6 +3678,7 @@
   let myPlayerId = null;         // this page's player number in the room
   let joiningCode = null;        // the room code from an invite link, until joined
   let countdownTicker = null;
+  let networkHeat = null;        // the heat map in the server's end message (ui/heat-map.js)
   let networkEnded = false;      // the server has sent the end of the battle
   let matchState = null;         // the server's match state (speed, pause, pauses left, missing players, speed request): see server/PROTOCOL.md
   let matchStateAt = 0;          // when it came (performance.now()): its countdowns count from then
@@ -3542,6 +3787,7 @@
       await Net.connectWaking(Net.serverAddress(), attempt => lobbyStatus('Waking the game server… it sleeps when nobody is playing and takes a few seconds to start' + (attempt > 1 ? ' (try ' + attempt + ')' : '') + '.'));
       return true;
     } catch (problem) {
+      Analytics.capture('game server unreachable', { why: problem && problem.code === 'version' ? 'version' : 'no answer' });
       lobbyStatus('');
       lobbyError(problem && problem.code === 'version' ? Net.versionAdvice(problem) : 'Could not reach the game server. Try again in a minute' + (new URLSearchParams(location.search).get('server') ? ', and check the address after ?server=' : '') + '.');
       return false;
@@ -3592,11 +3838,13 @@
   // a reload in the middle of a network battle takes this tab's seat back.
   function startFromAddress() {
     const code = Net.roomFromAddress(), saved = savedRoom();
-    if (code) { openLobby(code); return; }
+    if (code) { Analytics.capture('invite opened'); openLobby(code); return; }
     if (saved && Net.serverAddress()) { openLobby(null, true); rejoinFromLobby(saved.code, [saved.token], false); }
   }
 
   function leaveLobby() {
+    // Left before the battle: where the funnel from Play a friend stops.
+    Analytics.capture('lobby abandoned', { in_room: !!lobbyRoom, players: lobbyRoom ? lobbyRoom.players.length : 0, invited: !!joiningCode, host: !!(lobbyRoom && lobbyRoom.host === myPlayerId) });
     leavingOnPurpose = true;
     Net.leave(); Net.close();
     leavingOnPurpose = false;
@@ -3742,6 +3990,7 @@
     const reveal = message.reveal && message.reveal[mySide];
     if (reveal) Sim.applyView(sim, reveal);
     if (sim.winner === null) sim.winner = message.winner;
+    networkHeat = message.heat || null;       // the server's heat map of the battle, drawn on the end card
     networkEnded = true; reconnecting = null; clearInterval(matchTicker); hidePrompt();
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }     // a reload now starts afresh
     showPaused(true);
@@ -3992,7 +4241,9 @@
   };
 
   /* the lobby's buttons */
-  $('ngFriend').addEventListener('click', () => openLobby(null));
+  // Closing the page with the lobby card open also ends the funnel there.
+  window.addEventListener('pagehide', () => { if (!$('lobby').hidden && !networkGame) Analytics.capture('lobby abandoned', { in_room: !!lobbyRoom, players: lobbyRoom ? lobbyRoom.players.length : 0, invited: !!joiningCode, closed_page: true }); });
+  $('ngFriend').addEventListener('click', () => { Analytics.capture('play a friend opened'); openLobby(null); });
   $('lbNameForm').addEventListener('submit', e => { e.preventDefault(); lobbyGo(); });
   $('lbLeave').addEventListener('click', leaveLobby);
   $('lbBack').addEventListener('click', leaveLobby);
@@ -4019,7 +4270,7 @@
   document.querySelectorAll('[data-lbspeed]').forEach(el => el.addEventListener('click', () => Net.setSettings({ speed: Number(el.dataset.lbspeed) })));
   $('lbCopy').addEventListener('click', () => {
     const link = $('lbLink').value;
-    const copied = () => toast('Invite link copied. Send it to your friend.', 'blue');
+    const copied = () => { toast('Invite link copied. Send it to your friend.', 'blue'); Analytics.capture('invite link copied'); };
     const fallback = () => { $('lbLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });
@@ -4109,7 +4360,7 @@
       while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
       if (steps === 16) pendingTime = 0;
       refreshShown();
-      if (steps) runQueues();
+      if (steps) { runQueues(); analyticsTick(); }
       if (sim.winner !== null) endGame();
     } else refreshShown();
     while (eventCursor < sim.events.length) logEvent(sim.events[eventCursor++]);   // also while paused: orders given then report at once
@@ -4120,6 +4371,8 @@
   }
 
   function endGame() {
+    // Single player: the page sends the result and has the heat. A network battle's come from the server (ui/lobby.js).
+    const heat = networkGame ? networkHeat : analyticsMatchEnded();
     const won = sim.winner === mySide;
     $('endTitle').textContent = won ? 'Victory' : sim.winner === enemySide() ? 'Defeat' : 'Mutual ruin';
     const seconds = Math.floor(sim.time);
@@ -4130,10 +4383,14 @@
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here
     $('end').hidden = false; refreshBar(); refreshBanner();
+    showEndHeat(heat);
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
+  seedSource = seedFromAddress ? 'link' : 'random';
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
+  Analytics.capture('game opened', { from_invite: !!Net.roomFromAddress(), seed_in_address: !!seedFromAddress, east_side: addressSide === 1 });
+  Analytics.refreshNotice(); Analytics.sendOnLeaving();
   startFromAddress();     // an invite link (?room=CODE), or a reload in the middle of a network battle (ui/lobby.js)
   requestAnimationFrame(frame);
   // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.

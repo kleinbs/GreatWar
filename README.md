@@ -234,6 +234,30 @@ The end-of-battle card shows the same with the enemy's numbers, and names each s
 
 ![The end-of-battle stats](docs/screenshots/19-end-of-battle-stats.jpg)
 
+### Heat maps
+
+When a battle ends, the end card shows the whole battlefield as it finished, glowing red where the fighting was: where men fell, where shells burst and where charges went in, brighter where there was more. **Download image** saves it as a picture. It works the same in single player and in a battle against a friend (there the game server sends the heat map with the result).
+
+![The end card's heat map: the battlefield glowing red where the fighting was](docs/screenshots/23-end-card-heat-map.jpg)
+
+Every finished match also sends its heat map with its statistics (see below), so heat maps can be added up over many matches. The heat-map viewer, [heat-maps.html](https://kleinbs.github.io/GreatWar/heat-maps.html), does that: pick a map seed (or list the maps played), filter by mode, winner, game version and dates, and it makes the map again from its seed with the game's own code and draws every matching match's heat over it. It can also open a JSON file of exported "match ended" events instead of asking PostHog.
+
+![The heat-map viewer adding up two matches on map 4242](docs/screenshots/24-heat-map-viewer.jpg)
+
+The viewer reads PostHog with a **personal API key**, which it asks for the first time and keeps only in that browser's localStorage (the **Forget the key** button removes it). It is never written into the page or the repository. To make one: in PostHog, open your account settings (your avatar, bottom left), **Personal API keys**, **Create personal API key**; name it "heat maps", choose your project, and give it only the **Query Read** scope. Copy the key (it starts with `phx_`) and the project ID (the number after `/project/` in PostHog's address) into the viewer.
+
+### Play statistics
+
+The game sends anonymous play statistics to [PostHog](https://posthog.com) so we can see how it is played: how long matches last, which maps are played, who wins on which side and in which mode, how far players get from the new-battle screen to a friend's room, and what errors happen. A one-line notice at the bottom of the new-battle card says so, with a **Turn off** button.
+
+- **Anonymous.** Each browser makes a random ID; no names (not even the name typed in the lobby), no accounts, and PostHog is set to throw away IP addresses. PostHog adds the country, browser, system, screen size and language.
+- **Single player:** the page sends `game opened`, `new battle screen opened`, `random map rolled`, `seed typed`, `saved map picked`, `map saved`, `map link copied`, `match started`, `match ended` (or abandoned), `play a friend opened`, `invite opened`, `invite link copied`, `lobby abandoned`, `game server unreachable`, `heat map downloaded` and `game error`.
+- **Online matches:** the game server is the trusted source and sends `room created`, `room joined`, `match started`, `match ended` (one for the match) and `player match ended` (one for each player, under their browser's ID), and the match's health: `player dropped`, `player rejoined`, `computer took over`, `match paused`, `match speed changed`, `lobby left`, `server lag` and `server load`. The page sends no results of its own in an online match.
+- **What a match-ended event carries:** the seed, the mode (`single player`, `vs computer`, `co-op vs computer`, `1v1`, `2v2`, ...), the winner side, the end reason (`wipe-out`, `mutual ruin`, `claim win`, `abandoned`, `server restart`, `server error`), game and real minutes, and each side's men lost and standing, charges and charges won, offensives, armies broken, guns and planes bought and lost, armies bought, points spent and earned, times dug in, and share of time holding the railway, plus the heat map.
+- **It never gets in the way.** Nothing is sent from a local copy, a test or an automated browser, events go in one small request every few seconds, and events that could not be sent (offline) wait in the browser and go next time. The headless checks and `fingerprint.js` are unchanged.
+
+The PostHog project key is public by design. The page's is in `src/analytics.json`; the server's is `POSTHOG_KEY` (and `POSTHOG_HOST`) in `fly.toml`. Empty them to stop sending.
+
 ### The screen
 
 The roster on the left lists your armies, batteries and engineers with warnings. Below it is a battle log you can click to jump to an event. The command bar along the bottom shows what the selected unit can do.
@@ -260,10 +284,10 @@ The game is plain JavaScript with no dependencies. The source is split into one 
 - `src/shell.html`: page markup and CSS.
 - `src/files.json`: the order the files are joined in.
 
-`src/build.sh` joins them into `src/sim.js`, `src/ai.js`, `src/ui.js` (generated, read by the headless checks) and `src/index.html`. Edit the files in the folders, never the generated ones.
+`src/build.sh` joins them into `src/sim.js`, `src/ai.js`, `src/ui.js` (generated, read by the headless checks), `src/index.html` and `src/heat-maps.html` (the heat-map viewer, from `src/heat-maps-shell.html`). Edit the files in the folders, never the generated ones.
 
 ```sh
-sh src/build.sh && mv src/index.html index.html
+sh src/build.sh && mv src/index.html index.html && mv src/heat-maps.html heat-maps.html
 ```
 
 This needs `python3`. The build also stamps the version from `src/VERSION` and the commit (see [Version](#version)). See `src/README.md` for where each system lives and how to add a new one.

@@ -70,6 +70,7 @@
     toggleStats(false); toggleKeys(false); toggleStore(false);
     $('end').hidden = true; $('intro').hidden = true; $('saveMap').hidden = true;
     $('newgame').hidden = false;
+    Analytics.capture('new battle screen opened');
     $('ngInput').value = ''; $('ngError').textContent = '';
     if (seed) showMap(seed); else refreshMapSeed();
     refreshBanner();
@@ -86,13 +87,15 @@
 
   function useTypedSeed() {
     const seed = readSeed($('ngInput').value);
-    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; return; }
+    if (seed === null) { $('ngError').textContent = 'A seed is a whole number from 1 to 999,999,999.'; Analytics.capture('seed refused'); return; }
+    seedSource = 'typed'; Analytics.capture('seed typed', { seed });
     showMap(seed); $('ngInput').blur();
   }
 
   function saveShownMap(name, quiet) {
     if (!saveMap(mapSeed, name)) { toast('This browser would not save the map (private browsing or storage switched off). Note the seed: ' + mapSeed + '.', 'red'); return false; }
     refreshMapSeed();
+    Analytics.capture('map saved', { seed: mapSeed, named: !!String(name || '').trim() });
     if (!quiet) toast('Saved map ' + mapSeed + (name ? ' as "' + name.trim() + '"' : '') + '. Pick it on the new-battle screen.', 'blue');
     return true;
   }
@@ -110,14 +113,14 @@
   function closeSaveCard() { $('saveMap').hidden = true; canvas.focus(); }
 
   $('ngPlay').addEventListener('click', () => playShownMap(false));
-  $('ngRandom').addEventListener('click', () => showMap(randomSeed()));
+  $('ngRandom').addEventListener('click', () => { seedSource = 'random'; Analytics.capture('random map rolled'); showMap(randomSeed()); });
   $('ngForm').addEventListener('submit', e => { e.preventDefault(); useTypedSeed(); });
   $('ngSaveForm').addEventListener('submit', e => { e.preventDefault(); saveShownMap($('ngSaveName').value); $('ngSaveName').blur(); });
   $('ngSaved').addEventListener('click', e => {
     const row = e.target.closest('li[data-seed]'); if (!row) return;
     const seed = Number(row.dataset.seed);
     if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
-    if (e.target.closest('.pick')) showMap(seed);
+    if (e.target.closest('.pick')) { seedSource = 'saved'; Analytics.capture('saved map picked', { seed }); showMap(seed); }
   });
   $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
   $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });
@@ -125,10 +128,10 @@
   $('smCancel').addEventListener('click', closeSaveCard);
   $('smCopy').addEventListener('click', () => {
     const link = mapLink(mapSeed);
-    const copied = () => toast('Link to map ' + mapSeed + ' copied.', 'blue');
+    const copied = () => { toast('Link to map ' + mapSeed + ' copied.', 'blue'); Analytics.capture('map link copied', { seed: mapSeed }); };
     const fallback = () => { $('smLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });
   $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
-  $('endSame').addEventListener('click', () => { $('end').hidden = true; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
+  $('endSame').addEventListener('click', () => { $('end').hidden = true; seedSource = 'same map again'; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
   $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });

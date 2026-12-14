@@ -83,6 +83,7 @@
   }
   const shown = unit => unit.side === mySide || spottedIds.has(unit.id);
   function drawFog() {
+    if (drawingPicture) return;      // the end card's picture shows the whole field (ui/heat-map.js)
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(fogCanvas, 0, 0, vision.nx * vision.st, vision.ny * vision.st); ctx.restore();
   }

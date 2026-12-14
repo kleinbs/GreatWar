@@ -29,6 +29,7 @@
   "sim/fog.js",
   "sim/seats.js",
   "sim/view.js",
+  "sim/metrics.js",
   "sim/step.js",
   "sim/end.js"
  ],
@@ -65,8 +66,10 @@
   "ui/pointer.js",
   "ui/mobile.js",
   "ui/stats.js",
+  "ui/heat-map.js",
   "ui/new-game.js",
   "ui/keys.js",
+  "ui/analytics.js",
   "ui/net.js",
   "ui/lobby.js",
   "ui/smooth.js",

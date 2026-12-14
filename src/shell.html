@@ -204,6 +204,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 /* Version tag: always on the map, small and faint, never catches clicks. */
 #buildTag { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 1px 7px; border-radius: 3px; background: rgba(15,19,16,0.55); color: var(--muted); font-size: 11px; line-height: 1.4; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; user-select: none; opacity: 0.85; }
 .ver { color: var(--muted); font-size: 12px; margin: 0; }
+.endHeat { margin: 8px 0 10px; }
+.endHeat img { display: block; width: 100%; height: auto; border-radius: 4px; border: 1px solid rgba(255,255,255,0.12); }
+.endHeat figcaption { margin-top: 4px; }
+.endHeat a { color: var(--gold, #f2c230); }
+.privacy { margin: 10px 0 0; opacity: 0.8; font-size: 11px; }
+.privacy .linkish { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; min-height: 0; }
 #hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 #hint[hidden] { display: none; }
 #panel.enemy { border-left-color: var(--red); }
@@ -577,6 +583,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h3>Saved maps</h3>
       <ul id="ngSaved" class="savedMaps"></ul>
       <p id="ngSavedNone" class="small">None yet. Saved maps are kept in this browser on this device.</p>
+      <p id="ngPrivacy" class="small privacy" hidden><span id="ngPrivacyText"></span> <button type="button" class="linkish" id="ngPrivacyToggle" data-tip="Anonymous play statistics: a random ID made in this browser, what happens in your battles, and your browser, screen and country. No names, no IP addresses.">Turn off</button></p>
     </div>
   </div>
   <div class="overlay" id="lobby" hidden>
@@ -620,6 +627,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <div class="card">
       <h2 id="endTitle">Victory</h2>
       <p id="endBody"></p>
+      <figure id="endHeat" class="endHeat" hidden><img id="endHeatImg" alt="The battlefield as the battle ended, glowing red where men fell, shells burst and charges went in"><figcaption class="small">Where the fighting was: men killed, shell bursts and charges, brighter where there was more. <a id="endHeatDownload" href="#" download>Download image</a></figcaption></figure>
       <div id="endStats"></div>
       <div class="row"><button class="primary" id="again" type="button">New battle</button><button id="endSame" type="button" data-tip="Fight again on the same map, from the start.">Same map again</button><button id="endSave" type="button" data-tip="Save this map's seed so you can pick it again on the new-battle screen.">Save this map</button><span class="small mapSeedText"></span></div>
     </div>

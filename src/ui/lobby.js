@@ -16,6 +16,7 @@
   let myPlayerId = null;         // this page's player number in the room
   let joiningCode = null;        // the room code from an invite link, until joined
   let countdownTicker = null;
+  let networkHeat = null;        // the heat map in the server's end message (ui/heat-map.js)
   let networkEnded = false;      // the server has sent the end of the battle
   let matchState = null;         // the server's match state (speed, pause, pauses left, missing players, speed request): see server/PROTOCOL.md
   let matchStateAt = 0;          // when it came (performance.now()): its countdowns count from then
@@ -124,6 +125,7 @@
       await Net.connectWaking(Net.serverAddress(), attempt => lobbyStatus('Waking the game server… it sleeps when nobody is playing and takes a few seconds to start' + (attempt > 1 ? ' (try ' + attempt + ')' : '') + '.'));
       return true;
     } catch (problem) {
+      Analytics.capture('game server unreachable', { why: problem && problem.code === 'version' ? 'version' : 'no answer' });
       lobbyStatus('');
       lobbyError(problem && problem.code === 'version' ? Net.versionAdvice(problem) : 'Could not reach the game server. Try again in a minute' + (new URLSearchParams(location.search).get('server') ? ', and check the address after ?server=' : '') + '.');
       return false;
@@ -174,11 +176,13 @@
   // a reload in the middle of a network battle takes this tab's seat back.
   function startFromAddress() {
     const code = Net.roomFromAddress(), saved = savedRoom();
-    if (code) { openLobby(code); return; }
+    if (code) { Analytics.capture('invite opened'); openLobby(code); return; }
     if (saved && Net.serverAddress()) { openLobby(null, true); rejoinFromLobby(saved.code, [saved.token], false); }
   }
 
   function leaveLobby() {
+    // Left before the battle: where the funnel from Play a friend stops.
+    Analytics.capture('lobby abandoned', { in_room: !!lobbyRoom, players: lobbyRoom ? lobbyRoom.players.length : 0, invited: !!joiningCode, host: !!(lobbyRoom && lobbyRoom.host === myPlayerId) });
     leavingOnPurpose = true;
     Net.leave(); Net.close();
     leavingOnPurpose = false;
@@ -324,6 +328,7 @@
     const reveal = message.reveal && message.reveal[mySide];
     if (reveal) Sim.applyView(sim, reveal);
     if (sim.winner === null) sim.winner = message.winner;
+    networkHeat = message.heat || null;       // the server's heat map of the battle, drawn on the end card
     networkEnded = true; reconnecting = null; clearInterval(matchTicker); hidePrompt();
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }     // a reload now starts afresh
     showPaused(true);
@@ -574,7 +579,9 @@
   };
 
   /* the lobby's buttons */
-  $('ngFriend').addEventListener('click', () => openLobby(null));
+  // Closing the page with the lobby card open also ends the funnel there.
+  window.addEventListener('pagehide', () => { if (!$('lobby').hidden && !networkGame) Analytics.capture('lobby abandoned', { in_room: !!lobbyRoom, players: lobbyRoom ? lobbyRoom.players.length : 0, invited: !!joiningCode, closed_page: true }); });
+  $('ngFriend').addEventListener('click', () => { Analytics.capture('play a friend opened'); openLobby(null); });
   $('lbNameForm').addEventListener('submit', e => { e.preventDefault(); lobbyGo(); });
   $('lbLeave').addEventListener('click', leaveLobby);
   $('lbBack').addEventListener('click', leaveLobby);
@@ -601,7 +608,7 @@
   document.querySelectorAll('[data-lbspeed]').forEach(el => el.addEventListener('click', () => Net.setSettings({ speed: Number(el.dataset.lbspeed) })));
   $('lbCopy').addEventListener('click', () => {
     const link = $('lbLink').value;
-    const copied = () => toast('Invite link copied. Send it to your friend.', 'blue');
+    const copied = () => { toast('Invite link copied. Send it to your friend.', 'blue'); Analytics.capture('invite link copied'); };
     const fallback = () => { $('lbLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });

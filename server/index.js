@@ -8,6 +8,7 @@ const settings = require('./settings');
 const { VERSION, loadRules } = require('./game-code');
 const { parseMessage, cleanName, rateLimiter, encode } = require('./protocol');
 const rooms = require('./rooms');
+const analytics = require('./analytics');
 
 const startedAt = Date.now();
 const connectionsByAddress = new Map();
@@ -87,6 +88,7 @@ function createServer() {
           }
           connection.saidHello = true;
           connection.name = cleanName(message.name, null);
+          connection.analyticsId = analytics.cleanId(message.analyticsId);     // anonymous, from the page (analytics.js)
           return connection.send(encode({ type: 'welcome', version: VERSION, speeds: settings.speeds }));
         }
         if (!connection.saidHello) return fail('hello-first', 'Say hello (with your version) first.');
@@ -122,13 +124,14 @@ function createServer() {
 if (require.main === module) {
   loadRules();   // fail at once, with a clear message, if the game has not been built
   const server = createServer();
-  server.listen(settings.port, () => console.log('Empire of the Infantry server ' + VERSION + ' listening on port ' + server.address().port));
+  server.listen(settings.port, () => console.log('Empire of the Infantry server ' + VERSION + ' listening on port ' + server.address().port + (analytics.enabled() ? ', sending statistics to PostHog' : '')));
   // Fly.io sends SIGINT before it stops the machine (a deploy, or no connections left): pages are told first.
   const stop = () => {
     console.log('shutting down');
     rooms.closeAll('The game server restarted for an update, and the battle was lost with it. Sorry: battles are not kept through a restart yet.');
     server.close();
-    setTimeout(() => process.exit(0), 300);
+    // The last statistics (the matches just cut off) go out first, if PostHog answers in time.
+    Promise.race([analytics.flush(), new Promise(done => setTimeout(done, 2500))]).then(() => setTimeout(() => process.exit(0), 300));
   };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
 }

@@ -1,0 +1,6 @@
+{
+ "about": "PostHog settings for the page (ui/analytics.js). The project key is public by design. Leave key empty to send nothing. host is https://us.i.posthog.com (US cloud) or https://eu.i.posthog.com (EU cloud). The page sends only when it is served from one of pages (so local copies and tests send nothing), unless its address has ?analytics=1. The game server reads its own settings from POSTHOG_KEY and POSTHOG_HOST in fly.toml (server/analytics.js).",
+ "key": "phc_C4TFrsS3BQaENMtkRndMS2mY73TaftQLyaJvsAWnMbDU",
+ "host": "https://us.i.posthog.com",
+ "pages": ["kleinbs.github.io"]
+}
