@@ -62,17 +62,17 @@
   function draftRows() {
     const target = planTarget(), rows = [];
     if (!target) return rows;
-    const ownArmies = sim.armies.filter(army => army.alive && army.side === mySide && !army.parent);
+    const ownArmies = sim.armies.filter(army => army.alive && mine(army) && !army.parent);
     for (const army of ownArmies) {
       const role = draft.assault.includes(army.id) ? 'assault' : draft.follow === army.id ? 'follow' : null;
       const why = role ? Sim.planWhy(sim, mySide, target, army, role) : Sim.planWhy(sim, mySide, target, army, 'assault');
       rows.push({ u: army, role, why });
     }
-    for (const gun of sim.guns.filter(gun => gun.alive && gun.side === mySide)) {
+    for (const gun of sim.guns.filter(gun => gun.alive && mine(gun))) {
       const stretch = draft.stretch, inReach = stretch && Sim.gunReach(sim, gun, stretch.x, stretch.y);
       rows.push({ u: gun, role: draft.guns.includes(gun.id) ? 'gun' : null, why: Sim.unitPlan(sim, gun) ? 'in another offensive' : '', note: inReach ? (gun.state === 'deployed' ? 'in range' : 'will deploy') : 'will move up' });
     }
-    for (const plane of sim.planes.filter(plane => plane.alive && plane.side === mySide && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
+    for (const plane of sim.planes.filter(plane => plane.alive && mine(plane) && plane.kind === 'scout')) rows.push({ u: plane, role: draft.scout === plane.id ? 'scout' : null, why: Sim.unitPlan(sim, plane) ? 'in another offensive' : '' });
     return rows;
   }
   const ROLE_LABEL = { assault: 'Assault', follow: 'Follow-up', gun: 'Barrage', scout: 'Spotting' };

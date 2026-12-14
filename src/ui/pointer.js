@@ -82,7 +82,7 @@
     if (gesture.stroke) { if (gesture.stroke.length > 2 && gesture.army.alive) applyStroke(gesture.army, gesture.stroke); arm(null); refreshPanel(); return; }
     if (armed === 'plan' && draft && gesture.button === 0 && (gesture.planFrom || !gesture.moved)) {
       if (gesture.planFrom) { const targetArmy = sim.armies.find(a => a.id === gesture.planFor && a.alive); if (targetArmy) planPickTarget(targetArmy, gesture.planFrom, gesture.moved ? worldPos : null); return; }
-      const ownUnit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
+      const ownUnit = planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y);
       if (ownUnit) { planToggle(ownUnit, gesture.shift); return; }
       if (armyAt(worldPos.x, worldPos.y, enemySide())) { toast('Pick a trench: that enemy army is not dug in.'); return; }
       if (gesture.shift && draft.follow != null) { draft.followTo = { x: worldPos.x, y: worldPos.y }; addMarker('dig', worldPos.x, worldPos.y); refreshPlanPanel(); return; }
@@ -93,9 +93,9 @@
     if (gesture.box) {
       const a = toWorld(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy)), b = toWorld(Math.max(gesture.sx, gesture.cx), Math.max(gesture.sy, gesture.cy));
       if (!gesture.shift) selected.clear();
-      for (const army of sim.armies) if (army.alive && army.side === mySide && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
-      for (const gun of sim.guns) if (gun.alive && gun.side === mySide && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
-      for (const plane of sim.planes) if (plane.alive && plane.side === mySide && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
+      for (const army of sim.armies) if (army.alive && mine(army) && army.dots.some(dot => dot.x >= a.x && dot.x <= b.x && dot.y >= a.y && dot.y <= b.y)) selected.add(army.id);
+      for (const gun of sim.guns) if (gun.alive && mine(gun) && gun.x >= a.x && gun.x <= b.x && gun.y >= a.y && gun.y <= b.y) selected.add(gun.id);
+      for (const plane of sim.planes) if (plane.alive && mine(plane) && plane.state !== 'landed' && plane.x >= a.x && plane.x <= b.x && plane.y >= a.y && plane.y <= b.y) selected.add(plane.id);
       refreshPanel(); return;
     }
     if (gesture.moved) return;                                    // it was a pan
@@ -113,7 +113,7 @@
     if (!$('store').hidden && gesture.button === 0) toggleStore(false);
     // On a touch screen a tap with units selected is an order, like a right click (march, attack, shell, occupy),
     // unless it lands on one of your own units, which selects it instead.
-    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide));
+    const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y));
     if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
       const oldTrench = occupyTarget(worldPos);
@@ -127,12 +127,15 @@
       cmdMove(worldPos.x, worldPos.y, gesture.alt, !!onFoe, foe && !gesture.alt ? foe : null); return;
     }
     if (gesture.button !== 0) return;
-    const hit = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y, mySide);
+    const hit = planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y);
     if (hit) {
       if (gesture.shift) { selected.has(hit.id) ? selected.delete(hit.id) : selected.add(hit.id); }
       else { selected.clear(); selected.add(hit.id); }
       inspected = null;
     } else {
+      // A teammate's unit: seen (shared sight), not ours to order.
+      const friend = planeAt(worldPos.x, worldPos.y, mySide) || armyAt(worldPos.x, worldPos.y, mySide) || gunAt(worldPos.x, worldPos.y, mySide);
+      if (friend && allied(friend)) { toast(watching ? friend.name + ' (' + escapeText(commanderName(friend)) + ')' : escapeText(commanderName(friend)) + ' commands ' + friend.name + ': you can see it, but only they can order it.', mySide === 0 ? 'blue' : 'red'); if (!gesture.shift) selected.clear(); inspected = null; refreshPanel(); return; }
       const foe = planeAt(worldPos.x, worldPos.y, enemySide()) || armyAt(worldPos.x, worldPos.y, enemySide()) || gunAt(worldPos.x, worldPos.y, enemySide());
       if (foe) { inspected = foe.id; if (!gesture.shift) selected.clear(); refreshPanel(); return; }
       inspected = null;

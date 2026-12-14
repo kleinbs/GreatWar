@@ -124,6 +124,7 @@
           return call('ack', message);
         }
         case 'end': return call('end', message);
+        case 'watching': return call('watching', message.side);
         case 'closed': return call('closed', message.why);
         case 'error': return call('error', message);
       }
@@ -133,10 +134,16 @@
     const createRoom = (name, settings) => send({ type: 'create', name, settings: settings || {} });
     const joinRoom = (code, name) => send({ type: 'join', code, name });
     const setReady = ready => send({ type: 'ready', ready: ready !== false });
-    // Host only: seed (a number, or null for a random one) and speed.
+    // Host only: seed (a number, or null for a random one), speed and points ('shared' or 'separate').
     const setSettings = settings => send(Object.assign({ type: 'settings' }, settings));
     // Host only: who sits in a seat. kind: 'person' (with player: their id), 'computer' or 'empty'.
     const setSeat = (seat, kind, player) => send({ type: 'seat', seat, kind, player });
+    // Host only: add an empty seat to a side (0 west, 1 east), or take a seat away (its side keeps one).
+    const addSeat = side => send({ type: 'addSeat', side });
+    const removeSeat = seat => send({ type: 'removeSeat', seat });
+    // Anyone: take an empty seat; or give up your seat to watch a side (in a battle: switch the side you watch).
+    const sit = seat => send({ type: 'sit', seat });
+    const watch = side => send({ type: 'watch', side });
     const setPaused = paused => send({ type: 'pause', paused: !!paused });
     // Take a seat back after a lost connection or a reload: tokens from joined messages. takeOver: this same page had
     // the seat (a reload), so a connection the server still holds for it is let go; without it, such a seat is refused.
@@ -164,7 +171,7 @@
       joined = null;
     }
 
-    return { on, connect, connectWaking, createRoom, joinRoom, rejoin, setReady, setSettings, setSeat, setPaused, proposeSpeed, answerSpeed, claimWin, leave, sendOrder, close,
+    return { on, connect, connectWaking, createRoom, joinRoom, rejoin, setReady, setSettings, setSeat, addSeat, removeSeat, sit, watch, setPaused, proposeSpeed, answerSpeed, claimWin, leave, sendOrder, close,
       serverAddress, inviteLink, roomFromAddress, compareVersions, versionAdvice,
       get connected() { return !!socket && socket.readyState === WebSocket.OPEN; }, get joined() { return joined; } };
   })();

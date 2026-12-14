@@ -286,6 +286,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .lobbySeats li { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 4px; background: rgba(0,0,0,0.18); }
 .lobbySeats li.side0 { box-shadow: inset 3px 0 0 var(--blue); } .lobbySeats li.side1 { box-shadow: inset 3px 0 0 var(--red); }
 .lobbySeats b { font-weight: 600; min-width: 88px; } .lobbySeats .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lobbySeats li.head { background: none; border: none; padding: 4px 2px 0; } .lobbySeats li.seat { margin-left: 12px; }
+.lobbySeats li.watchers { box-shadow: inset 3px 0 0 var(--muted); } .lobbySeats li { align-items: center; }
+.lobbySeats button.mini, #lobby button.mini { padding: 2px 8px; font-size: 12px; min-height: 0; }
+.lobbyTwo { display: flex; flex-direction: column; gap: 8px; } .lobbyTwo[hidden], #lbWatch[hidden] { display: none; }
+#lbWatch .grp { display: flex; gap: 2px; }
+.unit.ally { border-left-style: dashed; opacity: 0.8; }
 .lobbySeats .ok { color: #9fd08a; } .lobbySeats .wait { color: var(--muted); } .lobbySeats .off { color: #e0857a; }
 .lobbyHost { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--rule); border-radius: 4px; }
 .lobbyHost[hidden] { display: none; }
@@ -585,10 +591,13 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <div class="row seedForm"><input id="lbLink" type="text" readonly aria-label="Invite link"><button id="lbCopy" type="button" data-tip="Copy the link, then send it to your friend: opening it brings them into this room.">Copy link</button></div>
         <h3>Sides</h3>
         <ul id="lbSeats" class="lobbySeats"></ul>
+        <div class="row" id="lbWatch"><span class="small">Or watch</span><div class="grp" role="group" aria-label="Watch a side"><button type="button" id="lbWatch0" data-tip="Give up your seat and watch the west: you see what its commanders see, and everything after the battle.">West</button><button type="button" id="lbWatch1" data-tip="Give up your seat and watch the east: you see what its commanders see, and everything after the battle.">East</button></div></div>
         <div id="lbHost" class="lobbyHost" hidden>
           <form id="lbSeedForm" class="row seedForm"><span class="small">Map <b id="lbSeed"></b></span><input id="lbSeedInput" type="text" inputmode="numeric" maxlength="11" placeholder="Seed" autocomplete="off" aria-label="Map seed"><button type="submit" data-tip="Fight on the map with this seed.">Use</button><button id="lbNewMap" type="button" data-tip="Roll a new random map for this battle.">Random</button></form>
-          <div class="row"><span class="small">Speed</span><div class="grp" role="group" aria-label="Battle speed"><button type="button" data-lbspeed="0.5">½×</button><button type="button" data-lbspeed="1">1×</button><button type="button" data-lbspeed="2">2×</button><button type="button" data-lbspeed="4">4×</button></div><button id="lbSwap" type="button" data-tip="Swap who fights for the west and the east.">Swap sides</button></div>
-          <label class="check" id="lbComputerLabel"><input type="checkbox" id="lbComputer"> Computer opponent (instead of a friend)</label>
+          <div class="row"><span class="small">Speed</span><div class="grp" role="group" aria-label="Battle speed"><button type="button" data-lbspeed="0.5">½×</button><button type="button" data-lbspeed="1">1×</button><button type="button" data-lbspeed="2">2×</button><button type="button" data-lbspeed="4">4×</button></div></div>
+          <div class="row"><span class="small">Points</span><div class="grp" role="group" aria-label="Points between teammates"><button type="button" data-lbpoints="shared" data-tip="Teammates share one purse: anyone on the side spends it.">Shared</button><button type="button" data-lbpoints="separate" data-tip="Each commander gets an even share of what the side earns and spends only their own.">Separate</button></div><span class="small" id="lbPointsNote"></span></div>
+          <div id="lbTwoSeats" class="lobbyTwo"><div class="row"><button id="lbSwap" type="button" data-tip="Swap who fights for the west and the east.">Swap sides</button></div>
+          <label class="check" id="lbComputerLabel"><input type="checkbox" id="lbComputer"> Computer opponent (instead of a friend)</label></div>
         </div>
         <p class="small" id="lbSettings"></p>
         <div class="row"><button class="primary" id="lbReady" type="button" aria-pressed="false">Ready</button><button id="lbLeave" type="button">Leave the room</button></div>

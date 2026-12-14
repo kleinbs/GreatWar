@@ -94,7 +94,7 @@
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
     for (const unit of [...sim.armies, ...sim.guns, ...sim.planes]) {
-      if (!unit.alive || unit.side !== mySide || unit.parent) continue;
+      if (!unit.alive || !mine(unit) || unit.parent) continue;
       for (const [kind, , severity] of warningsOf(unit)) {
         if (severity !== 'bad' || !ALERT_TEXT[kind]) continue;
         const key = unit.id + ':' + kind, lastTime = alerts.get(key);
@@ -115,7 +115,7 @@
   let hangarKey = '';
   function refreshHangar() {
     const box = $('hangar'); if (!box) return;
-    const planes = sim.planes.filter(plane => plane.alive && plane.side === mySide);
+    const planes = sim.planes.filter(plane => plane.alive && mine(plane));
     box.hidden = !planes.length;
     const key = planes.map(plane => plane.id).join(',');
     if (key !== hangarKey) {
@@ -151,10 +151,12 @@
     refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
     const sections = [
-      ['Armies', sim.armies.filter(army => army.alive && army.side === mySide && !army.parent && !army.engineer)],
-      ['Engineers', sim.armies.filter(army => army.alive && army.side === mySide && army.engineer)],
-      ['Artillery', sim.guns.filter(gun => gun.alive && gun.side === mySide)],
-      ['Aircraft', sim.planes.filter(plane => plane.alive && plane.side === mySide)]
+      ['Armies', sim.armies.filter(army => army.alive && mine(army) && !army.parent && !army.engineer)],
+      ['Engineers', sim.armies.filter(army => army.alive && mine(army) && army.engineer)],
+      ['Artillery', sim.guns.filter(gun => gun.alive && mine(gun))],
+      ['Aircraft', sim.planes.filter(plane => plane.alive && mine(plane))],
+      // A teammate's units (or, watching, the whole side): seen through shared sight, listed, never selectable.
+      [watching ? 'Watching' : 'Allies', [...sim.armies.filter(army => army.alive && allied(army) && !army.parent), ...sim.guns.filter(gun => gun.alive && allied(gun)), ...sim.planes.filter(plane => plane.alive && allied(plane))]]
     ];
     const wanted = [];
     for (const [title, list] of sections) { if (!list.length) continue; wanted.push('h:' + title); list.forEach(unit => wanted.push(unit.id)); }
@@ -165,7 +167,7 @@
         if (!list.length) continue;
         const heading = document.createElement('div'); heading.className = 'sub'; heading.textContent = title; box.appendChild(heading);
         for (const unit of list) {
-          const el = document.createElement('button'); el.type = 'button'; el.className = 'unit'; el.dataset.id = unit.id;
+          const el = document.createElement('button'); el.type = 'button'; el.className = 'unit' + (allied(unit) ? ' ally' : ''); el.dataset.id = unit.id;
           el.innerHTML = '<span class="top"><span class="nm"></span><span class="n"></span><span class="gp" title="Group key"></span></span><span class="bar"><i></i></span>' + (unit.dots ? '<span class="bar sta" title="Stamina: drains in sustained fighting, comes back in a quiet trench"><i></i></span>' : '') + '<span class="st"></span><span class="wn"></span>';
           box.appendChild(el); rosterEls.set(unit.id, el);
         }
@@ -187,7 +189,7 @@
       const setIfChanged = (selector, value, prop) => { const child = el.querySelector(selector); if (child[prop || 'textContent'] !== value) child[prop || 'textContent'] = value; };
       const role = planRole(unit); if (role) status = '⚑ ' + role + ' · ' + status;
       el.classList.toggle('inplan', !!role);
-      setIfChanged('.nm', unit.name); setIfChanged('.n', amount); setIfChanged('.st', status); setIfChanged('.wn', warningHtml, 'innerHTML'); setIfChanged('.gp', groupOf(unit.id));
+      setIfChanged('.nm', allied(unit) && !watching ? unit.name + ' · ' + commanderName(unit) : unit.name); setIfChanged('.n', amount); setIfChanged('.st', status); setIfChanged('.wn', warningHtml, 'innerHTML'); setIfChanged('.gp', groupOf(unit.id));
       const barWidth = Math.round(Math.max(0, Math.min(1, fraction)) * 100) + '%'; const bar = el.querySelector('.bar i'); if (bar.style.width !== barWidth) bar.style.width = barWidth;
       const staminaBar = el.querySelector('.sta i');
       if (staminaBar) { const stamina = Sim.stamina(sim, unit), width = Math.round(stamina * 100) + '%'; if (staminaBar.style.width !== width) staminaBar.style.width = width; staminaBar.style.background = stamina < 0.25 ? '#d8594d' : stamina < 0.55 ? '#e0a23a' : '#7fb069'; }

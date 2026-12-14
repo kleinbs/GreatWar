@@ -121,7 +121,8 @@
           ctx.globalAlpha = 1;
         }
       }
-      ctx.fillStyle = COLOURS.side[army.side];
+      // A teammate's army is drawn a shade lighter than your own, so you can tell whose men are whose.
+      ctx.fillStyle = army.side === mySide && !watching && allied(army) ? COLOURS.ally[army.side] : COLOURS.side[army.side];
       const dots = army.dots;
       if (army.side === mySide) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
       else for (let i = 0; i < dots.length; i++) if (canSee(dots[i].x, dots[i].y)) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
@@ -260,7 +261,8 @@
       const own = army.side === mySide;
       const tired = army.side === mySide || showEnemyNumbers ? Sim.stamina(sim, army) : 1;
       const status = [shortState(army), tired < 0.25 ? 'exhausted' : tired < 0.55 ? 'tired' : ''].filter(Boolean).join(' · ');
-      let text = shortName(army);
+      const ally = own && !watching && allied(army);
+      let text = (ally ? commanderName(army) + ': ' : '') + shortName(army);
       if (own || showEnemyNumbers) text += ' · ' + (army.dots.length * C.MEN_PER_DOT / 1000).toFixed(1) + 'k';
       if (status) text += (text ? ' · ' : '') + status;
       if (army.firing && !status) text += (text ? ' · ' : '') + 'engaged';
@@ -278,7 +280,7 @@
       const labelX = army.mode === 'line' ? point.x - Math.cos(army.facing) * offset : point.x;
       const labelY = army.mode === 'line' ? point.y - Math.sin(army.facing) * offset : point.y - offset;
       const w = ctx.measureText(text).width + 10;
-      const danger = own && isInDanger(army);
+      const danger = own && !ally && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
       const typeBadgeLeft = badgeBesideLabel(army, labelX, w, labelY);   // infantry or engineers
@@ -288,7 +290,7 @@
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 12px "IBM Plex Sans", system-ui, sans-serif'; ctx.fillText('!', badgeX, labelY + 0.5);
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
       }
-      ctx.fillStyle = danger ? '#ffe3de' : own ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center';
+      ctx.fillStyle = danger ? '#ffe3de' : ally ? '#d9ecc4' : own ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center';
       ctx.fillText(text, labelX, labelY + 0.5);
       if (army.charge) {                                  // charge morale
         const barWidth = Math.max(w, 44);
