@@ -42,6 +42,20 @@
     const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
     return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
   }
+  // Whose units the text at this screen calls "your". A spectator commands nothing, so the side watched is named
+  // ("the west's 2nd Army"); in co-op a teammate's unit is theirs ("Anna's 4th Army"), and what happens to the whole
+  // side is "our" (multiplayer playtest, 12-14).
+  const sideWord = side => side === 0 ? 'west' : 'east';
+  const sharedSide = () => !watching && !!sim && Array.isArray(sim.seats) && sim.seats.filter(seat => seat.side === mySide).length > 1;
+  // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
+  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
+  // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
+  function forSpectator(text) {
+    if (!watching) return text;
+    const side = sideWord(mySide);
+    return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
+      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
+  }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
   let networkGame = false;
@@ -378,7 +392,7 @@
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (const bridge of sim.bridges) {
       const state = !bridge.known[mySide] ? 'blown' : bridge.owner === mySide ? 'yours' : bridge.owner === enemySide() && canSee(bridge.x, bridge.y) ? 'enemy' : '';
-      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + state : '');
+      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + (state === 'yours' && watching ? sideWord(mySide) : state) : '');
       const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = state === 'blown' ? '#ffd27a' : state === 'yours' ? '#bcd3f2' : state === 'enemy' ? '#f3c0b8' : '#e6ecd8'; ctx.fillText(text, point.x, labelY + 0.5);
@@ -962,7 +976,7 @@
         for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
         ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? ' · yours' : owner === enemySide() ? ' · enemy' : '');
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? (watching ? ' · ' + sideWord(mySide) : ' · yours') : owner === enemySide() ? ' · enemy' : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);
@@ -1762,7 +1776,7 @@
     const big = OWNER_BIG.test(text) ? own : !!ev.big;
     if (ev.plain) return { text, big };
     text = text.replace(/^a (shell convoy for )/, '$1');
-    if (own) return { text: (/^(enemy |zero hour)/.test(text) ? '' : 'your ') + text, big };
+    if (own) return { text: forSpectator((/^(enemy |zero hour)/.test(text) ? '' : ownerWord(text) + ' ') + text), big };
     // The other side's event: its "enemy" is the player at this screen.
     if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
     else text = 'enemy ' + text;
@@ -1774,7 +1788,15 @@
       .replace(/\bthe enemy behind it\b/, 'your troops behind it')
       .replace(/\bthe enemy\b/g, 'your troops')
       .replace(/^enemy (.+) has been lost to your troops$/, 'the enemy has lost the $1 to you');      // a town or depot
-    return { text, big };
+    return { text: forSpectator(text), big };
+  }
+  // The word in front of one of our side's events: "your" for this commander's own unit, a teammate's name for theirs
+  // ("Anna's 4th Army is under heavy fire"), "our" for the side as a whole in co-op ("our troops have taken the town").
+  function ownerWord(text) {
+    if (watching) return 'your';                             // forSpectator names the side
+    const unit = [...sim.armies, ...sim.guns, ...sim.planes].filter(other => other.side === mySide && text.startsWith(other.name)).sort((first, second) => second.name.length - first.name.length)[0];
+    if (unit && unit.seat != null) return allied(unit) ? commanderName(unit) + '\'s' : 'your';
+    return sharedSide() ? 'our' : 'your';
   }
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
@@ -1835,6 +1857,8 @@
   function refreshRoster() {
     refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
+    const title = $('rosterTitle'), titleText = watching ? 'The ' + sideWord(mySide) + '\'s forces' : 'Your forces';
+    if (title && title.textContent !== titleText) title.textContent = titleText;
     const sections = [
       ['Armies', sim.armies.filter(army => army.alive && mine(army) && !army.parent && !army.engineer)],
       ['Engineers', sim.armies.filter(army => army.alive && mine(army) && army.engineer)],
@@ -2586,7 +2610,9 @@
     const head = ours
       ? (report.won ? (barrageWon ? 'Success: the barrage won it' : 'Success: trench taken') : report.kind === 'ended' ? 'Offensive ended early' : calledOff ? 'Offensive called off' : 'Failure: trench not taken')
       : (report.won ? 'Enemy offensive succeeded: ' + report.target + ' lost its trench' : report.kind === 'ended' ? 'Enemy offensive ended' : calledOff ? 'Enemy offensive called off' : 'Enemy offensive beaten off');
-    const where = ours ? 'Offensive on enemy ' + report.target : 'Against your ' + report.target;
+    // An enemy offensive on a teammate's army in co-op is against theirs, not yours.
+    const targetOwner = ours ? 'the enemy' : ownerWord(report.target) === 'our' ? 'your' : ownerWord(report.target);
+    const where = ours ? 'Offensive on enemy ' + report.target : 'Against ' + targetOwner + ' ' + report.target;
     const row = (label, mine, theirs) => '<tr><th>' + label + '</th><td>' + (ours ? mine : theirs) + '</td><td>' + (ours ? theirs : mine) + '</td></tr>';
     let rows = row('Men lost in the attack', num(report.mine), num(report.theirs));
     if (front) {
@@ -2606,13 +2632,13 @@
     const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
     const detail = [];
     if (!(report.won && !barrageWon) && why) detail.push(why);
-    if (front && fate) detail.push((ours ? 'the enemy ' : 'your ') + report.target + fate);
+    if (front && fate) detail.push(targetOwner + ' ' + report.target + fate);
     if (front && front.assaultNames && front.assaultNames.length) detail.push((ours ? 'attacking: ' : 'attacked by ') + front.assaultNames.join(', '));
-    return '<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
-      '<table class="statTable"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>' +
+    return forSpectator('<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
+      '<table class="statTable"><tr><th></th>' + youEnemyHeads() + '</tr>' + rows + '</table>' +
       '<div>' + lines.join(' · ') + '</div>' +
       (ours && report.tired.length ? '<div>Stamina after: ' + report.tired.join(', ') + '</div>' : '') +
-      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>';
+      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>');
   }
   function showReports() {
     while (reportsSeen < sim.reports.length) {
@@ -2904,11 +2930,12 @@
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
     rows += row('Points earned', num(stats.earned[mySide]), open ? num(stats.earned[enemySide()]) : hidden);
-    let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
+    let html = '<table class="statTable big"><tr><th></th>' + youEnemyHeads() + '</tr>' + rows + '</table>';
     const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
     const best = stats.ranked[mySide], theirBest = stats.ranked[enemySide()];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
+    html = forSpectator(html);
     html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';
     return html;
   }
@@ -3904,6 +3931,8 @@
     $('lbComputer').disabled = friendSeated;
     $('lbComputerLabel').title = friendSeated ? 'Your friend has joined: they are your opponent.' : '';
     const seated = !!(me && me.seat != null);
+    // A spectator need not be ready (the battle starts when the commanders are), so they get no Ready button.
+    $('lbReady').hidden = !!me && !seated;
     $('lbReady').disabled = !seated || !inLobby;
     $('lbReady').textContent = me && me.ready ? 'Not ready' : 'Ready';
     $('lbReady').setAttribute('aria-pressed', !!(me && me.ready));
@@ -4130,8 +4159,10 @@
     if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
     // The win can be claimed only when every person on the other side has been gone long enough.
     const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
-    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && gone.claimable));
-    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => gone.claimable && gone.side !== mySide) : null;
+    // By the clock as well as the server's word, so a missed claimable message cannot hide the button (playtest, 12-14).
+    const claimable = gone => gone.claimable || secondsLeft(gone.claimIn) === 0;
+    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && claimable(gone)));
+    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => claimable(gone) && gone.side !== mySide) : null;
     let html = '', kind = '';
     if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
@@ -4180,7 +4211,7 @@
       case 'speedProposalEnded':
         return toast(message.outcome === 'declined' ? (message.by ? escapeText(message.by) : 'Someone') + ' declined the change to ' + speedLabel(message.speed) + '.'
           : message.outcome === 'lapsed' ? 'Nobody answered the change to ' + speedLabel(message.speed) + ' in time: the speed stays.' : 'The speed change was called off.', 'blue');
-      case 'speedChanged': return toast('The battle runs at ' + speedLabel(message.speed) + ' now.', 'blue');
+      case 'speedChanged': return toast((message.reason === 'server' ? 'The game server could not keep up, so the battle runs at ' : 'The battle runs at ') + speedLabel(message.speed) + ' now.', 'blue');
     }
   }
 

@@ -45,6 +45,7 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 #field { position: relative; flex: 1; min-width: 0; }
 #side { width: 232px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: #1b211c; min-height: 0; }
 .sideHead { font: 600 11px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 10px 10px 6px; display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.sideHead b { font-weight: inherit; }
 .sideHead span { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 11px; opacity: 0.8; }
 #roster { overflow-y: auto; padding: 0 6px 4px; display: flex; flex-direction: column; gap: 3px; flex: 0 1 auto; max-height: 62%; }
 #roster .sub { font-size: 11px; color: var(--muted); padding: 5px 4px 1px; }
@@ -312,7 +313,10 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   #newgame { padding: 10px; align-items: flex-end; justify-content: center; }
   #newgame .card { padding: 14px 16px; gap: 9px; max-height: 78%; }
   #lobby { padding: 10px; align-items: flex-end; justify-content: center; }
-  #lobby .card { padding: 14px 16px; gap: 9px; max-height: 86%; }
+  #lobby .card { padding: 14px 16px; gap: 9px; max-height: 100%; }
+  /* While the lobby is open there is nothing to select or order: the bottom panel and map buttons give it their room
+     (multiplayer playtest: on an iPhone 13 the card had only 410 of 664 px). */
+  body:has(#lobby:not([hidden])) #panel, body:has(#lobby:not([hidden])) #mapBtns { display: none !important; }
   #ngAbout { display: none; }
   .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
   .seedForm input { padding: 9px 10px; font-size: 16px; }
@@ -355,7 +359,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 </header>
 <main>
   <aside id="side" aria-label="Your forces and battle log">
-    <div class="sideHead">Your forces <span>double click to find</span></div>
+    <div class="sideHead"><b id="rosterTitle">Your forces</b> <span>double click to find</span></div>
     <div id="roster"></div>
     <div class="sideHead">Battle log <span>click to find</span></div>
     <ol id="log" aria-live="polite"></ol>
@@ -372,7 +376,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <button id="unitsBtn" type="button" aria-pressed="false" aria-controls="side">Units</button>
     <button id="queueBtn" type="button" aria-pressed="false" data-tip="Queue: while on, a tap adds a stop to a march, queues the next engineer job, or adds a unit to the selection, like holding Shift. Tap again to turn it off.">Queue</button>
   </div>
-  <div id="buildTag" title="Version, build and map seed">v0.11.0-alpha · build d89f586 2026-12-14 · <span class="mapSeedText"></span></div>
+  <div id="buildTag" title="Version, build and map seed">v0.11.1-alpha · build cf418b4+dev 2026-12-14 · <span class="mapSeedText"></span></div>
   <div id="toasts" aria-live="polite"></div>
   <div class="keys" id="keys" hidden>
     <div class="head"><h2>Keys</h2><button type="button" id="keysClose">Close (?)</button></div>
@@ -405,7 +409,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Space · − · +</th><td>pause · slower · faster</td></tr>
       <tr><th>W A S D · wheel · F</th><td>pan · zoom · fit the map</td></tr>
       <tr><th>Esc</th><td>cancel / deselect</td></tr>
-      <tr><th>Version</th><td>v0.11.0-alpha · build d89f586 2026-12-14 (also at the bottom of the map)</td></tr>
+      <tr><th>Version</th><td>v0.11.1-alpha · build cf418b4+dev 2026-12-14 (also at the bottom of the map)</td></tr>
       <tr><th>Map</th><td><span class="mapSeedText"></span>: the Map button in the header saves it or copies a link to it</td></tr>
       <tr><th>Phone</th><td>tap to select · with units selected, a tap is an order (march, attack, shell) · Queue button = Shift · Units button = your forces and aircraft</td></tr>
     </table>
@@ -418,7 +422,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 
   <div class="overlay" id="intro" hidden>
     <div class="card">
-      <p class="ver">Empire of the Infantry · v0.11.0-alpha · build d89f586 2026-12-14 · <span class="mapSeedText"></span></p>
+      <p class="ver">Empire of the Infantry · v0.11.1-alpha · build cf418b4+dev 2026-12-14 · <span class="mapSeedText"></span></p>
       <h2>You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
@@ -570,7 +574,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </div>
   <div class="overlay" id="newgame" hidden>
     <div class="card" role="dialog" aria-labelledby="ngTitle">
-      <p class="ver">Empire of the Infantry · v0.11.0-alpha</p>
+      <p class="ver">Empire of the Infantry · v0.11.1-alpha</p>
       <h2 id="ngTitle">New battle</h2>
       <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
       <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
@@ -588,7 +592,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </div>
   <div class="overlay" id="lobby" hidden>
     <div class="card" role="dialog" aria-labelledby="lbTitle">
-      <p class="ver">Empire of the Infantry · v0.11.0-alpha</p>
+      <p class="ver">Empire of the Infantry · v0.11.1-alpha</p>
       <h2 id="lbTitle">Play a friend</h2>
       <p id="lbCountdown" class="lobbyCountdown" hidden aria-live="assertive"></p>
       <p class="small" id="lbAbout"></p>
@@ -672,7 +676,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   <div id="hint">Left click selects · right click marches or attacks · Shift + right click adds a stop · right drag pans · ? shows keys</div>
 </footer>
 <script>
-window.GAME_VERSION = "0.11.0-alpha"; window.GAME_BUILD = "d89f586 2026-12-14"; window.ANALYTICS_CONFIG = {"key": "phc_C4TFrsS3BQaENMtkRndMS2mY73TaftQLyaJvsAWnMbDU", "host": "https://us.i.posthog.com", "pages": ["kleinbs.github.io"]};
+window.GAME_VERSION = "0.11.1-alpha"; window.GAME_BUILD = "cf418b4+dev 2026-12-14"; window.ANALYTICS_CONFIG = {"key": "phc_C4TFrsS3BQaENMtkRndMS2mY73TaftQLyaJvsAWnMbDU", "host": "https://us.i.posthog.com", "pages": ["kleinbs.github.io"]};
 /* GENERATED by build.sh from sim/*.js in the order listed in files.json. Edit those files, not this one. */
 // FILE sim/begin.js : opens the Sim module. Every sim/*.js file shares this one scope, so any function can call any other.
 /* ============================================================
@@ -6166,7 +6170,7 @@ const Sim = (() => {
     // an enemy one seen last time and now dead is sent once more as dead, so it leaves no "last seen" ghost.
     const shownNow = new Set(), deadUnit = unit => {
       const stub = { id: unit.id, side: unit.side, name: unit.name, alive: false, x: roundNumber(unit.x), y: roundNumber(unit.y) };
-      for (const key of ['mergedInto', 'parent', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
+      for (const key of ['mergedInto', 'parent', 'seat', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
       if (unit.dots) stub.dots = '';
       return stub;
     };
@@ -7565,6 +7569,20 @@ const AI = (() => {
     const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
     return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
   }
+  // Whose units the text at this screen calls "your". A spectator commands nothing, so the side watched is named
+  // ("the west's 2nd Army"); in co-op a teammate's unit is theirs ("Anna's 4th Army"), and what happens to the whole
+  // side is "our" (multiplayer playtest, 12-14).
+  const sideWord = side => side === 0 ? 'west' : 'east';
+  const sharedSide = () => !watching && !!sim && Array.isArray(sim.seats) && sim.seats.filter(seat => seat.side === mySide).length > 1;
+  // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
+  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
+  // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
+  function forSpectator(text) {
+    if (!watching) return text;
+    const side = sideWord(mySide);
+    return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
+      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
+  }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
   let networkGame = false;
@@ -7901,7 +7919,7 @@ const AI = (() => {
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (const bridge of sim.bridges) {
       const state = !bridge.known[mySide] ? 'blown' : bridge.owner === mySide ? 'yours' : bridge.owner === enemySide() && canSee(bridge.x, bridge.y) ? 'enemy' : '';
-      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + state : '');
+      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + (state === 'yours' && watching ? sideWord(mySide) : state) : '');
       const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = state === 'blown' ? '#ffd27a' : state === 'yours' ? '#bcd3f2' : state === 'enemy' ? '#f3c0b8' : '#e6ecd8'; ctx.fillText(text, point.x, labelY + 0.5);
@@ -8485,7 +8503,7 @@ const AI = (() => {
         for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
         ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? ' · yours' : owner === enemySide() ? ' · enemy' : '');
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? (watching ? ' · ' + sideWord(mySide) : ' · yours') : owner === enemySide() ? ' · enemy' : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);
@@ -9285,7 +9303,7 @@ const AI = (() => {
     const big = OWNER_BIG.test(text) ? own : !!ev.big;
     if (ev.plain) return { text, big };
     text = text.replace(/^a (shell convoy for )/, '$1');
-    if (own) return { text: (/^(enemy |zero hour)/.test(text) ? '' : 'your ') + text, big };
+    if (own) return { text: forSpectator((/^(enemy |zero hour)/.test(text) ? '' : ownerWord(text) + ' ') + text), big };
     // The other side's event: its "enemy" is the player at this screen.
     if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
     else text = 'enemy ' + text;
@@ -9297,7 +9315,15 @@ const AI = (() => {
       .replace(/\bthe enemy behind it\b/, 'your troops behind it')
       .replace(/\bthe enemy\b/g, 'your troops')
       .replace(/^enemy (.+) has been lost to your troops$/, 'the enemy has lost the $1 to you');      // a town or depot
-    return { text, big };
+    return { text: forSpectator(text), big };
+  }
+  // The word in front of one of our side's events: "your" for this commander's own unit, a teammate's name for theirs
+  // ("Anna's 4th Army is under heavy fire"), "our" for the side as a whole in co-op ("our troops have taken the town").
+  function ownerWord(text) {
+    if (watching) return 'your';                             // forSpectator names the side
+    const unit = [...sim.armies, ...sim.guns, ...sim.planes].filter(other => other.side === mySide && text.startsWith(other.name)).sort((first, second) => second.name.length - first.name.length)[0];
+    if (unit && unit.seat != null) return allied(unit) ? commanderName(unit) + '\'s' : 'your';
+    return sharedSide() ? 'our' : 'your';
   }
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
@@ -9358,6 +9384,8 @@ const AI = (() => {
   function refreshRoster() {
     refreshHangar();                                         // before the early return: on phones the roster is hidden but the tiles are not
     const box = $('roster'); if (!box || box.offsetParent === null) return;
+    const title = $('rosterTitle'), titleText = watching ? 'The ' + sideWord(mySide) + '\'s forces' : 'Your forces';
+    if (title && title.textContent !== titleText) title.textContent = titleText;
     const sections = [
       ['Armies', sim.armies.filter(army => army.alive && mine(army) && !army.parent && !army.engineer)],
       ['Engineers', sim.armies.filter(army => army.alive && mine(army) && army.engineer)],
@@ -10109,7 +10137,9 @@ const AI = (() => {
     const head = ours
       ? (report.won ? (barrageWon ? 'Success: the barrage won it' : 'Success: trench taken') : report.kind === 'ended' ? 'Offensive ended early' : calledOff ? 'Offensive called off' : 'Failure: trench not taken')
       : (report.won ? 'Enemy offensive succeeded: ' + report.target + ' lost its trench' : report.kind === 'ended' ? 'Enemy offensive ended' : calledOff ? 'Enemy offensive called off' : 'Enemy offensive beaten off');
-    const where = ours ? 'Offensive on enemy ' + report.target : 'Against your ' + report.target;
+    // An enemy offensive on a teammate's army in co-op is against theirs, not yours.
+    const targetOwner = ours ? 'the enemy' : ownerWord(report.target) === 'our' ? 'your' : ownerWord(report.target);
+    const where = ours ? 'Offensive on enemy ' + report.target : 'Against ' + targetOwner + ' ' + report.target;
     const row = (label, mine, theirs) => '<tr><th>' + label + '</th><td>' + (ours ? mine : theirs) + '</td><td>' + (ours ? theirs : mine) + '</td></tr>';
     let rows = row('Men lost in the attack', num(report.mine), num(report.theirs));
     if (front) {
@@ -10129,13 +10159,13 @@ const AI = (() => {
     const fate = front ? { destroyed: ' was destroyed', 'driven out': ' was driven out', held: ' held on' }[front.targetFate] : '';
     const detail = [];
     if (!(report.won && !barrageWon) && why) detail.push(why);
-    if (front && fate) detail.push((ours ? 'the enemy ' : 'your ') + report.target + fate);
+    if (front && fate) detail.push(targetOwner + ' ' + report.target + fate);
     if (front && front.assaultNames && front.assaultNames.length) detail.push((ours ? 'attacking: ' : 'attacked by ') + front.assaultNames.join(', '));
-    return '<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
-      '<table class="statTable"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>' +
+    return forSpectator('<b class="' + (good ? 'won' : report.kind === 'ended' || calledOff ? 'ended' : 'lost') + '">' + head + '</b><div>' + where + (detail.length ? ': ' + detail.join(' · ') : '') + '</div>' +
+      '<table class="statTable"><tr><th></th>' + youEnemyHeads() + '</tr>' + rows + '</table>' +
       '<div>' + lines.join(' · ') + '</div>' +
       (ours && report.tired.length ? '<div>Stamina after: ' + report.tired.join(', ') + '</div>' : '') +
-      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>';
+      '<span class="small">' + (ours ? 'Forecast was ' + report.forecast + ' · the next offensive can be planned in ' + (report.won ? C.PLAN_WAIT_WON : C.PLAN_WAIT) + ' s · ' : '') + 'click to show the place</span><button type="button" class="x" aria-label="Close">×</button>');
   }
   function showReports() {
     while (reportsSeen < sim.reports.length) {
@@ -10427,11 +10457,12 @@ const AI = (() => {
     rows += row('Charges won', you.chargesWon + ' of ' + you.charges, them.chargesWon + ' of ' + them.charges);
     if (you.offensives || them.offensives) rows += row('Offensives won', you.offensivesWon + ' of ' + you.offensives, them.offensivesWon + ' of ' + them.offensives);
     rows += row('Points earned', num(stats.earned[mySide]), open ? num(stats.earned[enemySide()]) : hidden);
-    let html = '<table class="statTable big"><tr><th></th><th>You</th><th>Enemy</th></tr>' + rows + '</table>';
+    let html = '<table class="statTable big"><tr><th></th>' + youEnemyHeads() + '</tr>' + rows + '</table>';
     const exchange = exchangeText(you.men, them.men); if (exchange) html += '<p class="small">' + exchange.replace(/^./, ch => ch.toUpperCase()) + '.</p>';
     const best = stats.ranked[mySide], theirBest = stats.ranked[enemySide()];
     html += '<h3>Your most effective units</h3>' + (best.length ? '<ol class="statUnits">' + best.slice(0, 3).map(unitLine).join('') + '</ol>' : '<p class="small">None of your units has killed anyone yet.</p>');
     if (open && theirBest.length) html += '<h3>The enemy\'s most effective unit</h3><ol class="statUnits">' + unitLine(theirBest[0]) + '</ol>';
+    html = forSpectator(html);
     html += '<p class="small">Ranked by men killed, with an army broken worth 500 men, a battery 300, an aircraft 200, an armoured train 100.</p>';
     return html;
   }
@@ -11427,6 +11458,8 @@ const AI = (() => {
     $('lbComputer').disabled = friendSeated;
     $('lbComputerLabel').title = friendSeated ? 'Your friend has joined: they are your opponent.' : '';
     const seated = !!(me && me.seat != null);
+    // A spectator need not be ready (the battle starts when the commanders are), so they get no Ready button.
+    $('lbReady').hidden = !!me && !seated;
     $('lbReady').disabled = !seated || !inLobby;
     $('lbReady').textContent = me && me.ready ? 'Not ready' : 'Ready';
     $('lbReady').setAttribute('aria-pressed', !!(me && me.ready));
@@ -11653,8 +11686,10 @@ const AI = (() => {
     if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
     // The win can be claimed only when every person on the other side has been gone long enough.
     const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
-    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && gone.claimable));
-    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => gone.claimable && gone.side !== mySide) : null;
+    // By the clock as well as the server's word, so a missed claimable message cannot hide the button (playtest, 12-14).
+    const claimable = gone => gone.claimable || secondsLeft(gone.claimIn) === 0;
+    const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && claimable(gone)));
+    const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => claimable(gone) && gone.side !== mySide) : null;
     let html = '', kind = '';
     if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
@@ -11703,7 +11738,7 @@ const AI = (() => {
       case 'speedProposalEnded':
         return toast(message.outcome === 'declined' ? (message.by ? escapeText(message.by) : 'Someone') + ' declined the change to ' + speedLabel(message.speed) + '.'
           : message.outcome === 'lapsed' ? 'Nobody answered the change to ' + speedLabel(message.speed) + ' in time: the speed stays.' : 'The speed change was called off.', 'blue');
-      case 'speedChanged': return toast('The battle runs at ' + speedLabel(message.speed) + ' now.', 'blue');
+      case 'speedChanged': return toast((message.reason === 'server' ? 'The game server could not keep up, so the battle runs at ' : 'The battle runs at ') + speedLabel(message.speed) + ' now.', 'blue');
     }
   }
 

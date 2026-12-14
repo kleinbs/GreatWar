@@ -41,6 +41,20 @@
     const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
     return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
   }
+  // Whose units the text at this screen calls "your". A spectator commands nothing, so the side watched is named
+  // ("the west's 2nd Army"); in co-op a teammate's unit is theirs ("Anna's 4th Army"), and what happens to the whole
+  // side is "our" (multiplayer playtest, 12-14).
+  const sideWord = side => side === 0 ? 'west' : 'east';
+  const sharedSide = () => !watching && !!sim && Array.isArray(sim.seats) && sim.seats.filter(seat => seat.side === mySide).length > 1;
+  // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
+  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
+  // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
+  function forSpectator(text) {
+    if (!watching) return text;
+    const side = sideWord(mySide);
+    return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
+      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
+  }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
   let networkGame = false;

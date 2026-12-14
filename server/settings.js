@@ -26,8 +26,14 @@ module.exports = {
   maxConnectionsPerAddress: number('MAX_CONNECTIONS_PER_IP', 6),
   maxMessageBytes: number('MAX_MESSAGE_BYTES', 16 * 1024),
   maxNameLength: 24,
-  // A room nobody has done anything in (no lobby change, no order, no pause) for this long is closed.
+  // A room nobody has done anything in (no lobby change, no order, no pause) for this long is closed. A battle someone
+  // is still connected to (playing or watching) is never closed for being quiet: a stalemate, waiting out a claim or
+  // watching the computer play are all play. Once everyone has gone, the time counts from when the last one left.
   roomIdleSeconds: number('ROOM_IDLE_SECONDS', 10 * 60),
+  // How often rooms are looked at for closing and for load. Test-only shorter.
+  sweepSeconds: number('SWEEP_SECONDS', 15),
+  // ...but a battle that runs this long is closed anyway, so a tab left open for days cannot keep a room busy (guess).
+  maxBattleSeconds: number('MAX_BATTLE_SECONDS', 3 * 60 * 60),
   // A finished battle stays open this long, so players can read the result, then the room closes.
   roomEndLingerSeconds: number('ROOM_END_LINGER_SECONDS', 60),
   countdownSeconds: number('COUNTDOWN_SECONDS', 3),
@@ -44,6 +50,17 @@ module.exports = {
   // fewer of them: the page eases the men between views. At 4x ten a second came to about 58 KB a second a player;
   // these keep every speed under about 40 KB a second (server/README.md, "Load"). Test speeds use the last entry.
   viewsPerSecondAtSpeed: { 0.5: 10, 1: 10, 2: 6, 4: 3 },
+
+  // Keeping up (rooms.js, checkLoad). Every battle runs on the server's one thread, and the Fly machine
+  // (shared-cpu-1x) can count on only part of a core. Looked at every 15 s: a battle that dropped more than this share
+  // of its ticks (it could not keep up with its speed), or the busiest-fastest battle when all of them together kept
+  // the thread busier than the budget, steps down one speed, never below 1x; and nobody may raise a battle's speed
+  // when that would take the server past the budget. Both guesses (multiplayer playtest, 12-14: a tick costs 4.6 to
+  // 7 ms in mid game, so one 4x battle needs 55 to 85% of a core).
+  load: {
+    cpuBudget: number('CPU_BUDGET', 0.8),
+    droppedTickShare: number('DROPPED_TICK_SHARE', 0.05),
+  },
 
   ticksPerSecond: 30,
   // A battle loop that has fallen behind catches up at most this many ticks at a time, then lets the rest go.

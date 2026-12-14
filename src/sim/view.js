@@ -250,7 +250,7 @@
     // an enemy one seen last time and now dead is sent once more as dead, so it leaves no "last seen" ghost.
     const shownNow = new Set(), deadUnit = unit => {
       const stub = { id: unit.id, side: unit.side, name: unit.name, alive: false, x: roundNumber(unit.x), y: roundNumber(unit.y) };
-      for (const key of ['mergedInto', 'parent', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
+      for (const key of ['mergedInto', 'parent', 'seat', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
       if (unit.dots) stub.dots = '';
       return stub;
     };

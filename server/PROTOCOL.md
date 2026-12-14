@@ -34,8 +34,9 @@ A room goes through four states: `lobby`, `countdown`, `battle`, `ended`; then i
   see README.md). A full server answers `create` with error `full`.
 - Web pages may connect only from `https://kleinbs.github.io`, `http://localhost:...`,
   `http://127.0.0.1:...` or a file (Origin `null`); others are refused at the door (HTTP 403).
-- A room nobody has done anything in for 10 minutes is closed; so is a battle everyone has left for 2
-  minutes; a finished battle closes 60 seconds after its end.
+- A lobby nobody has done anything in for 10 minutes is closed. A battle stays open, however quiet, while anyone
+  (a commander or a spectator) is connected; it closes once everyone has left it for 2 minutes, after 3 hours in
+  any case, and 60 seconds after its end.
 
 ## Page to server
 
@@ -236,7 +237,12 @@ player). Everyone gets `paused`. Orders while paused are refused.
 A commander asks for another speed (one of the lobby's). It changes only when every commander at their screen
 (every person in a seat, not the spectators) accepts; if anyone declines, or not all accept within `speedProposalSeconds` (20), it lapses. With nobody else
 connected it changes at once. One request at a time. Everyone gets `speedProposal`, then `speedChanged` or
-`speedProposalEnded`. Errors: `same-speed`, `proposal-open`, `bad-message`.
+`speedProposalEnded`. Errors: `same-speed`, `proposal-open`, `server-busy` (the faster speed would take the server
+past its budget, `load.cpuBudget`), `bad-message`.
+
+The server can also slow a battle down by itself, one speed at a time and never below 1x, when it cannot keep up:
+the battle dropped more than `load.droppedTickShare` of its ticks, or all battles together kept the server busier
+than `load.cpuBudget` (then the fastest battle steps down). Everyone gets `speedChanged` with `reason: "server"`.
 
 ### claimWin (battle only)
 
@@ -386,6 +392,7 @@ again at the next (errors about pauses and speed carry it too). Countdowns are w
 { "type": "speedProposal", "speed": 2, "by": "Brian", "seat": 0, "match": { ... } }
 { "type": "speedProposalEnded", "outcome": "declined", "speed": 2, "by": "Anna", "askedBy": "Brian", "match": { ... } }
 { "type": "speedChanged", "speed": 2, "by": "Brian", "viewsPerSecond": 6, "match": { ... } }
+{ "type": "speedChanged", "speed": 2, "by": null, "reason": "server", "viewsPerSecond": 6, "match": { ... } }
 ```
 
 - `paused`: `reason` `player` (someone paused or resumed) or `time` (the pause ran out).
@@ -435,7 +442,7 @@ battle was lost; battles are not kept through a restart.
 `message` is a sentence to show the player. Codes: `version`, `hello-first`, `bad-message` (not JSON, not
 an object, unknown type, no such seat), `rate`, `full`, `no-room`, `started`, `room-full`, `in-room`,
 `not-in-room`, `not-host`, `not-seated`, `wrong-state`, `server`, `seats-full`, `last-seat`, `seat-taken`, and for the match rules `bad-token`, `in-use`,
-`paused`, `no-pauses`, `too-soon`, `waiting`, `same-speed`, `proposal-open`, `cannot-claim`.
+`paused`, `no-pauses`, `too-soon`, `waiting`, `same-speed`, `proposal-open`, `server-busy`, `cannot-claim`.
 
 ## Later milestones
 
