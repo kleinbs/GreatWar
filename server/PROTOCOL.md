@@ -13,8 +13,12 @@ Words used below:
   letters `ACDEFGHJKMNPQRTWXY34679`: no look-alikes). Codes are not case sensitive.
 - **player**: one connection in a room, with a display name and a number (`player`). Nothing is stored.
 - **seat**: one commander in the battle: `sim.seats[n]`, fighting for `side` (0 west, blue; 1 east, red).
-  A seat's `kind` is `person` (a player), `computer` or `empty`. Today a room has two seats, seat 0 on
-  side 0 and seat 1 on side 1. Nothing in the protocol assumes two: always go by the `seats` list.
+  A seat's `kind` is `person` (a player), `computer` or `empty`. A new room has two seats, seat 0 on
+  side 0 and seat 1 on side 1; the host can add seats to either side (co-op, 2v2, 3v3, 2v1), up to `maxSeats` (6)
+  in all, each side keeping at least one. Always go by the `seats` list. Each seat commands its own units; the
+  seats of a side share its sight, its offensives and (with `points: "shared"`) its points.
+- **spectator**: a player in the room with no seat. They watch one side (`watch`, 0 or 1): they get that side's
+  views and the end, and can give no order, pause or speed vote. Up to `maxSpectators` (4) beyond the seats.
 - **host**: the player who made the room. Only the host changes the settings and the seats.
 
 A room goes through four states: `lobby`, `countdown`, `battle`, `ended`; then it closes.
@@ -68,7 +72,10 @@ Anything sent before hello gets error `hello-first`. `name` is optional here (cr
 
 All settings are optional: `seed` (a whole number from 1; left out = a random one), `speed` (one of
 0.5, 1, 2, 4; default 1), `opponent: "computer"` puts the computer in seat 1 (otherwise seat 1 waits
-for a friend). The maker is the host and sits in seat 0. Answer: `joined`, then `lobby`.
+for a friend), `points` (`"shared"`, the default, or `"separate"`), and `seats`, a whole seat list
+`[{ "side": 0 }, { "side": 0 }, { "side": 1, "kind": "computer" }]` (2 to `maxSeats` seats, each side at least one;
+`kind` `computer` or left out for an empty seat). The maker is the host and sits in the first empty seat. Answer:
+`joined`, then `lobby`.
 
 ### join: join a room by its code
 
@@ -76,17 +83,18 @@ for a friend). The maker is the host and sits in seat 0. Answer: `joined`, then 
 { "type": "join", "code": "K7QF", "name": "Anna" }
 ```
 
-The player takes the first empty seat (a guest: seat 1, east). If there is none they wait in the room
-unseated until the host seats them. Answer: `joined`, then `lobby` to everyone; or an error: `no-room`
+The player takes the first empty seat (a guest: seat 1, east). If there is none they join as a spectator
+(watching the west) until they sit in a seat that comes free or the host seats them. Answer: `joined`, then `lobby` to everyone; or an error: `no-room`
 ("There is no battle with that code"), `started` (the battle has begun), `room-full`, `in-room`.
 
 ### settings (host, lobby only)
 
 ```json
-{ "type": "settings", "seed": 98765, "speed": 2 }
+{ "type": "settings", "seed": 98765, "speed": 2, "points": "separate" }
 ```
 
-Either field may be left out. `"seed": null` asks for a new random seed. Everyone's ready is cleared.
+Any field may be left out. `points`: `shared` (one purse a side, any commander of it spends it) or `separate` (what a
+side earns is split evenly between its seats; each commander spends only their own: `seatPoints` in the views). `"seed": null` asks for a new random seed. Everyone's ready is cleared.
 
 ### seat (host, lobby only): who sits where
 
@@ -99,13 +107,45 @@ Either field may be left out. `"seed": null` asks for a new random seed. Everyon
 `person` moves that player into the seat (out of the one they had, which becomes empty). Swapping sides is
 two of these. Everyone's ready is cleared.
 
+### addSeat, removeSeat (host, lobby only)
+
+```json
+{ "type": "addSeat", "side": 0 }
+{ "type": "removeSeat", "seat": 3 }
+```
+
+`addSeat` adds an empty seat to a side, at the end of the list (error `seats-full` past `maxSeats`). `removeSeat` takes
+a seat away (error `last-seat` if it is its side's last); whoever sat there becomes a spectator, and the seats after
+it move up one (their numbers drop by one). Everyone's ready is cleared.
+
+### sit (lobby only)
+
+```json
+{ "type": "sit", "seat": 2 }
+```
+
+Any player takes an empty seat themselves (leaving the one they had). Error `seat-taken`.
+
+### watch
+
+```json
+{ "type": "watch", "side": 1 }
+```
+
+In the lobby: the player gives up their seat (it stands empty) and will watch that side. In a battle: a spectator
+switches the side they watch; the answer is `{ "type": "watching", "side": 1 }`, and their next view is whole (lay it
+over a fresh copy of the map). A commander cannot leave their seat this way mid-battle (`wrong-state`). Switching
+sides lets a spectator see both sides' secrets during the battle; a spectator commands nothing, so this is allowed,
+but a spectator could tell a player what they saw.
+
 ### ready (lobby only)
 
 ```json
 { "type": "ready", "ready": true }
 ```
 
-When every seat is filled and every person in a seat is connected and ready, the countdown starts. In a
+When every seat is filled and every person in a seat is connected and ready, the countdown starts (spectators
+need not be ready). In a
 room with nobody seated (computer against computer, used by the load test) the host's ready starts it.
 Taking ready back, any seat change or a player leaving during the countdown stops it.
 
@@ -165,6 +205,11 @@ whole reveal. In a lobby (where nobody keeps a seat) an unknown token simply joi
 ("it has ended, or the server restarted"), `bad-token` (no player with that token in that room), `in-use` (the
 player is still connected and `takeOver` was not set).
 
+Orders to a teammate's unit are refused like any other unit not the seat's own (`"why": "Refused"`); a spectator's
+get `"You are not commanding anyone"`. A `planOffensive` may name only the seat's own units; `planHold`, `planGo` and
+`planCancel` work on any plan of the side, whoever laid it (the plan carries `seat`, who laid it). A `buy` with
+separate points pays from the seat's own purse, and the unit belongs to the buyer's seat.
+
 ### pause (battle only)
 
 ```json
@@ -172,7 +217,7 @@ player is still connected and `takeOver` was not set).
 { "type": "pause", "paused": false }
 ```
 
-Each commander has `pauses` pauses a battle (3), each at most `pauseSeconds` (60): the pause then ends by itself.
+Each commander (each seat; spectators cannot pause) has `pauses` pauses a battle (3), each at most `pauseSeconds` (60): the pause then ends by itself.
 The one who paused may end it at any time; another commander once it is `pauseEndableAfter` (15) seconds old. A
 drop pause (below) cannot be ended this way. Refusals are errors carrying the match state: `paused` (already
 paused), `no-pauses`, `too-soon` ("You can end Anna's pause in 9 s."), `waiting` (the battle waits for a dropped
@@ -186,7 +231,7 @@ player). Everyone gets `paused`. Orders while paused are refused.
 ```
 
 A commander asks for another speed (one of the lobby's). It changes only when every commander at their screen
-accepts; if anyone declines, or not all accept within `speedProposalSeconds` (20), it lapses. With nobody else
+(every person in a seat, not the spectators) accepts; if anyone declines, or not all accept within `speedProposalSeconds` (20), it lapses. With nobody else
 connected it changes at once. One request at a time. Everyone gets `speedProposal`, then `speedChanged` or
 `speedProposalEnded`. Errors: `same-speed`, `proposal-open`, `bad-message`.
 
@@ -196,8 +241,8 @@ connected it changes at once. One request at a time. Everyone gets `speedProposa
 { "type": "claimWin" }
 ```
 
-When a player of the other side has been gone `claimWinAfter` seconds (300, counted from their drop), a commander
-may end the battle as their side's win. The `end` says so (`claimed`). Error: `cannot-claim`.
+When every person of the other side has been gone `claimWinAfter` seconds (300, counted from each one's drop), a
+commander may end the battle as their side's win (one of two teammates leaving is not enough). The `end` says so (`claimed`). Error: `cannot-claim`.
 
 ### leave
 
@@ -233,14 +278,17 @@ link); never show it. A `joined` answering a `rejoin` has `"rejoined": true`.
 ### lobby (whenever anything in the lobby changes)
 
 ```json
-{ "type": "lobby", "code": "K7QF", "state": "lobby", "host": 1, "seed": 123456, "speed": 1, "version": "0.8.0-alpha",
+{ "type": "lobby", "code": "K7QF", "state": "lobby", "host": 1, "seed": 123456, "speed": 1, "version": "0.10.0-alpha",
+  "points": "shared", "maxSeats": 6, "maxSpectators": 4,
   "seats": [
     { "seat": 0, "side": 0, "kind": "person", "player": 1, "name": "Brian", "ready": true, "connected": true },
     { "seat": 1, "side": 1, "kind": "person", "player": 2, "name": "Anna", "ready": false, "connected": true }
   ],
-  "players": [ { "id": 1, "name": "Brian", "seat": 0, "ready": true, "connected": true },
-               { "id": 2, "name": "Anna", "seat": 1, "ready": false, "connected": true } ] }
+  "players": [ { "id": 1, "name": "Brian", "seat": 0, "watch": 0, "ready": true, "connected": true },
+               { "id": 2, "name": "Anna", "seat": 1, "watch": 1, "ready": false, "connected": true } ] }
 ```
+
+A player with `"seat": null` is a spectator watching side `watch`.
 
 A computer seat reads `"kind": "computer", "name": "Computer", "ready": true`; an empty one
 `"kind": "empty", "player": null, "name": null`.
@@ -257,7 +305,7 @@ The battle starts `seconds` after the first; the second means the countdown was 
 ### start
 
 ```json
-{ "type": "start", "seed": 123456, "seat": 1, "side": 1, "speed": 1, "ticksPerSecond": 30, "viewsPerSecond": 10,
+{ "type": "start", "seed": 123456, "seat": 1, "side": 1, "watch": null, "points": "shared", "speed": 1, "ticksPerSecond": 30, "viewsPerSecond": 10,
   "version": "0.9.0-alpha", "seats": [ ...as in lobby... ], "rejoined": false, "over": false,
   "rules": { "pauses": 3, "pauseSeconds": 60, "pauseEndableAfter": 15, "speedProposalSeconds": 20, "dropWaitSeconds": 60, "claimWinAfter": 300 },
   "match": { ...the match state, below... } }
@@ -268,10 +316,11 @@ speed (10 at ½x and 1x, 6 at 2x, 3 at 4x); the page eases the men between views
 
 Sent to every player at the same moment. The page makes the static map itself with `Sim.create(seed)` (the
 ground, roads, rivers, woods and towns come from the seed and never change), sets its own seat and side
-from `seat` and `side`, and from then on takes everything that moves from the views. A player not in a
-seat gets `"seat": null, "side": null` and no views (spectators: **milestone 5**).
+from `seat` and `side`, and from then on takes everything that moves from the views. With several seats the copy is
+made with `Sim.create(seed, { seats: seats.map(seat => ({ side: seat.side })), points })`. A spectator gets
+`"seat": null, "side": null, "watch": 0 or 1` and the views of the side it watches.
 
-### view (`viewsPerSecond` a second: 10 at ½x and 1x, fewer at faster speeds; to each connected person in a seat)
+### view (`viewsPerSecond` a second: 10 at ½x and 1x, fewer at faster speeds; to each connected person in a seat and each spectator)
 
 ```json
 { "type": "view", "tick": 1830, "view": { "format": 2, "seq": 412, "side": 1, "time": 61.03, "winner": null, "over": false, "armies": [ ... ], ... } }
@@ -285,7 +334,10 @@ reports that side may know, each with its stable index `i`. When `winner` is set
 The page lays it over its own copy of the map with `Sim.applyView(copy, view)`, where the copy is
 `Sim.create(seed)` made when the battle started. `tick` counts server ticks since the start.
 
-The server keeps a `memory` for each seat (a new `{}` at the start, and again whenever that player connects
+With separate points the view also carries `seatPoints`, one entry a seat: the purse of each seat of this side
+(teammates see each other's), `null` for the enemy's (all of them at the end).
+
+The server keeps a `memory` for each seat (and each spectator) (a new `{}` at the start, and again whenever that player connects
 afresh), so each view leaves out what that player already has:
 
 - `seq` counts the views to this player (laying the same view twice changes nothing).
@@ -354,8 +406,9 @@ again at the next (errors about pauses and speed carry it too). Countdowns are w
 
 Sent once, after the last view, when `sim.winner` is no longer null (`0` west, `1` east, `-1` if
 both armies were destroyed: whatever the sim writes). `stats` is `Sim.battleStats(sim)` for the end
-screen; `reveal` is each side's view with the fog lifted (for a side with a person in it, it goes on from that
-person's own view memory, so the page lays `reveal[mySide]` over its copy like any view). The room closes 60
+screen; `reveal` is each side's view with the fog lifted. Each recipient gets their own: their side's reveal goes on
+from their own view memory (a spectator's: the side they watch), so the page lays `reveal[mySide]` over its copy like
+any view; the other side's is whole. Spectators get the end too. The room closes 60
 seconds later.
 
 ### closed
@@ -376,11 +429,10 @@ battle was lost; battles are not kept through a restart.
 
 `message` is a sentence to show the player. Codes: `version`, `hello-first`, `bad-message` (not JSON, not
 an object, unknown type, no such seat), `rate`, `full`, `no-room`, `started`, `room-full`, `in-room`,
-`not-in-room`, `not-host`, `not-seated`, `wrong-state`, `server`, and for the match rules `bad-token`, `in-use`,
+`not-in-room`, `not-host`, `not-seated`, `wrong-state`, `server`, `seats-full`, `last-seat`, `seat-taken`, and for the match rules `bad-token`, `in-use`,
 `paused`, `no-pauses`, `too-soon`, `waiting`, `same-speed`, `proposal-open`, `cannot-claim`.
 
 ## Later milestones
 
-- **Milestone 5**: several seats a side (2v2, co-op: more entries in `seats`, each seat commanding its own
-  units; `Sim.command` already checks the seat), spectators (players with no seat get a view of both sides
-  or a chosen side, with a delay).
+- Milestone 5 (several seats a side, co-op, 2v2, separate points, spectators) is done (0.10.0-alpha). Not done: a
+  delay on spectators' views, and a lobby choice that stops a spectator switching sides mid-battle.

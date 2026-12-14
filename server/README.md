@@ -54,6 +54,8 @@ server whenever the version changes.
 | `ROOM_IDLE_SECONDS` | 600 | A room nobody does anything in for this long is closed. |
 | `ROOM_END_LINGER_SECONDS` | 60 | A finished battle closes this long after its end. |
 | `COUNTDOWN_SECONDS` | 3 | The countdown once everyone is ready. |
+| `MAX_SEATS` | 6 | Seats in a room, both sides together (co-op, 2v2, 3v3, 2v1...). |
+| `MAX_SPECTATORS` | 4 | People who may be in a room beyond its seats, watching. |
 | `LOG_EVERY_SECONDS` | 60 | How often each battle logs its tick and view numbers. |
 | `TEST_SPEEDS` | none | Tests only: extra speeds a room may use, e.g. `8,16`. |
 | `MEASURE_COMPUTER_VIEWS` | off | Tests only: build (not send) views for computer seats too, to measure their cost. |
@@ -62,7 +64,7 @@ server whenever the version changes.
 | `PAUSE_ENDABLE_AFTER_SECONDS` | 15 | Another player may end someone's pause once it is this old (the one who paused, at any time). |
 | `SPEED_PROPOSAL_SECONDS` | 20 | A speed change asked for mid-battle lapses if not everyone accepts it in this time. |
 | `DROP_WAIT_SECONDS` | 60 | A player drops: the battle waits this long, paused, then the computer takes their seat. |
-| `CLAIM_WIN_AFTER_SECONDS` | 300 | A player gone this long (from the drop) lets the other side claim the win. |
+| `CLAIM_WIN_AFTER_SECONDS` | 300 | When every player of a side has been gone this long (from each drop), the other side may claim the win. |
 
 ## The match rules
 
@@ -83,6 +85,14 @@ Single player keeps its free pause and four speeds; a network battle has these r
   the same; the old connection, if the server still has it, is let go.
 - **The long absence**: 5 minutes after the drop the other side may claim the win (`claimWin`), or keep playing.
 - **The end**: every player gets the stats and the whole field; one who comes back after the end gets them again.
+- **Several commanders a side** (co-op, 2v2...): the host adds and removes seats in the lobby (`addSeat`, `removeSeat`)
+  and picks shared or separate points. The battle is made with `Sim.create(seed, { seats, points })`: each side's
+  starting armies are dealt out between its seats in turn; each seat orders only its own units (`Sim.command`
+  checks), teammates get the same side's view (shared sight), and each computer seat (`AI.create(sim, side, seat)`)
+  works only its own seat's units. Pauses are per seat, speed changes need every seated person at their screen, a
+  drop is handled per seat, and the win can be claimed only when everyone on the other side has gone.
+- **Spectators**: players with no seat get the views of the side they watch (`watch`), with their own view memory,
+  and the end; they cannot order, pause or vote. They may switch sides mid-battle.
 - **Restarts**: battles live in memory only. On SIGINT/SIGTERM (a deploy, or Fly stopping the machine) every room
   is closed with a message saying so; after a crash, a page that tries to rejoin hears there is no such room.
   Either way the page shows "the battle was lost".
@@ -163,6 +173,7 @@ cd server
 node test/two-clients.js        # about 1.5 minutes; GAME_SECONDS=60 for a shorter one
 node test/full-match.js         # a whole match, about a minute (SEED=11 SPEED=16 MAX_GAME_SECONDS=3600 RELOAD_AT=90)
 node test/match-rules.js        # pauses, speed requests, drops, rejoin, claiming the win, restart: about 40 s
+node test/teams.js              # co-op against the computer with a spectator, then 2v2 with separate points: about 5 minutes
 node test/load.js 4 60          # 4 computer-against-computer rooms at 1x for 60 s
 ```
 
@@ -188,6 +199,15 @@ time), a reload mid-match (the seat comes back, the old connection goes, the nex
 other rooms' tokens refused, a drop (the wait, nobody's pauses used, the computer taking over, the clock), coming
 back by the invite link (the computer hands the seat back), the long absence and claiming the win, the end shown
 to a player who comes back after it, and a server restart (rejoining is refused: no such room).
+
+`teams.js` plays two matches with several commanders a side. Co-op: the host builds the seats in the lobby (adds a
+west seat, puts the computer in the east, adds and removes another, is refused taking a side's last seat), two people
+on the west against the computer, and a spectator watching the east. It checks each teammate is dealt two of the
+west's armies and sees the other's, an order to a teammate's army is refused, the spectator gets only the east's
+view and can neither order nor pause, one teammate drops and takes the seat back with the token, and the match runs
+to a winner with no NaN, the end reaching everyone. 2v2 with separate points: four people; a buy is paid from the
+buyer's purse alone (the teammate's is untouched), the side's points are the sum of its purses, the unit bought is
+the buyer's, and no view carries an enemy purse. `ONLY=coop` or `ONLY=2v2` runs one.
 
 `load.js` reports the server's CPU use, milliseconds a tick, and the bytes a second each player would get.
 
