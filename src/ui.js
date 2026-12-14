@@ -25,13 +25,26 @@
   // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
   // everything that goes by mySide, ahead of network play.
   let mySeat = 0, mySide = 0;
-  if (new URLSearchParams(location.search).get('side') === '1') { mySeat = 1; mySide = 1; }
+  const addressSide = new URLSearchParams(location.search).get('side') === '1' ? 1 : 0;
+  if (addressSide === 1) { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
+  // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
+  // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
+  let networkGame = false;
   // Every order the player gives goes through Sim.command in this seat's name, as a network game's will. The view is
   // laid again at once, so what the order changed (a new march, a job queued) shows straight away; a unit or plan the
   // order returns is handed back as the page's own copy of it.
-  function sendOrder(type, unit, fields) {
-    const result = Sim.command(battle, mySeat, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
+  // answer (optional): called with that same result. In single player it is called at once, before sendOrder returns;
+  // in a network game the order goes to the server, sendOrder returns NETWORK_ORDER (taken as "done" by callers that
+  // count refusals) and answer is called when the server's ack comes back (ui/lobby.js, sendNetworkOrder).
+  function sendOrder(type, unit, fields, answer) {
+    const order = Object.assign({ type, unit: unit ? unit.id : undefined }, fields);
+    if (networkGame) { sendNetworkOrder(order, unit, answer); return NETWORK_ORDER; }
+    const result = shownResult(Sim.command(battle, mySeat, order));
+    if (answer) answer(result);
+    return result;
+  }
+  function shownResult(result) {
     if (!result) return result;
     refreshShown(true);
     if (result.plan && result.plan.id != null) return Object.assign({}, result, { plan: sim.plans.find(plan => plan.id === result.plan.id) || null });
@@ -61,12 +74,23 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  function newGame(seed) {
+  // network: { seat, side } for a network game (the server runs it), else a battle against the computer here.
+  function newGame(seed, network) {
+    if (networkGame && !network) leaveNetworkGame();
     mapSeed = seed;
-    battle = Sim.create(mapSeed);
-    ai = AI.create(battle, enemySide());
-    sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
-    refreshShown(true);
+    if (network) {
+      // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
+      // view will be), so nothing of the enemy shows before the server's views come in.
+      networkGame = true; mySeat = network.seat; mySide = network.side;
+      battle = null; ai = null; viewMemory = {}; viewAt = -1;
+      sim = Sim.create(mapSeed);
+      Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
+    } else {
+      battle = Sim.create(mapSeed);
+      ai = AI.create(battle, enemySide());
+      sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
+      refreshShown(true);
+    }
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
     vision = null; visionAt = -1; spottedIds.clear(); ruinsSeen.clear(); townPaths.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Map(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();
@@ -1697,10 +1721,39 @@
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
   // The view carries only the events this side may know of: its own, and the enemy's it witnessed (sim/view.js).
   function logEvent(ev) {
-    const text = (ev.plain ? '' : ev.side === mySide ? 'your ' : 'enemy ') + ev.text;
+    const { text, big } = eventText(ev);
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
-    addLog(ev.side, text, { cls: ev.big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
-    if (ev.big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
+    addLog(ev.side, text, { cls: big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
+    if (big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
+  }
+  // An event as the player at this screen should read it. The battle writes each event from the point of view of the
+  // side it happened to ("1st Scout is strafing an enemy column"), and a few offensive ones from the west's ("offensive
+  // planned against your 3rd Army" when the east plans it). Here it gets "your" or "enemy" in front, and its own
+  // "enemy" words turned round when it is the other side's event ("enemy 1st Scout is strafing your column").
+  // The battle's own text stays as it is, so nothing the battle keeps changes.
+  const OWNER_BIG = /^zero hour:|the offensive has broken in$|before zero hour: the offensive goes on|halted short of enemy infantry/;
+  function eventText(ev) {
+    let text = ev.text;
+    const own = ev.side === mySide;
+    // The offensive events were written for the west: on the east's own events, "your" target means the enemy's.
+    if (ev.side === 1 && ev.secret) text = text.replace(/^(offensive planned against|offensive against|barrage has opened on|countdown has started against) your /, '$1 enemy ').replace(/^your (.+ (has been driven from its trench|before zero hour))/, 'enemy $1');
+    // Flagged for the west only (big: side === 0): big for whoever owns it.
+    const big = OWNER_BIG.test(text) ? own : !!ev.big;
+    if (ev.plain) return { text, big };
+    text = text.replace(/^a (shell convoy for )/, '$1');
+    if (own) return { text: (/^(enemy |zero hour)/.test(text) ? '' : 'your ') + text, big };
+    // The other side's event: its "enemy" is the player at this screen.
+    if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
+    else text = 'enemy ' + text;
+    text = text.replace(/ lost (.+) to the enemy$/, ' lost $1 to you')
+      .replace(/\b(?:an|the) enemy (guns|trench|line|column|shell convoy|supply train)\b/g, 'your $1')
+      .replace(/ from (\d+) enemy batteries/, ' from $1 of your batteries')
+      .replace(/\benemy (infantry|batteries|trench)\b/g, 'your $1')
+      .replace(/ \(([^()]+) ahead\)$/, ' (your $1 ahead)')
+      .replace(/\bthe enemy behind it\b/, 'your troops behind it')
+      .replace(/\bthe enemy\b/g, 'your troops')
+      .replace(/^enemy (.+) has been lost to your troops$/, 'the enemy has lost the $1 to you');      // a town or depot
+    return { text, big };
   }
   // New warnings go in the log once (again only after a quiet spell) and pop up briefly.
   function checkAlerts() {
@@ -1861,9 +1914,15 @@
   // (12-08) Storm of steel for the selected batteries.
   function cmdStorm() {
     const guns = selectedGuns(); if (!guns.length) { toast('Select a deployed battery first.'); return; }
-    const started = guns.filter(gun => sendOrder('gunStorm', gun));
-    if (started.length) toast(started.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
-    else toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    const storming = [];
+    let answers = 0;
+    // Each battery's answer comes at once in single player, or from the server in a network game.
+    const answered = () => {
+      if (++answers < guns.length) return;
+      if (storming.length) toast(storming.map(gun => gun.name).join(', ') + ': storm of steel for ' + C.STORM_TIME + ' s.');
+      else if (!networkGame) toast('No storm: ' + Sim.cantStorm(sim, guns[0]) + '.');
+    };
+    for (const gun of guns) sendOrder('gunStorm', gun, null, done => { if (done) storming.push(gun); answered(); });
     refreshPanel();
   }
   function selectedGuns() { return sim.guns.filter(gun => gun.alive && gun.side === mySide && selected.has(gun.id)); }
@@ -2036,6 +2095,7 @@
       // An attack on a battery follows it if it moves off.
       const moved = sendOrder('orderMove', army, { x: targetX, y: targetY, digIn, follow: foe && foe.gun ? foe.id : null });
       if (!moved) blocked++;
+      else if (foe && moved === NETWORK_ORDER) attackWanted.set(army.id, { before: army.order, at: performance.now() });   // marked when the new order shows
       else if (foe && army.order) attackOrders.add(army.order);
     }
     if (blocked === armies.length && !armies.some(army => army.charge)) addMarker('no', wx, wy);
@@ -2114,7 +2174,7 @@
     for (const [id, stops] of queue) {
       const army = sim.armies.find(other => other.id === id);
       if (!army || !army.alive || army.charge || army.entrenched || army.digging || !stops.length) { queue.delete(id); continue; }
-      if (army.order) continue;
+      if (army.order || (networkGame && orderPending(id))) continue;
       if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(mySide, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
       const nextStop = stops.shift();
       sendOrder('orderMove', army, { x: nextStop.x, y: nextStop.y, digIn: nextStop.dig });
@@ -2150,6 +2210,7 @@
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
     else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
+    else if (started && paused && networkGame && $('end').hidden) { html = '<b>PAUSED</b>' + (pausedBy ? 'by ' + escapeText(pausedBy) + ' · ' : '') + 'Space or Resume to carry on · orders wait until then'; cls = 'paused'; }
     else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html; el.className = cls;
@@ -2215,9 +2276,10 @@
   }
   // Reshape a trench, and say so when an end snapped onto another of your trenches.
   function shapeTrench(army, shape) {
-    const result = sendOrder('shapeTo', army, { points: shape });
-    if (!result) { toast(NO_SHAPE); return; }
-    if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
+    sendOrder('shapeTo', army, { points: shape }, result => {
+      if (!result) { if (!networkGame) toast(NO_SHAPE); return; }     // a network refusal says so itself
+      if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
+    });
   }
   function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { sendOrder('halt', army); queue.delete(army.id); }); selectedGuns().forEach(gun => sendOrder('gunHalt', gun)); refreshPanel(); }
   // FILE ui/store.js : the store panel, buying, and quick orders for guns and aircraft.
@@ -2247,9 +2309,10 @@
   function buyItem(item) {
     const why = Sim.cantBuy(sim, mySide, item);
     if (why) { toast(why + '. You earn a point for every 10 enemy troops killed.'); return; }
-    const unit = sendOrder('buy', null, { item });
-    if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
-    refreshPanel(); refreshBar(); refreshStore();
+    sendOrder('buy', null, { item }, unit => {
+      if (unit) { selected.clear(); selected.add(unit.id); inspected = null; }
+      refreshPanel(); refreshBar(); refreshStore();
+    });
   }
   function cmdHome() { leavePlan(selectedPlanes()); selectedPlanes().forEach(plane => sendOrder('planeHome', plane)); refreshPanel(); }
   // Point the selected deployed batteries at an enemy army, an enemy battery or a spot on the map.
@@ -2378,10 +2441,13 @@
   function planConfirm() {
     if (!draft) return;
     const target = planTarget(); if (!target) { toast('Pick the target first: click an enemy trench.'); return; }
-    const result = sendOrder('planOffensive', null, { spec: draft });
-    if (!result.ok) { toast(result.why + '.'); return; }
-    $('planReport').hidden = true; reportHide = 0;
-    draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
+    const sentDraft = draft;
+    sendOrder('planOffensive', null, { spec: draft }, result => {
+      if (!result.ok) { toast(result.why + '.'); return; }
+      if (draft !== sentDraft) return;            // a network answer, after the player moved on
+      $('planReport').hidden = true; reportHide = 0;
+      draft = null; arm(null); refreshPlanPanel(); refreshPlanBar();
+    });
   }
   // Each unit of the draft with its role, and why it cannot take part if it cannot.
   function draftRows() {
@@ -2457,7 +2523,7 @@
   function planCmd(command, id) {
     const plan = id != null ? Sim.planById(sim, id) : Sim.plansOf(sim, mySide)[0]; if (!plan || plan.side !== mySide) return;
     if (command === 'hold') { sendOrder('planHold', null, { plan: plan.id }); toast(plan.held ? 'Countdown held. The guns keep up a slow fire.' : 'Countdown running again.'); }
-    else if (command === 'go') { if (sendOrder('planGo', null, { plan: plan.id })) toast('Zero hour now: the assault armies go without their full rehearsal.'); }
+    else if (command === 'go') sendOrder('planGo', null, { plan: plan.id }, done => { if (done) toast('Zero hour now: the assault armies go without their full rehearsal.'); });
     else if (command === 'off') sendOrder('planCancel', null, { plan: plan.id });
     refreshPlanBar();
   }
@@ -3012,13 +3078,16 @@
   }
   $('keysBtn').addEventListener('click', () => toggleKeys());
   $('keysClose').addEventListener('click', () => toggleKeys(false));
-  function setSpeed(level) { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
-  function setPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
+  // In a network game the host set the speed in the lobby, and only the server pauses (ui/lobby.js, togglePause).
+  const networkSpeedNote = () => toast('The host set this battle\'s speed (' + speedLabel(SPEEDS[speedIndex]) + ') in the lobby.');
+  function setSpeed(level) { if (networkGame) { networkSpeedNote(); return; } speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, level)); refreshBar(); }
+  function setPaused(isPaused) { if (networkGame) return; showPaused(isPaused); }
+  function showPaused(isPaused) { paused = isPaused; refreshBar(); refreshBanner(); }
   // A battle always opens paused, so the player can look the field over first. Back from the help, it carries on.
   function start() { const firstTime = !started; started = true; introSeen = true; $('intro').hidden = true; $('newgame').hidden = true; setPaused(firstTime ? true : false); canvas.focus(); }
   $('start').addEventListener('click', start);
-  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started) setPaused(!paused); });
-  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { speedIndex = Number(el.dataset.speed); refreshBar(); }));
+  $('pause').addEventListener('click', () => { if (!$('newgame').hidden) playShownMap(true); else if (started && $('lobby').hidden) togglePause(); });
+  document.querySelectorAll('[data-speed]').forEach(el => el.addEventListener('click', () => { if (networkGame) { networkSpeedNote(); return; } speedIndex = Number(el.dataset.speed); refreshBar(); }));
   $('entrench').addEventListener('click', cmdEntrench);
   $('halt').addEventListener('click', cmdHalt);
   $('marchDig').addEventListener('click', () => arm('dig'));
@@ -3070,7 +3139,8 @@
     const k = e.key.toLowerCase();
     if (!$('saveMap').hidden) { if (k === 'escape') closeSaveCard(); return; }
     if (!$('newgame').hidden) { if (k === ' ') { e.preventDefault(); playShownMap(true); } return; }   // Space fights on the map shown
-    if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else setPaused(!paused); return; }
+    if (!$('lobby').hidden) return;                          // the lobby card: no battle keys behind it
+    if (k === ' ') { e.preventDefault(); if (!started) start(); else if (!$('intro').hidden) start(); else togglePause(); return; }
     if (!started || !$('intro').hidden) return;              // no orders from behind the help page
     const digit = /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : /^Numpad[1-9]$/.test(e.code) ? Number(e.code.slice(6)) : 0;
     if (armed === 'plan' && draft && digit >= 1 && digit <= 3 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { planBarrage(BARRAGE_KEYS[digit - 1]); return; }
@@ -3138,6 +3208,436 @@
   window.addEventListener('keyup', e => heldKeys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => heldKeys.clear());
 
+  // FILE ui/net.js : the network client: talks to the game server (server/PROTOCOL.md). ui/lobby.js uses it to play
+  // a friend; single player never touches it.
+  /* ---------- network client ---------- */
+
+  // One connection to the game server. Usage:
+  //   Net.on.lobby = state => ...; Net.on.start = (seed, seat, side, message) => ...; Net.on.view = view => ...
+  //   await Net.connect(Net.serverAddress()); Net.createRoom('Brian', { speed: 1 }) or Net.joinRoom('K7QF', 'Anna');
+  //   Net.setReady(true); Net.sendOrder({ type: 'orderMove', unit: 12, x: 900, y: 640 }).then(ack => ack.ok || ...);
+  // Every callback is optional. The server decides everything; this only sends requests and passes on answers.
+  const Net = (() => {
+    // Where the server is: ?server=wss://... in the address, else the deployed server (not deployed yet).
+    const DEFAULT_SERVER = '';
+    const on = { welcome: null, joined: null, lobby: null, countdown: null, start: null, view: null, ack: null, paused: null, seatLeft: null, end: null, closed: null, error: null, close: null };
+    let socket = null, nextOrderId = 1, joined = null;
+    const waitingAcks = new Map();          // order id -> resolve function
+    const call = (name, ...args) => { const handler = on[name]; if (typeof handler === 'function') { try { handler(...args); } catch (problem) { console.error('Net.on.' + name + ' failed', problem); } } };
+
+    function serverAddress() {
+      const given = new URLSearchParams(location.search).get('server');
+      if (!given) return DEFAULT_SERVER;
+      return /^wss?:\/\//.test(given) ? given : (given.startsWith('localhost') || given.startsWith('127.') ? 'ws://' : 'wss://') + given;
+    }
+    // The link a host sends to a friend: this page with ?room=CODE (and ?server= when one was given).
+    function inviteLink(code) {
+      const address = new URL(location.href), server = new URLSearchParams(location.search).get('server');
+      // Written out by hand so the link stays readable: ?room=K7QF&server=localhost:8080, not localhost%3A8080.
+      const readable = text => encodeURIComponent(text).replace(/%3A/gi, ':').replace(/%2F/gi, '/');
+      address.search = '?room=' + readable(code) + (server ? '&server=' + readable(server) : '');
+      address.hash = '';
+      return address.toString();
+    }
+    const roomFromAddress = () => (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || null;
+
+    function send(message) {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify(message));
+      return true;
+    }
+
+    // Opens the connection and says hello with this page's version. Resolves on the server's welcome;
+    // rejects on a version mismatch (the error callback gets { code: 'version', message }) or a failed connection.
+    function connect(serverUrl) {
+      close();
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const settle = (ok, value) => { if (!settled) { settled = true; (ok ? resolve : reject)(value); } };
+        try { socket = new WebSocket(serverUrl); } catch (problem) { return settle(false, problem); }
+        const thisSocket = socket;
+        socket.onopen = () => send({ type: 'hello', version: window.GAME_VERSION, name: null });
+        socket.onmessage = event => {
+          if (socket !== thisSocket) return;          // an old connection's last words
+          let message;
+          try { message = JSON.parse(event.data); } catch (problem) { return; }
+          if (message.type === 'welcome') { settle(true, message); call('welcome', message); return; }
+          if (message.type === 'error' && !settled) settle(false, message);
+          receive(message);
+        };
+        socket.onclose = event => {
+          // A socket this page closed itself (close(), or a new connect()) says nothing more.
+          const current = socket === thisSocket;
+          if (!current) return settle(false, { code: 'closed', message: 'Closed' });
+          socket = null;
+          for (const resolveAck of waitingAcks.values()) resolveAck({ ok: false, why: 'Lost the connection to the server' });
+          waitingAcks.clear();
+          settle(false, { code: 'closed', message: 'Could not reach the game server' });
+          call('close', { code: event.code, reason: event.reason });
+        };
+      });
+    }
+
+    function receive(message) {
+      switch (message.type) {
+        case 'joined': joined = message; return call('joined', message);
+        case 'lobby': return call('lobby', message);
+        case 'countdown': return call('countdown', message.seconds);
+        case 'start': return call('start', message.seed, message.seat, message.side, message);
+        case 'view': return call('view', message.view, message.tick);
+        case 'ack': {
+          const resolveAck = waitingAcks.get(message.id);
+          if (resolveAck) { waitingAcks.delete(message.id); resolveAck({ ok: message.ok, why: message.why || null, answer: message.answer || null }); }
+          return call('ack', message);
+        }
+        case 'paused': return call('paused', message.paused, message.by, message);
+        case 'seatLeft': return call('seatLeft', message);
+        case 'end': return call('end', message);
+        case 'closed': return call('closed', message.why);
+        case 'error': return call('error', message);
+      }
+    }
+
+    // Lobby requests. The answer comes back as a lobby message (or an error).
+    const createRoom = (name, settings) => send({ type: 'create', name, settings: settings || {} });
+    const joinRoom = (code, name) => send({ type: 'join', code, name });
+    const setReady = ready => send({ type: 'ready', ready: ready !== false });
+    // Host only: seed (a number, or null for a random one) and speed.
+    const setSettings = settings => send(Object.assign({ type: 'settings' }, settings));
+    // Host only: who sits in a seat. kind: 'person' (with player: their id), 'computer' or 'empty'.
+    const setSeat = (seat, kind, player) => send({ type: 'seat', seat, kind, player });
+    const setPaused = paused => send({ type: 'pause', paused: !!paused });
+    const leave = () => send({ type: 'leave' });
+
+    // An order, as plain data: { type, unit: id, ...fields } (the same shape Sim.command takes).
+    // Returns a promise of the server's answer: { ok, why, answer } (answer: what the order made, see PROTOCOL.md).
+    function sendOrder(order) {
+      const id = nextOrderId++;
+      return new Promise(resolve => {
+        if (!send({ type: 'order', id, order })) return resolve({ ok: false, why: 'Not connected to the server' });
+        waitingAcks.set(id, resolve);
+      });
+    }
+
+    function close() {
+      if (socket) { const old = socket; socket = null; try { old.close(); } catch (problem) { /* already closed */ } }
+      for (const resolveAck of waitingAcks.values()) resolveAck({ ok: false, why: 'Not connected to the server' });
+      waitingAcks.clear();
+      joined = null;
+    }
+
+    return { on, connect, createRoom, joinRoom, setReady, setSettings, setSeat, setPaused, leave, sendOrder, close, serverAddress, inviteLink, roomFromAddress,
+      get connected() { return !!socket && socket.readyState === WebSocket.OPEN; }, get joined() { return joined; } };
+  })();
+
+  // FILE ui/lobby.js : playing a friend over the game server (server/PROTOCOL.md): the lobby card (name, invite link,
+  // sides, map, speed, ready, countdown), and a network game's views, orders, pause and end. ui/net.js is the wire.
+  /* ---------- playing a friend ---------- */
+
+  // What sendOrder returns in a network game: the order has gone to the server and its answer comes later. Callers that
+  // count refusals take it as done; the page says so if the server refuses (refusedOrder).
+  const NETWORK_ORDER = Object.freeze({ network: true });
+  const PLAYER_NAME_KEY = 'empireOfTheInfantry.playerName';     // localStorage: the name typed last time
+  const ROOM_KEY = 'empireOfTheInfantry.room';                  // sessionStorage: { code, token } to take a seat back (milestone 4)
+  let lobbyRoom = null;          // the newest lobby message from the server
+  let myPlayerId = null;         // this page's player number in the room
+  let joiningCode = null;        // the room code from an invite link, until joined
+  let countdownTicker = null;
+  let networkEnded = false;      // the server has sent the end of the battle
+  let pausedBy = '';             // who paused a network battle
+  let leavingOnPurpose = false;  // this page closed the connection itself: no "connection lost"
+  const ordersWaiting = new Map();   // unit id -> orders sent for it and not yet answered
+  const answeredSince = new Set();   // unit ids whose orders were answered after the newest view (it may not show them yet)
+  const attackWanted = new Map();    // army id -> { before: its order when an attack was sent, at }: marks the new order as an attack
+
+  /* the orders of a network game */
+  function sendNetworkOrder(order, unit, answer) {
+    const unitId = order.unit;
+    if (unitId != null) ordersWaiting.set(unitId, (ordersWaiting.get(unitId) || 0) + 1);
+    Net.sendOrder(order).then(ack => {
+      if (!networkGame) return;                    // left the battle since
+      if (unitId != null) {
+        const left = (ordersWaiting.get(unitId) || 1) - 1;
+        if (left > 0) ordersWaiting.set(unitId, left); else ordersWaiting.delete(unitId);
+        answeredSince.add(unitId);
+      }
+      if (!ack.ok) refusedOrder(order, unit, ack.why);
+      if (answer) answer(ack.ok ? networkResult(order, ack.answer || {}) : order.type === 'planOffensive' ? { ok: false, why: ack.why || 'Refused' } : false);
+    });
+  }
+  // An order for this unit is on its way, or answered but not yet in a view: waypoint queues wait for it.
+  const orderPending = id => ordersWaiting.has(id) || answeredSince.has(id);
+  // The server's answer as the page's own result: the unit bought, the plan made, the trenches joined.
+  function networkResult(order, answer) {
+    if (order.type === 'planOffensive') return { ok: true, plan: answer.plan != null ? sim.plans.find(plan => plan.id === answer.plan) || null : null };
+    if (order.type === 'shapeTo') return { joins: (answer.joins || []).map(name => ({ name })) };
+    if (answer.unit != null) return [...sim.armies, ...sim.guns, ...sim.planes].find(other => other.id === answer.unit) || { id: answer.unit };
+    return true;
+  }
+  // Why the server turned an order down, said the way single player says it.
+  const REFUSED_TEXT = {
+    orderMove: unit => (unit ? unit.name : 'That army') + ' cannot move now. An entrenched army must leave its trench first.',
+    orderOccupy: unit => (unit ? unit.name : 'That army') + ' cannot move into that trench now. Leave the trenches first.',
+    charge: () => 'That army cannot charge now. It needs an enemy close enough (troops or guns within ' + C.OPEN_CHARGE_RANGE + ' in the open, ' + C.CHARGE_RANGE + ' from a trench) and no charge already under way.',
+    retreat: () => 'That army cannot retreat now: it is charging, or already running.',
+    shapeTo: () => NO_SHAPE,
+    gunStorm: unit => 'No storm' + (unit && Sim.cantStorm(sim, unit) ? ': ' + Sim.cantStorm(sim, unit) : '') + '.',
+    planGo: () => 'Zero hour cannot be brought forward now.',
+    gunMove: unit => (unit ? unit.name : 'That battery') + ' cannot move there.',
+    planeTo: unit => (unit ? unit.name : 'That aircraft') + ' cannot fly there now.',
+    engineerJob: unit => (unit ? unit.name : 'The engineers') + ' cannot do that job there.',
+    queueJob: unit => (unit ? unit.name : 'The engineers') + ' cannot queue that job there.',
+    fortify: () => 'That trench cannot be fortified now.',
+  };
+  function refusedOrder(order, unit, why) {
+    if (order.type === 'planOffensive' || order.type === 'buy') { if (order.type === 'buy' && why) toast(sentence(why)); return; }   // their own callers say why
+    if (why && why !== 'Refused') { toast(sentence(why)); return; }
+    if (REFUSED_TEXT[order.type]) toast(REFUSED_TEXT[order.type](unit));
+  }
+  const sentence = text => { const words = String(text); return /[.!?]$/.test(words) ? words : words + '.'; };
+
+  /* the lobby card */
+  const savedName = () => { try { return localStorage.getItem(PLAYER_NAME_KEY) || ''; } catch (err) { return ''; } };
+  const saveName = name => { try { localStorage.setItem(PLAYER_NAME_KEY, name); } catch (err) { /* private browsing: the name is just not kept */ } };
+  const lobbyError = text => { $('lbError').textContent = text || ''; };
+  const lobbyStatus = text => { $('lbStatus').textContent = text || ''; };
+  const SIDE_NAME = ['West (blue)', 'East (red)'];
+
+  // inviteCode: the room code from an invite link, or null to make a new room.
+  function openLobby(inviteCode) {
+    setPaused(true);
+    toggleStats(false); toggleKeys(false); toggleStore(false);
+    $('newgame').hidden = true; $('intro').hidden = true; $('end').hidden = true; $('saveMap').hidden = true;
+    $('lobby').hidden = false;
+    joiningCode = inviteCode || null;
+    showRoom(false); lobbyError(''); lobbyStatus('');
+    $('lbName').value = savedName();
+    $('lbGo').textContent = joiningCode ? 'Join the battle' : 'Make a room';
+    $('lbAbout').textContent = joiningCode
+      ? 'A friend has invited you to a battle (room ' + joiningCode + '). Type your name and join.'
+      : 'Make a room, then send the invite link to a friend. You fight on the map behind this card; you can change it in the room.';
+    const canConnect = !!Net.serverAddress();
+    $('lbGo').disabled = !canConnect;
+    if (!canConnect) lobbyError('Network play is not available yet: there is no game server to connect to. To try it, run the server on your computer (see server/README.md) and open this page with ?server=localhost:8080 at the end of its address.');
+    refreshBanner();
+    if (canConnect && !matchMedia('(pointer: coarse)').matches) $('lbName').focus();
+  }
+  function showRoom(inRoom) {
+    $('lbNameForm').hidden = inRoom; $('lbRoom').hidden = !inRoom;
+    if (!inRoom) { $('lbCountdown').hidden = true; clearInterval(countdownTicker); }
+  }
+  async function lobbyGo() {
+    const name = $('lbName').value.replace(/\s+/g, ' ').trim();
+    if (!name) { lobbyError('Type your name first.'); $('lbName').focus(); return; }
+    saveName(name); lobbyError(''); lobbyStatus('Connecting to the game server…');
+    $('lbGo').disabled = true;
+    try {
+      leavingOnPurpose = true;
+      await Net.connect(Net.serverAddress());
+    } catch (problem) {
+      $('lbGo').disabled = false; lobbyStatus('');
+      lobbyError(problem && problem.code === 'version' ? problem.message : 'Could not reach the game server. Check that it is running, and the address after ?server=.');
+      return;
+    } finally { leavingOnPurpose = false; }
+    lobbyStatus(joiningCode ? 'Joining…' : 'Making the room…');
+    if (joiningCode) Net.joinRoom(joiningCode, name); else Net.createRoom(name, { seed: mapSeed, speed: 1 });
+  }
+  function leaveLobby() {
+    leavingOnPurpose = true;
+    Net.leave(); Net.close();
+    leavingOnPurpose = false;
+    lobbyRoom = null; myPlayerId = null; joiningCode = null;
+    try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
+    $('lobby').hidden = true; showRoom(false);
+    dropRoomFromAddress();
+    if (mySide !== addressSide) { mySeat = addressSide; mySide = addressSide; newGame(mapSeed); }
+    openNewGame();
+  }
+  // Once in a room (or out of it), a reload should not join it again: ?room= leaves the address (?server= stays).
+  function dropRoomFromAddress() {
+    try { const address = new URL(location.href); if (address.searchParams.has('room')) { address.searchParams.delete('room'); history.replaceState(null, '', address.toString()); } } catch (err) { /* a page opened from a file may refuse */ }
+  }
+
+  function showLobby(room) {
+    lobbyRoom = room;
+    const me = room.players.find(player => player.id === myPlayerId) || null, host = room.host === myPlayerId, inLobby = room.state === 'lobby' || room.state === 'countdown';
+    $('lbCode').textContent = room.code;
+    $('lbSeats').innerHTML = room.seats.map(seat => {
+      const who = seat.kind === 'computer' ? 'The computer' : seat.kind === 'empty' ? '<i>Waiting for a friend to open the link…</i>' : escapeText(seat.name) + (seat.player === myPlayerId ? ' (you)' : '');
+      const state = seat.kind === 'person' ? (!seat.connected ? '<span class="off">not connected</span>' : seat.ready ? '<span class="ok">ready</span>' : '<span class="wait">not ready</span>') : seat.kind === 'computer' ? '<span class="ok">ready</span>' : '';
+      return '<li class="side' + seat.side + '"><b>' + SIDE_NAME[seat.side] + '</b><span class="who">' + who + '</span>' + state + '</li>';
+    }).join('');
+    $('lbHost').hidden = !host;
+    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · the host picks the map, the speed and the sides';
+    $('lbSeed').textContent = room.seed;
+    document.querySelectorAll('[data-lbspeed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.lbspeed) === room.speed));
+    const friendSeated = room.seats.some(seat => seat.kind === 'person' && seat.player !== myPlayerId);
+    $('lbComputer').checked = room.seats.some(seat => seat.kind === 'computer');
+    $('lbComputer').disabled = friendSeated;
+    $('lbComputerLabel').title = friendSeated ? 'Your friend has joined: they are your opponent.' : '';
+    const seated = !!(me && me.seat != null);
+    $('lbReady').disabled = !seated || !inLobby;
+    $('lbReady').textContent = me && me.ready ? 'Not ready' : 'Ready';
+    $('lbReady').setAttribute('aria-pressed', !!(me && me.ready));
+    const waiting = room.seats.filter(seat => seat.kind === 'empty').length ? 'Waiting for your friend to open the invite link.'
+      : room.seats.some(seat => seat.kind === 'person' && !seat.ready) ? 'The battle starts when everyone is ready.' : '';
+    if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You are watching from the side: the host can seat you.');
+    // Both players look at the room's map behind the card, from the side each will fight for.
+    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : addressSide;
+    if (room.seed !== mapSeed || side !== mySide) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
+  }
+  const speedLabel = speed => (speed === 0.5 ? '½' : speed) + '×';
+
+  function swapSides() {
+    const seats = lobbyRoom && lobbyRoom.seats; if (!seats || seats.length !== 2) return;
+    const [first, second] = seats;
+    if (first.kind === 'person' && second.kind === 'person') { Net.setSeat(0, 'person', second.player); Net.setSeat(1, 'person', first.player); return; }
+    const personSeat = seats.find(seat => seat.kind === 'person'); if (!personSeat) return;
+    const otherSeat = seats.find(seat => seat !== personSeat), otherKind = otherSeat.kind;
+    Net.setSeat(otherSeat.seat, 'person', personSeat.player);
+    Net.setSeat(personSeat.seat, otherKind);
+  }
+  function setComputerOpponent(on) {
+    const seats = lobbyRoom && lobbyRoom.seats; if (!seats) return;
+    if (on) { const free = seats.find(seat => seat.kind === 'empty'); if (free) Net.setSeat(free.seat, 'computer'); }
+    else for (const seat of seats) if (seat.kind === 'computer') Net.setSeat(seat.seat, 'empty');
+  }
+  function showCountdown(seconds) {
+    clearInterval(countdownTicker);
+    const el = $('lbCountdown');
+    if (seconds == null) { el.hidden = true; lobbyStatus('The countdown was called off.'); return; }
+    let left = seconds;
+    el.hidden = false; el.textContent = left;
+    lobbyStatus('The battle is about to begin…');
+    countdownTicker = setInterval(() => { left--; if (left <= 0) { clearInterval(countdownTicker); el.textContent = 'Go'; } else el.textContent = left; }, 1000);
+  }
+
+  /* a network battle */
+  function startNetworkBattle(seed, seat, side, message) {
+    clearInterval(countdownTicker);
+    if (seat == null || side == null) { lobbyError('The battle has begun without you in a seat (watching a battle comes later).'); return; }
+    $('lobby').hidden = true; showRoom(false); $('newgame').hidden = true; $('intro').hidden = true; $('end').hidden = true;
+    dropRoomFromAddress();
+    networkEnded = false; pausedBy = ''; ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
+    newGame(seed, { seat, side });
+    started = true; introSeen = true;
+    const speedAt = SPEEDS.indexOf(message.speed); if (speedAt >= 0) speedIndex = speedAt;
+    showPaused(false);
+    const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
+    toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.', side === 0 ? 'blue' : 'red');
+    refreshBar(); refreshBanner(); canvas.focus();
+  }
+  function takeView(view) {
+    if (!networkGame || networkEnded) return;
+    Sim.applyView(sim, view);
+    answeredSince.clear();
+    const now = performance.now();
+    for (const [id, wanted] of attackWanted) {
+      const army = sim.armies.find(other => other.id === id);
+      if (army && army.order && army.order !== wanted.before) { attackOrders.add(army.order); attackWanted.delete(id); }
+      else if (!army || now - wanted.at > 3000) attackWanted.delete(id);
+    }
+    if (!paused) runQueues();
+  }
+  function endNetworkBattle(message) {
+    if (!networkGame || networkEnded) return;
+    const reveal = message.reveal && message.reveal[mySide];
+    if (reveal) Sim.applyView(sim, reveal);
+    if (sim.winner === null) sim.winner = message.winner;
+    networkEnded = true; showPaused(true);
+    endGame();
+  }
+  // The battle is gone for this page (the connection dropped, or the server closed the room).
+  function lostBattle(why) {
+    if (!networkGame || networkEnded) return;
+    networkEnded = true; showPaused(true);
+    $('endTitle').textContent = 'Connection lost';
+    $('endBody').textContent = why + ' The battle may go on on the server, but this page can no longer follow it (taking your seat back comes in a later version).';
+    $('endStats').innerHTML = ''; $('endSame').hidden = true;
+    $('end').hidden = false; refreshBar(); refreshBanner();
+  }
+  // Out of the network game, back to a battle against the computer on this page.
+  function leaveNetworkGame() {
+    leavingOnPurpose = true;
+    Net.leave(); Net.close();
+    leavingOnPurpose = false;
+    networkGame = false; networkEnded = false; pausedBy = '';
+    mySeat = addressSide; mySide = addressSide;
+    lobbyRoom = null; myPlayerId = null;
+    ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
+    paused = true; $('endSame').hidden = false;
+  }
+  // Pause and resume: in a network game a request to the server, which tells everyone.
+  function togglePause() {
+    if (!networkGame) { setPaused(!paused); return; }
+    if (networkEnded) return;
+    Net.setPaused(!paused);
+  }
+
+  /* what the server says */
+  Net.on.joined = joined => {
+    myPlayerId = joined.player; joiningCode = null;
+    try { sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code: joined.code, token: joined.token, player: joined.player })); } catch (err) { /* not kept: rejoining is milestone 4 */ }
+    $('lbLink').value = Net.inviteLink(joined.code);
+    $('lbAbout').textContent = joined.host ? 'Send the invite link to your friend. When you are both ready, the battle starts.' : 'You are in. Press Ready when you are.';
+    dropRoomFromAddress();
+    lobbyError(''); showRoom(true);
+  };
+  Net.on.lobby = room => { if (!$('lobby').hidden) showLobby(room); else lobbyRoom = room; };
+  Net.on.countdown = seconds => { if (!$('lobby').hidden) showCountdown(seconds); };
+  Net.on.start = (seed, seat, side, message) => startNetworkBattle(seed, seat, side, message);
+  Net.on.view = view => takeView(view);
+  Net.on.paused = (isPaused, by) => {
+    if (!networkGame) return;
+    pausedBy = by || '';
+    showPaused(isPaused);
+    toast((isPaused ? 'Paused by ' : 'Resumed by ') + escapeText(pausedBy || 'a player') + '.', 'blue');
+  };
+  Net.on.seatLeft = message => { if (networkGame) toast(escapeText(message.name || 'A player') + ' has left the battle. Their units stand where they are.', 'red'); };
+  Net.on.end = message => endNetworkBattle(message);
+  Net.on.closed = why => {
+    if (networkGame) { lostBattle(sentence(why || 'The server closed the room')); return; }
+    if (!$('lobby').hidden) { showRoom(false); $('lbGo').disabled = false; myPlayerId = null; lobbyRoom = null; lobbyError(sentence(why || 'The room was closed')); }
+  };
+  Net.on.close = () => {
+    if (leavingOnPurpose) return;
+    if (networkGame) { lostBattle('The connection to the game server was lost.'); return; }
+    if (!$('lobby').hidden) {
+      showRoom(false); $('lbGo').disabled = !Net.serverAddress(); lobbyStatus('');
+      if (myPlayerId != null) lobbyError('The connection to the game server was lost.');     // before joining, the refusal already said why
+      myPlayerId = null; lobbyRoom = null;
+    }
+  };
+  Net.on.error = message => {
+    if (!$('lobby').hidden) {
+      lobbyStatus('');
+      if (['no-room', 'started', 'room-full', 'full', 'in-room'].includes(message.code)) { showRoom(false); $('lbGo').disabled = false; }
+      lobbyError(message.message || 'The server refused that.');
+    } else if (networkGame && message.code !== 'rate') toast(escapeText(message.message || 'The server refused that.'));
+  };
+
+  /* the lobby's buttons */
+  $('ngFriend').addEventListener('click', () => openLobby(null));
+  $('lbNameForm').addEventListener('submit', e => { e.preventDefault(); lobbyGo(); });
+  $('lbLeave').addEventListener('click', leaveLobby);
+  $('lbBack').addEventListener('click', leaveLobby);
+  $('lbReady').addEventListener('click', () => { const me = lobbyRoom && lobbyRoom.players.find(player => player.id === myPlayerId); Net.setReady(!(me && me.ready)); });
+  $('lbSwap').addEventListener('click', swapSides);
+  $('lbComputer').addEventListener('change', e => setComputerOpponent(e.target.checked));
+  $('lbNewMap').addEventListener('click', () => Net.setSettings({ seed: null }));
+  $('lbSeedForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const seed = readSeed($('lbSeedInput').value);
+    if (seed === null) { lobbyError('A seed is a whole number from 1 to 999,999,999.'); return; }
+    lobbyError(''); $('lbSeedInput').value = ''; Net.setSettings({ seed });
+  });
+  document.querySelectorAll('[data-lbspeed]').forEach(el => el.addEventListener('click', () => Net.setSettings({ speed: Number(el.dataset.lbspeed) })));
+  $('lbCopy').addEventListener('click', () => {
+    const link = $('lbLink').value;
+    const copied = () => toast('Invite link copied. Send it to your friend.', 'blue');
+    const fallback = () => { $('lbLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
+  });
   // FILE ui/main-loop.js : the frame loop, the end screen, and start-up.
   /* ---------- main loop ---------- */
   const DT = 1 / 30;
@@ -3151,7 +3651,9 @@
     if (heldKeys.has('arrowdown') || heldKeys.has('s')) cam.y += panStep;
     if (heldKeys.size) clampCam();
 
-    if (!paused && battle.winner === null) {
+    // A network game: the server runs the battle and its views come in through Net.on.view (ui/lobby.js).
+    if (networkGame) { /* nothing to run here */ }
+    else if (!paused && battle.winner === null) {
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
       // Only here, and in sendOrder, is the real battle touched: the computer's turn, then a tick of the rules.
@@ -3177,12 +3679,14 @@
       : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
+    $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here
     $('end').hidden = false; refreshBar(); refreshBanner();
   }
 
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
+  if (Net.roomFromAddress()) openLobby(Net.roomFromAddress());     // an invite link: ?room=CODE
   requestAnimationFrame(frame);
   // For tests: `sim` and `battle` are the real battle (as before), `shown` the fogged view the page draws from.
-  window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
+  window.__game = { cam, AI, get sim() { return battle; }, get battle() { return battle; }, get shown() { return sim; }, get networkGame() { return networkGame; }, get mySide() { return mySide; }, get paused() { return paused; }, Net, get viewMemory() { return viewMemory; }, get ai() { return ai; }, refreshShown, centreOn, refreshAll: () => { refreshShown(); refreshBar(); refreshPanel(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); }, get draft() { return draft; }, get armed() { return armed; }, planStart, planPickTarget, planConfirm, start, openNewGame, playShownMap, get mapSeed() { return mapSeed; }, Sim, toScreen, select: id => { selected.add(id); refreshPanel(); }, queue, groups, markers, ghosts };
 })();

@@ -24,13 +24,26 @@
   // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
   // everything that goes by mySide, ahead of network play.
   let mySeat = 0, mySide = 0;
-  if (new URLSearchParams(location.search).get('side') === '1') { mySeat = 1; mySide = 1; }
+  const addressSide = new URLSearchParams(location.search).get('side') === '1' ? 1 : 0;
+  if (addressSide === 1) { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
+  // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
+  // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
+  let networkGame = false;
   // Every order the player gives goes through Sim.command in this seat's name, as a network game's will. The view is
   // laid again at once, so what the order changed (a new march, a job queued) shows straight away; a unit or plan the
   // order returns is handed back as the page's own copy of it.
-  function sendOrder(type, unit, fields) {
-    const result = Sim.command(battle, mySeat, Object.assign({ type, unit: unit ? unit.id : undefined }, fields));
+  // answer (optional): called with that same result. In single player it is called at once, before sendOrder returns;
+  // in a network game the order goes to the server, sendOrder returns NETWORK_ORDER (taken as "done" by callers that
+  // count refusals) and answer is called when the server's ack comes back (ui/lobby.js, sendNetworkOrder).
+  function sendOrder(type, unit, fields, answer) {
+    const order = Object.assign({ type, unit: unit ? unit.id : undefined }, fields);
+    if (networkGame) { sendNetworkOrder(order, unit, answer); return NETWORK_ORDER; }
+    const result = shownResult(Sim.command(battle, mySeat, order));
+    if (answer) answer(result);
+    return result;
+  }
+  function shownResult(result) {
     if (!result) return result;
     refreshShown(true);
     if (result.plan && result.plan.id != null) return Object.assign({}, result, { plan: sim.plans.find(plan => plan.id === result.plan.id) || null });
@@ -60,12 +73,23 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  function newGame(seed) {
+  // network: { seat, side } for a network game (the server runs it), else a battle against the computer here.
+  function newGame(seed, network) {
+    if (networkGame && !network) leaveNetworkGame();
     mapSeed = seed;
-    battle = Sim.create(mapSeed);
-    ai = AI.create(battle, enemySide());
-    sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
-    refreshShown(true);
+    if (network) {
+      // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
+      // view will be), so nothing of the enemy shows before the server's views come in.
+      networkGame = true; mySeat = network.seat; mySide = network.side;
+      battle = null; ai = null; viewMemory = {}; viewAt = -1;
+      sim = Sim.create(mapSeed);
+      Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
+    } else {
+      battle = Sim.create(mapSeed);
+      ai = AI.create(battle, enemySide());
+      sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
+      refreshShown(true);
+    }
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
     vision = null; visionAt = -1; spottedIds.clear(); ruinsSeen.clear(); townPaths.clear(); smoke.length = 0; smokeTime = 0; drag = null; if (armed) arm(null);
     queue.clear(); groups.clear(); ghosts.clear(); spottedBefore = new Map(); markers.length = 0; logItems.length = 0; alerts.clear(); rosterEls.clear();

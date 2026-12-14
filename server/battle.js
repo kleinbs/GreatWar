@@ -1,0 +1,139 @@
+// One battle on the server: the sim and any computer players for a room, the fixed-rate tick loop, the views each
+// player is sent, the orders they give, pause, and the end of the match. The room (rooms.js) owns the players and
+// their connections; a battle only reaches them through the `send` function it is given.
+const zlib = require('zlib');
+const settings = require('./settings');
+const { loadRules } = require('./game-code');
+const { encode } = require('./protocol');
+
+const TICK = 1 / settings.ticksPerSecond;
+
+// seats: [{ side, kind: 'person' | 'computer' }] in seat order (seat n is sim.seats[n]).
+// send(seatIndex, text): sends an already-encoded message to the person in that seat, if connected;
+//   returns the bytes sent, or 0 when nobody got it.
+// onEnd(): called once, after the end message went out.
+function createBattle({ seed, speed, seats, send, onEnd, log }) {
+  const { Sim, AI } = loadRules();
+  const sim = Sim.create(seed);
+  // The room's seats become the sim's seats: who fights for which side.
+  sim.seats = seats.map(seat => ({ side: seat.side }));
+  const computers = [];
+  seats.forEach((seat, index) => { if (seat.kind === 'computer') computers.push(AI.create(sim, seat.side, index)); });
+  // Each seat's view memory (Sim.viewFor): what that player has already been told, so marks and events go once and
+  // what they saw of the enemy's works is remembered as seen. A new {} whenever the player connects again (resetView).
+  const seatStates = seats.map(() => ({ memory: {} }));
+  const viewOf = (side, seatState) => Sim.viewFor(sim, side, seatState.memory);
+
+  const battle = {
+    sim, Sim, speed, paused: false, ended: false, ticks: 0,
+    // Measurements, written to the log and to /stats.
+    measure: { tickMs: 0, tickCount: 0, worstTickMs: 0, viewMs: 0, viewCount: 0, viewBytes: 0, deflatedBytes: 0, deflatedSamples: 0, droppedTicks: 0, since: Date.now() },
+  };
+  let timer = null, lastWake = 0, owedTicks = 0, viewClock = 0, logClock = Date.now();
+
+  function runTick() {
+    const started = process.hrtime.bigint();
+    for (const computer of computers) AI.update(computer, TICK);
+    Sim.step(sim, TICK);
+    battle.ticks++;
+    const spent = Number(process.hrtime.bigint() - started) / 1e6;
+    battle.measure.tickMs += spent; battle.measure.tickCount++;
+    if (spent > battle.measure.worstTickMs) battle.measure.worstTickMs = spent;
+  }
+
+  function sendViews() {
+    seats.forEach((seat, index) => {
+      const forPerson = seat.kind === 'person';
+      if (!forPerson && !settings.measureComputerViews) return;
+      const started = process.hrtime.bigint();
+      const text = '{"type":"view","tick":' + battle.ticks + ',"view":' + JSON.stringify(viewOf(seat.side, seatStates[index])) + '}';
+      battle.measure.viewMs += Number(process.hrtime.bigint() - started) / 1e6;
+      battle.measure.viewCount++; battle.measure.viewBytes += text.length;
+      // Now and then, how small the view packs (the socket deflates every message).
+      if (battle.measure.viewCount % 20 === 1) { battle.measure.deflatedBytes += zlib.deflateRawSync(text).length; battle.measure.deflatedSamples++; }
+      if (forPerson) send(index, text);
+    });
+  }
+
+  function wake() {
+    try {
+      const now = Date.now();
+      const elapsed = (now - lastWake) / 1000; lastWake = now;
+      if (battle.paused || battle.ended) { owedTicks = 0; }
+      else {
+        owedTicks += elapsed * settings.ticksPerSecond * battle.speed;
+        let done = 0;
+        while (owedTicks >= 1 && done < settings.maxTicksPerWake && sim.winner === null) { runTick(); owedTicks -= 1; done++; }
+        if (owedTicks >= 1) { battle.measure.droppedTicks += Math.floor(owedTicks); owedTicks = 0; }   // too far behind: let the rest go
+      }
+      viewClock += elapsed;
+      if (viewClock >= 1 / settings.viewsPerSecond || sim.winner !== null) { viewClock = 0; sendViews(); }
+      if (sim.winner !== null && !battle.ended) finish();
+      if (now - logClock >= settings.logEverySeconds * 1000) { logClock = now; log(summary()); }
+    } catch (problem) {
+      // A broken tick must not take the server down: the room ends its battle and says why.
+      log('battle loop failed: ' + (problem && problem.stack || problem));
+      battle.ended = true; stop(); onEnd({ failed: true });
+    }
+  }
+
+  function finish() {
+    battle.ended = true; stop();
+    let stats = null;
+    try { stats = JSON.parse(JSON.stringify(Sim.battleStats(sim))); } catch (problem) { log('battleStats failed: ' + problem); }
+    // The full reveal: every unit on the field, both sides, now that the fog no longer matters.
+    // Each person's own reveal goes on from what they were already sent; a side nobody watched gets a whole one.
+    const reveal = [0, 1].map(side => { const index = seats.findIndex(seat => seat.side === side && seat.kind === 'person'); return viewOf(side, index >= 0 ? seatStates[index] : { memory: {} }); });
+    const text = encode({ type: 'end', winner: sim.winner, time: sim.time, stats, strength: [Sim.strength(sim, 0), Sim.strength(sim, 1)], reveal });
+    seats.forEach((seat, index) => { if (seat.kind === 'person') send(index, text); });
+    log(summary() + ' ended, winner ' + sim.winner);
+    onEnd({ failed: false, text });
+  }
+
+  function start() {
+    lastWake = Date.now();
+    timer = setInterval(wake, settings.wakeEveryMs);
+  }
+  function stop() { if (timer) clearInterval(timer); timer = null; }
+
+  // An order from the person in `seat`. Returns { ok, why }. The seat comes from the connection, never the message.
+  function order(seat, givenOrder) {
+    if (battle.ended) return { ok: false, why: 'The battle is over' };
+    if (battle.paused) return { ok: false, why: 'The battle is paused' };
+    const result = Sim.command(sim, seat, givenOrder);
+    if (!result) {
+      // The store says why it would not sell (the page shows the same reason on its buttons).
+      const side = sim.seats[seat] && sim.seats[seat].side;
+      const why = givenOrder.type === 'buy' && side != null ? Sim.cantBuy(sim, side, givenOrder.item) : '';
+      return { ok: false, why: typeof why === 'string' && why ? why : 'Refused' };
+    }
+    if (result.ok === false) return { ok: false, why: typeof result.why === 'string' ? result.why : 'Refused' };
+    return { ok: true, answer: answerOf(result) };
+  }
+  // What an order made, for the page that gave it (its own units only): the unit bought, the plan made, the
+  // trenches a reshaped one joined. Nothing at all for most orders.
+  function answerOf(result) {
+    if (!result || typeof result !== 'object') return null;
+    if (result.plan && result.plan.id != null) return { plan: result.plan.id };
+    if (Array.isArray(result.joins)) return { joins: result.joins.map(join => String(join.name || '')).slice(0, 8) };
+    if (Number.isInteger(result.id)) return { unit: result.id };
+    return null;
+  }
+  // The player in a seat starts again from nothing (a new connection): their next view tells everything they may know.
+  function resetView(seatIndex) { if (seatStates[seatIndex]) seatStates[seatIndex].memory = {}; }
+
+  function summary() {
+    const measure = battle.measure;
+    const seconds = Math.max(0.001, (Date.now() - measure.since) / 1000);
+    const people = seats.filter(seat => seat.kind === 'person').length || 1;
+    return 'game time ' + sim.time.toFixed(0) + ' s, ' + (measure.tickMs / Math.max(1, measure.tickCount)).toFixed(2) + ' ms a tick (worst ' + measure.worstTickMs.toFixed(1) + '), ' +
+      (measure.viewBytes / Math.max(1, measure.viewCount) / 1024).toFixed(1) + ' KB a view (' + (measure.deflatedBytes / Math.max(1, measure.deflatedSamples) / 1024).toFixed(1) + ' KB deflated), ' +
+      (measure.viewMs / Math.max(1, measure.viewCount)).toFixed(2) + ' ms to build a view, ' + (measure.viewBytes / seconds / 1024 / (settings.measureComputerViews ? seats.length : people)).toFixed(1) + ' KB/s a player' +
+      (measure.droppedTicks ? ', ' + measure.droppedTicks + ' ticks dropped' : '');
+  }
+
+  Object.assign(battle, { start, stop, order, summary, resetView, setPaused: paused => { battle.paused = !!paused; } });
+  return battle;
+}
+
+module.exports = { createBattle };

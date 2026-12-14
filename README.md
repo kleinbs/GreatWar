@@ -4,7 +4,7 @@
 >
 > Ernst Jünger, *The Storm of Steel* on the fighting at Les Éparges, April 1915
 
-A real-time strategy game of trench warfare on the Western Front, played in the browser against a computer opponent.
+A real-time strategy game of trench warfare on the Western Front, played in the browser against a computer opponent or a friend.
 
 ![Two trench lines face each other across hills, woods and a railway, under fog of war](docs/screenshots/4-the-trench-line.jpg)
 
@@ -32,6 +32,20 @@ In a battle, the current map's seed is shown at the bottom of the map and on the
 ![The Map card in a battle: save the map with a name, or copy a link to it](docs/screenshots/31-save-this-map.jpg)
 
 <img src="docs/screenshots/phone-new-battle.png" alt="The new-battle screen on a phone" width="300">
+
+### Play a friend
+
+Two people can fight each other, each on their own computer, through a small game server. Each of you commands one side and sees only what your own troops, aircraft and roads can see, exactly as against the computer.
+
+- On the new-battle screen, press **Play a friend**, type your name and press **Make a room**. You get an **invite link**: press **Copy link** and send it to your friend.
+- Your friend opens the link, types their name and presses **Join the battle**. You both see the room: who fights for the west (blue) and the east (red), and whether each of you is ready. The map behind the card is the one you will fight on.
+- The one who made the room (the host) picks the map (**Random map**, or a seed), the speed, and who takes which side (**Swap sides**). With **Computer opponent** ticked, the host can fight the computer through the server instead.
+- When both of you press **Ready**, a 3-2-1 countdown starts and the battle begins. The host sits in the west unless you swap.
+- Either of you can pause and resume; the other sees who paused it, and orders wait until it carries on. The speed is the one the host set in the room. If one of you leaves, the other is told and the battle goes on; the leaver's armies stand where they are (taking a seat back after a lost connection comes later).
+
+For now the game server has to be running somewhere you both can reach: there is no public one yet. To try it on one computer, start it (`cd server && npm install && node index.js`, see [server/README.md](server/README.md)) and open the game with `?server=localhost:8080` at the end of its address, for example `index.html?server=localhost:8080`. The invite link keeps the `?server=` part. Without one, **Play a friend** says network play is not available yet.
+
+![The room after making it: the invite link with a Copy button, the west and east sides with each player's name and whether they are ready, and the host's map, speed and side controls](docs/screenshots/34-play-a-friend-lobby.jpg)
 
 ### Version
 

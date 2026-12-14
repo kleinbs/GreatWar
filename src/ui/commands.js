@@ -24,6 +24,7 @@
       // An attack on a battery follows it if it moves off.
       const moved = sendOrder('orderMove', army, { x: targetX, y: targetY, digIn, follow: foe && foe.gun ? foe.id : null });
       if (!moved) blocked++;
+      else if (foe && moved === NETWORK_ORDER) attackWanted.set(army.id, { before: army.order, at: performance.now() });   // marked when the new order shows
       else if (foe && army.order) attackOrders.add(army.order);
     }
     if (blocked === armies.length && !armies.some(army => army.charge)) addMarker('no', wx, wy);
@@ -102,7 +103,7 @@
     for (const [id, stops] of queue) {
       const army = sim.armies.find(other => other.id === id);
       if (!army || !army.alive || army.charge || army.entrenched || army.digging || !stops.length) { queue.delete(id); continue; }
-      if (army.order) continue;
+      if (army.order || (networkGame && orderPending(id))) continue;
       if (army.firing || (army.near && army.nearDist < C.RELEASE)) { queue.delete(id); addLog(mySide, 'your ' + army.name + ' met the enemy and dropped the rest of its route', { cls: '', x: army.x, y: army.y }); continue; }
       const nextStop = stops.shift();
       sendOrder('orderMove', army, { x: nextStop.x, y: nextStop.y, digIn: nextStop.dig });
@@ -138,6 +139,7 @@
     if (armed === 'plan' && draft && draft.target != null) html = '<b>' + ARM_TITLE.plan + '</b>Click your units to add or remove them · Shift + click an army for the follow-up · 1 2 3 barrage · Enter confirms · Esc cancels';
     else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
+    else if (started && paused && networkGame && $('end').hidden) { html = '<b>PAUSED</b>' + (pausedBy ? 'by ' + escapeText(pausedBy) + ' · ' : '') + 'Space or Resume to carry on · orders wait until then'; cls = 'paused'; }
     else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html; el.className = cls;
@@ -203,8 +205,9 @@
   }
   // Reshape a trench, and say so when an end snapped onto another of your trenches.
   function shapeTrench(army, shape) {
-    const result = sendOrder('shapeTo', army, { points: shape });
-    if (!result) { toast(NO_SHAPE); return; }
-    if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
+    sendOrder('shapeTo', army, { points: shape }, result => {
+      if (!result) { if (!networkGame) toast(NO_SHAPE); return; }     // a network refusal says so itself
+      if (result.joins.length) toast('Joined to ' + result.joins.map(join => join.name.startsWith('the ') ? join.name : join.name + '\'s trench').join(' and ') + '.');
+    });
   }
   function cmdHalt() { leavePlan([...selectedArmies(), ...selectedGuns()]); selectedArmies().forEach(army => { sendOrder('halt', army); queue.delete(army.id); }); selectedGuns().forEach(gun => sendOrder('gunHalt', gun)); refreshPanel(); }
