@@ -341,9 +341,14 @@
     }
     const claim = message.claimed;
     if (claim) {
-      const minutes = Math.floor(sim.time / 60);
-      $('endBody').textContent = claim.side === mySide ? claim.absent + ' left the battle and did not come back, so you claimed the win after ' + minutes + ' min.'
-        : 'You were gone too long: ' + claim.by + ' claimed the win after ' + minutes + ' min.';
+      // Battle time (a wait for a dropped player is paused, so a claim can come early in it): "3 min 20 s", "40 s".
+      const seconds = Math.floor(sim.time), when = (seconds >= 60 ? Math.floor(seconds / 60) + ' min ' : '') + (seconds % 60) + ' s';
+      // claim.absent names everyone of the losing side who left ("Anna and Lee"); bySeat says who claimed.
+      const by = claim.bySeat === mySeat && !watching ? 'you' : claim.by || 'a commander';
+      const left = (claim.absent || 'The other side') + ' left the battle and did not come back';
+      $('endBody').textContent = watching ? left + ', so ' + by + ' claimed the win for the ' + sideWord(claim.side) + ' ' + when + ' into the battle.'
+        : claim.side === mySide ? left + ', so ' + by + ' claimed the win ' + when + ' into the battle.'
+        : (sharedSide() ? 'Your side was' : 'You were') + ' gone too long: ' + by + ' claimed the win ' + when + ' into the battle.';
     }
   }
   // The battle is gone for this page: the server closed the room or restarted, or could not be reached again.

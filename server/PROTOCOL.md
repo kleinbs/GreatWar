@@ -412,7 +412,8 @@ again at the next (errors about pauses and speed carry it too). Countdowns are w
   "claimed": null, "heat": { "cell": 50, "columns": 64, "rows": 40, "deaths": "1k.3,1l.12", "shells": "...", "charges": "..." }, "reveal": [ { ...view of side 0... }, { ...view of side 1... } ] }
 ```
 
-`claimed` is `{ "side": 0, "by": "Brian", "absent": "Anna" }` when the battle ended by `claimWin`. `heat` is the
+`claimed` is `{ "side": 0, "by": "Brian", "bySeat": 0, "absent": "Anna" }` when the battle ended by `claimWin` (`absent` names
+everyone of the other side who left: `"Anna and Lee"`). `heat` is the
 battle's heat map for the end card: a grid of `columns` x `rows` cells `cell` world units square, each layer as
 `Sim.encodeHeat` text (base-36 `cell.count` pairs for the cells that have any; `Sim.decodeHeat` reads it back).
 

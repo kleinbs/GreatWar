@@ -77,7 +77,7 @@
     const big = OWNER_BIG.test(text) ? own : !!ev.big;
     if (ev.plain) return { text, big };
     text = text.replace(/^a (shell convoy for )/, '$1');
-    if (own) return { text: forSpectator((/^(enemy |zero hour)/.test(text) ? '' : ownerWord(text) + ' ') + text), big };
+    if (own) return { text: forSpectator(forTeam((/^(enemy |zero hour)/.test(text) ? '' : ownerWord(text) + ' ') + text)), big };
     // The other side's event: its "enemy" is the player at this screen.
     if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
     else text = 'enemy ' + text;
@@ -89,7 +89,7 @@
       .replace(/\bthe enemy behind it\b/, 'your troops behind it')
       .replace(/\bthe enemy\b/g, 'your troops')
       .replace(/^enemy (.+) has been lost to your troops$/, 'the enemy has lost the $1 to you');      // a town or depot
-    return { text: forSpectator(text), big };
+    return { text: forSpectator(forTeam(text)), big };
   }
   // The word in front of one of our side's events: "your" for this commander's own unit, a teammate's name for theirs
   // ("Anna's 4th Army is under heavy fire"), "our" for the side as a whole in co-op ("our troops have taken the town").

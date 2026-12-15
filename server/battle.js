@@ -171,9 +171,10 @@ function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView,
   }
   const computerPlays = seatIndex => computers.some(computer => computer.seat === seatIndex);
   // The other side has left for good: `side` wins now. The end goes out at the next wake.
-  function claimWin(side, by, absent) {
+  // by: who claimed (name), bySeat: their seat; absent: everyone of the other side who left ("Anna and Lee").
+  function claimWin(side, by, absent, bySeat) {
     if (battle.ended || sim.winner !== null) return false;
-    battle.claimed = { side, by, absent };
+    battle.claimed = { side, by, bySeat, absent };
     sim.winner = side;
     return true;
   }
