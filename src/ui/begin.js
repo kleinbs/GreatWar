@@ -46,12 +46,30 @@
   // side is "our" (multiplayer playtest, 12-14).
   const sideWord = side => side === 0 ? 'west' : 'east';
   const sharedSide = () => !watching && !!sim && Array.isArray(sim.seats) && sim.seats.filter(seat => seat.side === mySide).length > 1;
+  // Co-op: "your" in a text written for the whole side is our side's ("lost to us", "our column"), or the teammate's
+  // when it names their unit ("halted short of your infantry (Brian's 3rd Army ahead)"); still "your" for your own.
+  function forTeam(text) {
+    if (!sharedSide()) return text;
+    const ours = [...sim.armies, ...sim.guns, ...sim.planes].filter(unit => unit.side === mySide && unit.seat != null).sort((first, second) => second.name.length - first.name.length);
+    return text.replace(/\b([Yy])our (?=(.*))/g, (match, letter, after) => {
+      const unit = ours.find(candidate => after.startsWith(candidate.name));
+      if (unit) return allied(unit) ? commanderName(unit) + '\'s ' : match;
+      return (letter === 'Y' ? 'Our ' : 'our ');
+    }).replace(/\b(to|by|for|from|at|on) you\b/g, '$1 us');
+  }
   // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
   const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
   // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
+  // The enemy of the side watched is named too: "Enemy 3rd Army" is "The east's 3rd Army", "lost to the enemy" is
+  // "lost to the east" (playtest of 0.11.1).
+  const ENEMY_AS_NOUN = /^(?: (?:has|have|is|are|was|were|and|or|but|in|on|at|to)\b|[,.:;)]|$)/;
   function forSpectator(text) {
     if (!watching) return text;
-    const side = sideWord(mySide);
+    const side = sideWord(mySide), other = sideWord(1 - mySide);
+    text = text.replace(/\b(?:[Tt]he |[Aa]n )?([Ee])nemy('s)?\b/g, (match, letter, possessive, offset, whole) => {
+      const after = whole.slice(offset + match.length);
+      return (letter === 'E' && !/^[Tt]he |^[Aa]n /.test(match) ? 'The ' : 'the ') + other + (possessive || !ENEMY_AS_NOUN.test(after) ? '\'s' : '');
+    });
     return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
       .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
   }

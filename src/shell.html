@@ -316,7 +316,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   #lobby .card { padding: 14px 16px; gap: 9px; max-height: 100%; }
   /* While the lobby is open there is nothing to select or order: the bottom panel and map buttons give it their room
      (multiplayer playtest: on an iPhone 13 the card had only 410 of 664 px). */
-  body:has(#lobby:not([hidden])) #panel, body:has(#lobby:not([hidden])) #mapBtns { display: none !important; }
+  body:has(#lobby:not([hidden])) #panel, body:has(#lobby:not([hidden])) #mapBtns, body:has(#lobby:not([hidden])) header { display: none !important; }
+  /* The host's settings make the card taller than an iPhone 13: Ready and Leave stay in sight at the card's foot. */
+  #lbButtons { position: sticky; bottom: -14px; z-index: 1; background: var(--panel); margin: 0 -16px -14px; padding: 10px 16px 14px; border-top: 1px solid var(--rule); }
   #ngAbout { display: none; }
   .savedMaps .pick, .savedMaps .forget, .seedForm button, #newgame .row button { padding: 9px 12px; }
   .seedForm input { padding: 9px 10px; font-size: 16px; }
@@ -611,7 +613,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
           <label class="check" id="lbComputerLabel"><input type="checkbox" id="lbComputer"> Computer opponent (instead of a friend)</label></div>
         </div>
         <p class="small" id="lbSettings"></p>
-        <div class="row"><button class="primary" id="lbReady" type="button" aria-pressed="false">Ready</button><button id="lbLeave" type="button">Leave the room</button></div>
+        <div class="row" id="lbButtons"><button class="primary" id="lbReady" type="button" aria-pressed="false">Ready</button><button id="lbLeave" type="button">Leave the room</button></div>
       </div>
       <p id="lbError" class="small err" role="alert"></p>
       <p id="lbStatus" class="small" aria-live="polite"></p>

@@ -47,12 +47,30 @@
   // side is "our" (multiplayer playtest, 12-14).
   const sideWord = side => side === 0 ? 'west' : 'east';
   const sharedSide = () => !watching && !!sim && Array.isArray(sim.seats) && sim.seats.filter(seat => seat.side === mySide).length > 1;
+  // Co-op: "your" in a text written for the whole side is our side's ("lost to us", "our column"), or the teammate's
+  // when it names their unit ("halted short of your infantry (Brian's 3rd Army ahead)"); still "your" for your own.
+  function forTeam(text) {
+    if (!sharedSide()) return text;
+    const ours = [...sim.armies, ...sim.guns, ...sim.planes].filter(unit => unit.side === mySide && unit.seat != null).sort((first, second) => second.name.length - first.name.length);
+    return text.replace(/\b([Yy])our (?=(.*))/g, (match, letter, after) => {
+      const unit = ours.find(candidate => after.startsWith(candidate.name));
+      if (unit) return allied(unit) ? commanderName(unit) + '\'s ' : match;
+      return (letter === 'Y' ? 'Our ' : 'our ');
+    }).replace(/\b(to|by|for|from|at|on) you\b/g, '$1 us');
+  }
   // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
   const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
   // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
+  // The enemy of the side watched is named too: "Enemy 3rd Army" is "The east's 3rd Army", "lost to the enemy" is
+  // "lost to the east" (playtest of 0.11.1).
+  const ENEMY_AS_NOUN = /^(?: (?:has|have|is|are|was|were|and|or|but|in|on|at|to)\b|[,.:;)]|$)/;
   function forSpectator(text) {
     if (!watching) return text;
-    const side = sideWord(mySide);
+    const side = sideWord(mySide), other = sideWord(1 - mySide);
+    text = text.replace(/\b(?:[Tt]he |[Aa]n )?([Ee])nemy('s)?\b/g, (match, letter, possessive, offset, whole) => {
+      const after = whole.slice(offset + match.length);
+      return (letter === 'E' && !/^[Tt]he |^[Aa]n /.test(match) ? 'The ' : 'the ') + other + (possessive || !ENEMY_AS_NOUN.test(after) ? '\'s' : '');
+    });
     return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
       .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
   }
@@ -392,7 +410,7 @@
     ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (const bridge of sim.bridges) {
       const state = !bridge.known[mySide] ? 'blown' : bridge.owner === mySide ? 'yours' : bridge.owner === enemySide() && canSee(bridge.x, bridge.y) ? 'enemy' : '';
-      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + (state === 'yours' && watching ? sideWord(mySide) : state) : '');
+      const text = Sim.bridgeName(sim, bridge).replace(/^The /, '').replace(/^./, letter => letter.toUpperCase()) + (state ? ' · ' + (watching && state === 'yours' ? sideWord(mySide) : watching && state === 'enemy' ? sideWord(enemySide()) : state) : '');
       const point = toScreen(bridge.x, bridge.y), width = ctx.measureText(text).width + 10, labelY = point.y + 22;
       ctx.fillStyle = 'rgba(22,27,23,0.7)'; ctx.beginPath(); ctx.roundRect(point.x - width / 2, labelY - 8, width, 16, 3); ctx.fill();
       ctx.fillStyle = state === 'blown' ? '#ffd27a' : state === 'yours' ? '#bcd3f2' : state === 'enemy' ? '#f3c0b8' : '#e6ecd8'; ctx.fillText(text, point.x, labelY + 0.5);
@@ -976,7 +994,7 @@
         for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
         ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? (watching ? ' · ' + sideWord(mySide) : ' · yours') : owner === enemySide() ? ' · enemy' : '');
+      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? (watching ? ' · ' + sideWord(mySide) : ' · yours') : owner === enemySide() ? (watching ? ' · ' + sideWord(enemySide()) : ' · enemy') : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);
@@ -1776,7 +1794,7 @@
     const big = OWNER_BIG.test(text) ? own : !!ev.big;
     if (ev.plain) return { text, big };
     text = text.replace(/^a (shell convoy for )/, '$1');
-    if (own) return { text: forSpectator((/^(enemy |zero hour)/.test(text) ? '' : ownerWord(text) + ' ') + text), big };
+    if (own) return { text: forSpectator(forTeam((/^(enemy |zero hour)/.test(text) ? '' : ownerWord(text) + ' ') + text)), big };
     // The other side's event: its "enemy" is the player at this screen.
     if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
     else text = 'enemy ' + text;
@@ -1788,7 +1806,7 @@
       .replace(/\bthe enemy behind it\b/, 'your troops behind it')
       .replace(/\bthe enemy\b/g, 'your troops')
       .replace(/^enemy (.+) has been lost to your troops$/, 'the enemy has lost the $1 to you');      // a town or depot
-    return { text: forSpectator(text), big };
+    return { text: forSpectator(forTeam(text)), big };
   }
   // The word in front of one of our side's events: "your" for this commander's own unit, a teammate's name for theirs
   // ("Anna's 4th Army is under heavy fire"), "our" for the side as a whole in co-op ("our troops have taken the town").
@@ -2043,7 +2061,7 @@
     }
     if (!armies.length) {
       $('pTitle').textContent = 'No army selected';
-      $('pBody').textContent = matchMedia('(pointer: coarse)').matches ? 'Tap one of your blue armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your blue armies, or drag a box around several.';
+      $('pBody').textContent = watching ? 'You are watching the ' + sideWord(mySide) + ': ' + tapWord() + ' a unit to see what it is doing.' : matchMedia('(pointer: coarse)').matches ? 'Tap one of your blue armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your blue armies, or drag a box around several.';
       $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed && armed !== 'plan') arm(null); return;
     }
     $('pActions').hidden = false;
@@ -4030,9 +4048,14 @@
     }
     const claim = message.claimed;
     if (claim) {
-      const minutes = Math.floor(sim.time / 60);
-      $('endBody').textContent = claim.side === mySide ? claim.absent + ' left the battle and did not come back, so you claimed the win after ' + minutes + ' min.'
-        : 'You were gone too long: ' + claim.by + ' claimed the win after ' + minutes + ' min.';
+      // Battle time (a wait for a dropped player is paused, so a claim can come early in it): "3 min 20 s", "40 s".
+      const seconds = Math.floor(sim.time), when = (seconds >= 60 ? Math.floor(seconds / 60) + ' min ' : '') + (seconds % 60) + ' s';
+      // claim.absent names everyone of the losing side who left ("Anna and Lee"); bySeat says who claimed.
+      const by = claim.bySeat === mySeat && !watching ? 'you' : claim.by || 'a commander';
+      const left = (claim.absent || 'The other side') + ' left the battle and did not come back';
+      $('endBody').textContent = watching ? left + ', so ' + by + ' claimed the win for the ' + sideWord(claim.side) + ' ' + when + ' into the battle.'
+        : claim.side === mySide ? left + ', so ' + by + ' claimed the win ' + when + ' into the battle.'
+        : (sharedSide() ? 'Your side was' : 'You were') + ' gone too long: ' + by + ' claimed the win ' + when + ' into the battle.';
     }
   }
   // The battle is gone for this page: the server closed the room or restarted, or could not be reached again.
@@ -4407,9 +4430,11 @@
     const won = sim.winner === mySide;
     $('endTitle').textContent = won ? 'Victory' : sim.winner === enemySide() ? 'Defeat' : 'Mutual ruin';
     const seconds = Math.floor(sim.time);
-    $('endBody').textContent = (won ? 'The enemy army is destroyed. You have ' + men(Sim.strength(sim, mySide)) + ' troops left standing'
+    // In co-op the army is the side's, not this commander's alone (playtest of 0.11.1).
+    const we = sharedSide() ? 'Our side has ' : 'You have ', ours = sharedSide() ? 'Our armies are' : 'Your army is';
+    $('endBody').textContent = (won ? 'The enemy army is destroyed. ' + we + men(Sim.strength(sim, mySide)) + ' troops left standing'
       : sim.winner !== enemySide() ? 'Both armies are destroyed. Nobody is left standing'
-      : 'Your army is destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
+      : ours + ' destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here

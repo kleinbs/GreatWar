@@ -461,7 +461,9 @@ function claimWin(room, player) {
   if (!absent) return sendTo(player, { type: 'error', code: 'cannot-claim', message: 'You can claim the win only when your opponent has been gone for ' + Math.round(MATCH.claimWinAfterSeconds / 60) + ' minutes.' });
   touch(room);
   log(room, 'player ' + player.id + ' claims the win: player ' + absent[1].playerId + ' has left');
-  room.battle.claimWin(side, player.name, absent[1].name);
+  const names = theirPeople.map(index => room.missing.get(index).name);
+  const everyone = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  room.battle.claimWin(side, player.name, everyone, player.seat);
 }
 
 /* speed: fixed from the lobby; a change mid-match needs everyone at their screens to accept it */
