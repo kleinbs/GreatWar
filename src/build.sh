@@ -12,7 +12,7 @@ if [ -z "$GAME_BUILD" ]; then
   if HASH="$(git rev-parse --short=7 HEAD 2>/dev/null)"; then
     DATE="$(TZ=UTC git log -1 --date=format-local:%Y-%m-%d --format=%cd)"
     GAME_BUILD="$HASH $DATE"
-    if [ -n "$(git status --porcelain -- sim ai ui shell.html heat-maps-shell.html files.json VERSION analytics.json 2>/dev/null)" ]; then
+    if [ -n "$(git status --porcelain -- sim ai ui sounds shell.html heat-maps-shell.html files.json VERSION analytics.json 2>/dev/null)" ]; then
       GAME_BUILD="$HASH+dev $DATE"
     fi
   else
@@ -31,10 +31,14 @@ for m in ('sim', 'ai', 'ui'):
 version, build = os.environ['GAME_VERSION'], os.environ['GAME_BUILD']
 # Analytics settings (ui/analytics.js): analytics.json, everything but its note.
 analytics = {k: v for k, v in json.load(open('analytics.json')).items() if k != 'about'}
+# Sound effects (ui/sound.js): every sounds/*.mp3, in the page as data so the game stays one file.
+import base64, glob
+sounds = {os.path.basename(f)[:-4]: 'data:audio/mpeg;base64,' + base64.b64encode(open(f, 'rb').read()).decode() for f in sorted(glob.glob('sounds/*.mp3'))}
 stamp = 'window.GAME_VERSION = %s; window.GAME_BUILD = %s; window.ANALYTICS_CONFIG = %s;\n' % (json.dumps(version), json.dumps(build), json.dumps(analytics))
+page_stamp = stamp + 'window.GAME_SOUNDS = %s;\n' % json.dumps(sounds)
 s = open('shell.html').read()
 s = s.replace('{{VERSION}}', version).replace('{{BUILD}}', build)
-open('index.html', 'w').write(s.replace('/*SCRIPT*/', stamp + '\n'.join(out[m] for m in ('sim', 'ai', 'ui'))))
+open('index.html', 'w').write(s.replace('/*SCRIPT*/', page_stamp + '\n'.join(out[m] for m in ('sim', 'ai', 'ui'))))
 # The heat-map viewer (heat-maps-shell.html): the game's rules, so it can make each map again from its seed.
 viewer = open('heat-maps-shell.html').read().replace('{{VERSION}}', version)
 open('heat-maps.html', 'w').write(viewer.replace('/*SIM*/', stamp + out['sim']))

@@ -271,6 +271,12 @@ Every unit on the map carries a badge beside its label, in the style of an old s
 
 ![Red badges on enemy infantry and an enemy battery](docs/screenshots/22-unit-badges.jpg)
 
+### Sound
+
+The battle has quiet sound effects: scattered rifle fire wherever armies are shooting, the boom of guns firing, the crump of shells landing, a low propeller hum while aircraft fly, an officer's whistle when men go over the top from a trench, and a bugle when an army charges across open ground. You only hear what you can see: units in sight, on the screen or just beyond it. The further a sound is from the middle of the screen, or the further you zoom out, the quieter and more muffled it gets, so close fighting sounds sharp and a distant front is a dull rumble. More fighting gives more shots but each one quieter, so a big battle is a busier crackle, not a louder one. Every shot's pitch and loudness vary a little, so repeats never sound the same.
+
+Sound starts after your first click or key press (browsers allow nothing before that) and stops while the battle is paused. The **Sound** button in the header (or `L`) turns it on and off, and the slider beside it sets the volume; both are remembered. On a phone they are under **More**. The recordings were made with ElevenLabs sound effects and live in `src/sounds/`; the build puts them inside the page, so the game is still one file.
+
 ### On a phone
 
 The game plays on a phone or tablet. Tap one of your units to select it; with units selected, a tap on the map is an order: on open ground it marches there, on an enemy it attacks (or shells it, with guns deployed), on an old trench it occupies it. Pinch to zoom and drag to pan. The **Units** button opens your forces and aircraft over the map: tap one to select it and jump to it, or tap a plane that is off the map to launch it. The **Queue** button does what `Shift` does with a mouse: while it is on, taps add stops to a march, queue engineer jobs, and add units to the selection. **More** holds game speed, stats, the rules, the map's seed (tap it to save the map) and a new battle.
@@ -345,6 +351,7 @@ node src/checks6/flank.js
 | `Space`, `-`, `+` | Pause, slower, faster |
 | Wheel / `WASD` | Zoom / pan |
 | `F` | Fit the map |
+| `L` | Sound on / off |
 | `Esc` | Cancel / deselect |
 | Phone: tap, **Units**, **Queue** | Tap selects; with units selected a tap is an order; Units lists your forces and aircraft; Queue acts as `Shift` |
 

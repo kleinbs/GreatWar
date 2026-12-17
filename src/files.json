@@ -73,6 +73,7 @@
   "ui/net.js",
   "ui/lobby.js",
   "ui/smooth.js",
+  "ui/sound.js",
   "ui/main-loop.js"
  ]
 }

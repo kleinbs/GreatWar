@@ -25,6 +25,7 @@
     } else refreshShown();
     while (eventCursor < sim.events.length) logEvent(sim.events[eventCursor++]);   // also while paused: orders given then report at once
     draw(now);
+    updateSound();       // after draw: it hears only the units the fog lets you see (ui/sound.js)
     hudClock += elapsed;
     if (hudClock > 0.2) { hudClock = 0; refreshBar(); refreshPanel(); renderToasts(); refreshRoster(); refreshPlanBar(); refreshPlanPanel(); showReports(); if (!paused && sim.winner === null) checkAlerts(); }
     requestAnimationFrame(frame);
