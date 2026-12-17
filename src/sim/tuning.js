@@ -325,7 +325,7 @@
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
     BREAK_LEN: 110,            // length of road one break wrecks
-    BREAK_SUPPLY: 0,           // supply that has to come over a broken stretch arrives at this share (Brian 12-17: a broken road is cut, none)
+    BREAK_SUPPLY: 0.5,         // supply that has to come over a broken stretch arrives at this share (Brian 12-17: keep it at half; 0 would cut it)
     ENG_TRENCH: 45,            // seconds to dig an empty reserve trench
     ENG_TRENCH_WIDTH: 420,     // its length if you just click (the trench of about 1,900 men); drag to set it
     ENG_TRENCH_MAX: 700,

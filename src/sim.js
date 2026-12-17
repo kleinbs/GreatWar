@@ -333,7 +333,7 @@ const Sim = (() => {
     ENG_BREAK: 25,             // seconds to break a stretch of road
     ENG_REPAIR: 25,            // seconds to repair one
     BREAK_LEN: 110,            // length of road one break wrecks
-    BREAK_SUPPLY: 0,           // supply that has to come over a broken stretch arrives at this share (Brian 12-17: a broken road is cut, none)
+    BREAK_SUPPLY: 0.5,         // supply that has to come over a broken stretch arrives at this share (Brian 12-17: keep it at half; 0 would cut it)
     ENG_TRENCH: 45,            // seconds to dig an empty reserve trench
     ENG_TRENCH_WIDTH: 420,     // its length if you just click (the trench of about 1,900 men); drag to set it
     ENG_TRENCH_MAX: 700,
@@ -1700,7 +1700,7 @@ const Sim = (() => {
   }
 
   // Each army keeps its own list of the main roads that supply it (army.roads), how well it is supplied (army.supplyShare,
-  // 0 to 1: the share of main roads that reach it, a road that comes over a broken stretch counting BREAK_SUPPLY, now 0: a broken road is cut), and the
+  // 0 to 1: the share of main roads that reach it, a road that comes over a broken stretch counting BREAK_SUPPLY), and the
   // way its reinforcements come up (army.supplyBest). A road shows as cut for the side when any army has lost it.
   function updateRoads(sim) {
     updateNetSupply(sim);
@@ -2119,8 +2119,8 @@ const Sim = (() => {
     sim.netDirty = true;
     if (!C.BREAK_SUPPLY) turnBackAtBreak(sim, roadBreak);
   }
-  // (Brian 12-17) A broken road is cut: reinforcements already on their way that still have the break ahead of them
-  // do not walk over it. They go back, and the army is short of them until the road is repaired or another way opens.
+  // With BREAK_SUPPLY at 0 a broken road is cut: reinforcements already on their way that still have the break ahead of
+  // them do not walk over it. (Brian 12-17 kept BREAK_SUPPLY at half, so this does not run in play.)
   function turnBackAtBreak(sim, roadBreak) {
     const reach = C.BREAK_LEN / 2;
     for (const army of sim.armies) if (army.alive) {

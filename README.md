@@ -119,7 +119,7 @@ Most battles have water, and no two have the same. Some maps are dry, some have 
 
 ### Supply: roads, railway and trains
 
-Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it and the men can get from the road to the army without running into the enemy. An enemy army or trench lying across a road closes it, anywhere along its length, a blown bridge or a broken stretch closes the road over it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away. Your roads that supply can no longer reach glow a soft, pulsing red, so you can see where you have been cut off; only you see your own red roads, never the enemy's (a road behind the enemy's lines is theirs, not cut).
+Every 30 seconds an off-map base sends reinforcements to each army, up to its cap of 4,200 men. They march up the roads, and so do the wagons carrying shells to your guns. An army is supplied if a route along open roads leads home to it and the men can get from the road to the army without running into the enemy. An enemy army or trench lying across a road closes it, anywhere along its length, a blown bridge closes the road over it, a broken stretch halves the supply that comes over it, reinforcements that run into the enemy are destroyed, and an army cut off from supply slowly wastes away. Your roads that supply can no longer reach glow a soft, pulsing red, so you can see where you have been cut off; only you see your own red roads, never the enemy's (a road behind the enemy's lines is theirs, not cut).
 
 ![An enemy army has got across the road behind 1st and 2nd Army: the road beyond it, on their side, glows red and both armies are marked cut off](docs/screenshots/33-cut-off-roads-glow-red.jpg)
 
@@ -187,7 +187,7 @@ Scouts see far and spot for the guns: shells land far closer to the mark while a
 
 An engineering company is 500 men. It fights and can hold a short trench, but never charges. Its jobs:
 - build roads, which wind round hills and can supply an army out on a wide flank. While you drag, the map shows the road's route; let go near a bridge, a pontoon or another road and the new road snaps onto it, with a green ring and "Joins the pontoon bridge" (or the bridge's name, or "Joins the road") so you know it will connect. A road laid straight across another road meets it where they cross. A road dragged onto open river with no bridge near stops at the bank;
-- break enemy roads, and repair broken ones. A broken road is cut: no supply, reinforcements or shell wagons get past the break, and men already on their way turn back, until engineers of either side repair it or supply finds another open way round;
+- break enemy roads, and repair broken ones. Supply that has to come over a broken stretch arrives at half until engineers of either side repair it;
 - dig empty reserve trenches;
 - wire trenches against charges and build bunkers against shells, working in the trench's cover: under fire they keep at it at a quarter of the pace and lose very few men;
 - wreck a rail depot before the enemy takes it, or repair one;

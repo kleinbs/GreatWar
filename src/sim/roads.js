@@ -351,8 +351,8 @@
     sim.netDirty = true;
     if (!C.BREAK_SUPPLY) turnBackAtBreak(sim, roadBreak);
   }
-  // (Brian 12-17) A broken road is cut: reinforcements already on their way that still have the break ahead of them
-  // do not walk over it. They go back, and the army is short of them until the road is repaired or another way opens.
+  // With BREAK_SUPPLY at 0 a broken road is cut: reinforcements already on their way that still have the break ahead of
+  // them do not walk over it. (Brian 12-17 kept BREAK_SUPPLY at half, so this does not run in play.)
   function turnBackAtBreak(sim, roadBreak) {
     const reach = C.BREAK_LEN / 2;
     for (const army of sim.armies) if (army.alive) {
