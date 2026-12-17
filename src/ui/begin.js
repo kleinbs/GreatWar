@@ -58,7 +58,7 @@
     }).replace(/\b(to|by|for|from|at|on) you\b/g, '$1 us');
   }
   // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
-  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
+  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : (sharedSide() ? '<th>Our side</th><th>Enemy</th>' : '<th>You</th><th>Enemy</th>');
   // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
   // The enemy of the side watched is named too: "Enemy 3rd Army" is "The east's 3rd Army", "lost to the enemy" is
   // "lost to the east" (playtest of 0.11.1).
@@ -71,7 +71,8 @@
       return (letter === 'E' && !/^[Tt]he |^[Aa]n /.test(match) ? 'The ' : 'the ') + other + (possessive || !ENEMY_AS_NOUN.test(after) ? '\'s' : '');
     });
     return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
-      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
+      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side)
+      .replace(/\b([Tt]he (?:west|east))'s side\b/g, '$1');     // "The east's side has lost the bridge" (playtest of 0.11.2)
   }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
