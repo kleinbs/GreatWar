@@ -4463,7 +4463,8 @@
     audio = { context, master, rifleBus: rifle.gain, gunBus: gun.gain, burstBus: burst.gain, callBus: call.gain, planeBus: plane.gain, planeFilter: plane.filter, hums: [], buffers: {} };
     for (const [name, dataUrl] of Object.entries(window.GAME_SOUNDS)) {
       const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), character => character.charCodeAt(0));
-      context.decodeAudioData(bytes.buffer).then(buffer => { audio.buffers[name] = buffer; if (name === 'propeller') startHums(); }).catch(() => {});
+      // The callback form: older iPhone Safari has no promise form of decodeAudioData.
+      context.decodeAudioData(bytes.buffer, buffer => { audio.buffers[name] = buffer; if (name === 'propeller') startHums(); }, () => {});
     }
   }
   // The propeller hum: two copies of the loop, a little apart in pitch, faded in and out by how many aircraft are on screen.
@@ -4480,8 +4481,25 @@
     }
   }
   // Browsers start sound only from a click, tap or key press.
-  for (const type of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(type, () => { startAudio(); if (audio && audio.context.state === 'suspended' && !document.hidden) audio.context.resume(); }, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.context.suspend(); else audio.context.resume(); });
+  // Browsers start sound only from a click, tap or key press. iPhones are the strictest (12-17, no sound on Brian's phone):
+  // - only touchend and click count as a tap there, not touchstart or pointerdown, so every one of them unlocks;
+  // - the context must be resumed, and a sound started, inside that tap: a one-sample silent sound does it;
+  // - an iPhone on silent mutes web audio unless the page asks to be heard like a media player (audioSession 'playback',
+  //   Safari 17 and later). With Sound off it goes back to 'ambient', so the game never interrupts the player's music then.
+  function setAudioSession() {
+    try { if (navigator.audioSession) navigator.audioSession.type = soundSettings.muted ? 'ambient' : 'playback'; } catch (error) { /* older browsers */ }
+  }
+  function unlockAudio() {
+    setAudioSession(); startAudio(); if (!audio || document.hidden) return;
+    if (audio.context.state !== 'running') audio.context.resume().catch(() => {});
+    if (!audio.unlocked) {
+      const silence = audio.context.createBufferSource(); silence.buffer = audio.context.createBuffer(1, 1, 22050);
+      silence.connect(audio.context.destination); silence.start(0); audio.unlocked = true;
+    }
+  }
+  for (const type of ['touchend', 'click', 'pointerdown', 'pointerup', 'keydown']) window.addEventListener(type, unlockAudio, { capture: true, passive: true });
+  // Hidden tab: silence. Back again: carry on (an iPhone may also have 'interrupted' it, for a call; the next tap resumes it).
+  document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.context.suspend(); else audio.context.resume().catch(() => {}); });
 
   // How a sound at (x, y) is heard from the camera: null when too far, else its loudness (0 to 1) and brightness (Hz).
   // Distance counts both how far it is from the middle of the screen and how far the camera is zoomed out.
@@ -4489,7 +4507,7 @@
     const point = toScreen(x, y), halfDiagonal = Math.hypot(viewWidth, viewHeight) / 2 || 1;
     const offCentre = Math.hypot(point.x - viewWidth / 2, point.y - viewHeight / 2) / halfDiagonal;
     if (offCentre > SOUND.hearScreens) return null;
-    const away = offCentre * 0.7 + (1 - soundNearness()) * 0.6;
+    const away = offCentre * 0.7 + (1 - soundNearness()) * 0.4;   // zoomed right out (as on a phone) is still clearly heard
     return { gain: 1 / (1 + SOUND.farFalloff * away * away), tone: Math.max(400, SOUND.closeTone * Math.pow(SOUND.farTone, away)) };
   }
   // One sound: a random take, its pitch and loudness varied a little so no two shots sound the same.
@@ -4603,11 +4621,11 @@
   function toggleMute(muted) {
     soundSettings.muted = muted === undefined ? !soundSettings.muted : muted;
     if (!soundSettings.muted && soundSettings.volume === 0) soundSettings.volume = SOUND.volume;
-    saveSoundSettings(); refreshSoundControl(); startAudio();
+    saveSoundSettings(); refreshSoundControl(); unlockAudio();
   }
   if ($('soundBtn')) {
     $('soundBtn').addEventListener('click', () => toggleMute());
-    $('soundVolume').addEventListener('input', event => { soundSettings.volume = Number(event.target.value) / 100; soundSettings.muted = soundSettings.volume === 0; saveSoundSettings(); refreshSoundControl(); });
+    $('soundVolume').addEventListener('input', event => { soundSettings.volume = Number(event.target.value) / 100; soundSettings.muted = soundSettings.volume === 0; saveSoundSettings(); refreshSoundControl(); setAudioSession(); });
     $('soundVolume').addEventListener('change', event => event.target.blur());   // give the keys back to the battle
     refreshSoundControl();
   }
