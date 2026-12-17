@@ -38,14 +38,14 @@ Run these from `src/` after building:
 
 - **Refactors and renames** (anything that should not change play): `node fingerprint.js . 3 600` before and after the change. The output must be identical.
 - **Headless matches**: `node test.js aivai`, plus `turtle`, `rush` or `idle` where the change touches them. No `NaN`, no crash.
-- **Lines never crossing**: `node cross.js`. It must report no crossings.
+- **Lines never crossing**: `node cross.js`. It must report no crossings (`crossTicks: 0`). A charge going through an enemy trench is allowed and is counted apart (`chargeThroughTrenchTicks`).
 - Any check under `src/charge.js`, `src/review-checks.js` or `src/checks5/` to `src/checks9/` that covers the system you changed.
 
 Say in the PR which checks you ran and what they showed.
 
 ## Game rules that must always hold
 
-- **Opposing lines and trenches never cross.** An enemy line is a hard boundary: armies, trenches and trench redraws stop short of it.
+- **Opposing lines and trenches never cross.** An enemy line is a hard boundary: armies, trenches and trench redraws stop short of it. The one exception (Brian, 12-17) is a charge: chargers may go through an enemy trench, but it must cost them punishing losses (`CHARGE_THROUGH_LOSS`).
 - **The computer does not cheat.** It plays under the same fog of war as the player, sees only what its own units, aircraft and roads reveal, and gives orders only through the same commands the player has.
 
 A change that breaks either of these is a bug, even if the owner asked for something that seems to need it: raise it with the owner instead.

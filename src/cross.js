@@ -1,4 +1,5 @@
 // Headless check: do any opposing trench centre lines intersect, and do trenches front their enemy?
+// A charge going through an enemy trench is allowed (Brian 12-17, at a punishing cost) and is counted apart.
 const fs = require('fs'), vm = require('vm');
 const src = fs.readFileSync(__dirname + '/sim.js', 'utf8') + '\n' + fs.readFileSync(__dirname + '/ai.js', 'utf8') + '\nthis.Sim=Sim;this.AI=AI;';
 const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
@@ -6,7 +7,8 @@ const { Sim, AI } = ctx;
 const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
 const hit = (a, b, c, d) => ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
 const kinds = {}, seen = {};
-let crossTicks = 0, away = 0, digs = 0, ticks = 0;
+let crossTicks = 0, chargeTicks = 0, away = 0, digs = 0, ticks = 0;
+const linesHit = (p, q) => { for (let i = 0; i + 1 < p.length; i++) for (let j = 0; j + 1 < q.length; j++) if (hit(p[i], p[i + 1], q[j], q[j + 1])) return true; return false; };
 for (let seed = 1; seed <= 8; seed++) {
   const sim = Sim.create(seed), ais = [AI.create(sim, 1), AI.create(sim, 0)];
   const wasDig = new Map();
@@ -29,10 +31,12 @@ for (let seed = 1; seed <= 8; seed++) {
       wasDig.set(a.id, d);
     }
     let x = false;
-    for (const a of live) if (a.side === 0) for (const b of live) if (b.side === 1 && (a.entrenched || a.digging || b.entrenched || b.digging))
+    // (Brian 12-17) A charge may go through an enemy trench, at a punishing cost (CHARGE_THROUGH_LOSS): counted apart, not a failure.
+    if (live.some(a => a.charge && live.some(b => b.side !== a.side && (b.entrenched || b.digging) && linesHit(a.body, b.body)))) chargeTicks++;
+    for (const a of live) if (a.side === 0 && !a.charge) for (const b of live) if (b.side === 1 && !b.charge && (a.entrenched || a.digging || b.entrenched || b.digging))
       for (let i = 0; i + 1 < a.body.length && !x; i++) for (let j = 0; j + 1 < b.body.length; j++) if (hit(a.body[i], a.body[i + 1], b.body[j], b.body[j + 1])) { x = true; const k = [a, b].map(q => (q.entrenched ? 'E' : q.digging ? (q.digAt ? 'Dwalk' : 'D') : 'l') + (q.charge ? 'C' + q.charge.phase : '') + (q.parent ? 'P' : '')).join(' x '); kinds[k] = (kinds[k] || 0) + 1; if (a.entrenched && b.entrenched) { const key = seed + ':' + a.id + '-' + b.id; if (!seen[key]) { seen[key] = 1; if (Object.keys(seen).length <= 8) console.log('ExE', seed, sim.time | 0, a.how, 'bend', a.bend && a.bend.map(v => v | 0).join(','), '|', b.how, 'bend', b.bend && b.bend.map(v => v | 0).join(',')); } } break; }
     if (x) crossTicks++;
   }
 }
 console.log(kinds);
-console.log({ ticks, crossTicks, digsInContact: digs, facingAway: away });
+console.log({ ticks, crossTicks, chargeThroughTrenchTicks: chargeTicks, digsInContact: digs, facingAway: away });

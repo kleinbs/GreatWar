@@ -141,7 +141,7 @@ About one battle in three has a large city where the railway crosses a road near
 
 ### Attacking
 
-**Over the top.** Press `T` with a dug-in army and half of it charges across no man's land while the other half holds the trench. The chargers take heavy losses crossing open ground. Every charge wears the trench down, win or lose. If the defenders lose about a fifth of their men while chargers are in their trench, they are driven out and run for the rear, and your army moves up to hold the trench. At 30% losses the chargers fall back.
+**Over the top.** Press `T` with a dug-in army and half of it charges across no man's land while the other half holds the trench. The chargers take heavy losses crossing open ground. Every charge wears the trench down, win or lose. If the defenders lose about a fifth of their men while chargers are in their trench, they are driven out and run for the rear, and your army moves up to hold the trench. At 30% losses the chargers fall back. Chargers can go through an enemy trench other than the one they are storming (over it, or back across it as they fall back), but every second on top of it costs them about 15% of their men, so a crossing usually costs a fifth of the party.
 
 ![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
 

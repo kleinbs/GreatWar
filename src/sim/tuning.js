@@ -62,6 +62,8 @@
     CHARGE_DEFENDER: 1.1,     // defenders hit by chargers at their line lose their cover but keep a small edge
     CHARGE_RETREAT: 1.6,       // losses multiplier while falling back
     CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
+    CHARGE_THROUGH_LOSS: 0.15, // (Brian 12-17: punishing) a charging line cutting through an enemy trench loses this share of its men a second (guess)
+    THROUGH_REACH: 35,         // a charging line this close to an enemy trench is on top of it, going over (guess)
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
