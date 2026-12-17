@@ -268,7 +268,7 @@
         if (packDots) {
           copy.dots = pointCodes(unit.dots.filter(dot => canSee(dot.x, dot.y)));
           copy.ranks = pointCodes(unit.ranks); copy.body = pointCodes(unit.body);
-          if (unit.charge) copy.charge = { phase: unit.charge.phase, morale: roundNumber(unit.charge.morale), home: plainCopy(unit.charge.home), $k: keyOf(unit.charge) };
+          if (unit.charge) copy.charge = { phase: unit.charge.phase, morale: roundNumber(unit.charge.morale), home: plainCopy(unit.charge.home), fight: unit.charge.fight ? { control: roundNumber(unit.charge.fight.control), trench: unit.charge.fight.trench } : null, $k: keyOf(unit.charge) };
           if (unit.rout) copy.rout = {};
           if (unit.job && /^working/.test(unit.job.state)) copy.job = { state: 'working' };
         }

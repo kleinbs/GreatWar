@@ -204,9 +204,15 @@
     let formed = 0;
     const geometry = army.mode === 'line' ? lineGeometry(army) : null;
     if (!geometry) computeRanks(army);
+    // (Brian 12-17) In a hand-to-hand fight the men leave their lines (see closeQuarters).
+    const melee = army.charge && army.charge.phase === 'melee' && army.charge.melee, mash = army.mashedBy;
     for (let i = 0; i < count; i++) {
-      const slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
       const dot = army.dots[i];
+      let slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
+      if (slot && !dot.path) {
+        if (melee) slot = scrumSlot(melee, slot, dot);
+        else if (mash && geometry && mash.body.some(point => dist(point.x, point.y, slot.x, slot.y) < C.CHARGE_REACH + C.MASH_REACH)) slot = scrumSlot(mash.ground, slot, dot);
+      }
       if (dot.path) {
         // Reinforcements hurry up the supply roads, then turn off them to join their army.
         const targetX = slot ? slot.x : army.x, targetY = slot ? slot.y : army.y, roadStep = step * 2.6;
@@ -227,6 +233,7 @@
       else { dot.x += dx / length * step; dot.y += dy / length * step; if (length < 14) formed++; }
     }
     army.formed = count ? formed / count : 0;
+    if (army.charge) army.charge.melee = null; army.mashedBy = null;   // set again each tick while the fight lasts
   }
 
   // Which way a line fronts at the point of it nearest to p: a bent trench faces different ways along its length.

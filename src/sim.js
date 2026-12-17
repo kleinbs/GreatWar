@@ -70,11 +70,12 @@ const Sim = (() => {
     CHARGE_DEFENDER: 1.1,     // defenders hit by chargers at their line lose their cover but keep a small edge
     CHARGE_RETREAT: 1.6,       // losses multiplier while falling back
     CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
-    CHARGE_THROUGH_LOSS: 0.15, // (Brian 12-17: punishing) a charging line cutting through an enemy trench loses this share of its men a second (guess)
-    THROUGH_REACH: 35,         // a charging line this close to an enemy trench is on top of it, going over (guess)
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
+    MASH_DEPTH: 60,            // (Brian 12-17) in an open-field hand-to-hand fight both sides' men mix over this depth of ground (guess)
+    MASH_SPREAD: 14,           // ... and this far either way along it from their place in the line (guess)
+    MASH_REACH: 60,            // the men of a charged line this close to the chargers' line join the scrum (guess)
     // (Brian 12-08) Infantry out of the trenches charges as a whole army, at enemy troops or at a battery. Guesses.
     OPEN_CHARGE_RANGE: 450,    // furthest enemy an army in the open can charge
     OPEN_CHARGE_SPEED: 1.1,    // share of march speed: a rush, faster than crossing no man's land
@@ -263,8 +264,8 @@ const Sim = (() => {
     REOCCUPY_DIG: 0.75,        // ... and starts with this share of the digging already done
     COST_WIRE: 100,            // points to wire the front of one army's trench
     COST_BUNKER: 200,          // points to build bunkers in one army's trench
-    WIRE_DEPTH: 130,           // chargers are in the wire for this far in front of the trench
-    WIRE_SLOW: 0.6,            // whole wire slows them by this share of their speed
+    WIRE_DEPTH: 200,           // chargers are in the wire for this far in front of the trench (Brian 12-17: wire badly slows them in no man's land; was 130, guess)
+    WIRE_SLOW: 0.85,           // whole wire slows them by this share of their speed (Brian 12-17: "massively"; was 0.6, guess)
     WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
@@ -388,6 +389,7 @@ const Sim = (() => {
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
     // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
     RETREAT_MIN_WIDTH: 0.25,   // (playtest 16) a charging party falling back closes up to this share of its natural width, at most, to clear enemy lines
+    RETREAT_KNOT: 30,          // (Brian 12-17: a trench is a wall) ... and closes up to this width if it still cuts an enemy trench (guess)
     RUIN_ST: 20,               // size of the squares the rubble is kept in
     RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
     RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)
@@ -2941,24 +2943,6 @@ const Sim = (() => {
     if (!party || party.charge.phase === 'retreat') return false;
     party.charge.phase = 'retreat'; return true;
   }
-  // (Brian 12-17) Chargers may go through an enemy trench, but it costs them dearly: while a charging line cuts through an
-  // enemy trench (not the one it is storming, which the melee settles), it loses CHARGE_THROUGH_LOSS of its men a second
-  // to the defenders' fire. On the way back that includes the trench it stormed: a beaten party pays to get back over it.
-  function throughTrenches(sim, army, dt) {
-    if (army.mode !== 'line' || army.body.length < 2) return;
-    const attack = army.charge, storming = attack.phase !== 'retreat' ? attack.target : null;
-    for (const enemy of sim.armies) {
-      if (!enemy.alive || enemy.side === army.side || enemy.id === storming || !(enemy.entrenched || (enemy.digging && !enemy.digAt)) || enemy.charge || enemy.body.length < 2) continue;
-      if (dist(enemy.x, enemy.y, army.x, army.y) > enemy.width / 2 + army.width / 2 + 60) continue;
-      // Cutting through it, or (a line moving square on, which never cuts it) standing on top of it: any point but the ends.
-      const onTop = () => { for (let i = 1; i + 1 < army.body.length; i++) for (let j = 0; j + 1 < enemy.body.length; j++) if (distToSegment(army.body[i].x, army.body[i].y, enemy.body[j], enemy.body[j + 1]) < C.THROUGH_REACH) return true; return false; };
-      if (!linesCross(army.body, enemy.body) && !onTop()) continue;
-      const hurt = army.dots.length * C.CHARGE_THROUGH_LOSS * dt;
-      army.pending += hurt; credit(sim, enemy, 'army', 'men', hurt);
-      if (!attack.throughSaid) { attack.throughSaid = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is charging through ' + enemy.name + "'s trench and taking heavy losses", x: army.x, y: army.y }); }
-      return;
-    }
-  }
   // The assault party is back: its men rejoin the army they came from.
   function rejoin(sim, party, army) {
     for (const dot of party.dots) army.dots.push(dot);
@@ -2975,12 +2959,18 @@ const Sim = (() => {
     if (cuts()) {
       const minWidth = naturalWidth(army.dots.length) * C.RETREAT_MIN_WIDTH;
       while (army.width > minWidth) { army.width = Math.max(minWidth, army.width * 0.85); if (!cuts()) break; }
+      // (Brian 12-17: a trench is a wall) Still cutting one, as a party that went in at a trench's end does: turn the
+      // line square to that trench so it lies alongside it, and if even that cuts it, close up into a knot.
+      const crossed = enemyLines.find(enemy => linesCross(army.body, enemy.body));
+      if (crossed) {
+        const before = army.facing; army.facing = crossed.facing + Math.PI;
+        if (cuts()) { army.facing = before; army.width = Math.min(army.width, C.RETREAT_KNOT); cuts(); }
+      }
     }
     army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
   }
   function updateCharge(sim, army, dt, speed) {
     const attack = army.charge, home = attack.home;
-    throughTrenches(sim, army, dt);
     const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
     attack.morale = clamp(1 - (army.lost - attack.lost0) / ((attack.breakShare || C.CHARGE_BREAK) * attack.startDots), 0, 1);
     if (attack.phase !== 'retreat' && attack.morale <= 0) {
@@ -3048,6 +3038,15 @@ const Sim = (() => {
       sim.events.push({ t: sim.time, side: army.side, text: army.name + ' is returning to its own line' });
       attack.phase = 'retreat'; return;
     }
+    // (Brian 12-17) A trench is a wall: chargers cannot go over one enemy trench to get at another. If another enemy
+    // trench lies across their way to the target, that trench is the one they charge.
+    if (attack.phase === 'advance') {
+      const goal = target.mode === 'line' ? closestOnLine(target, army.x, army.y) : target;
+      for (const other of sim.armies) {
+        if (other === target || !other.alive || other.side === army.side || !(other.entrenched || other.digging) || other.digAt || other.body.length < 2) continue;
+        if (linesCross([{ x: army.x, y: army.y }, goal], other.body)) { attack.target = other.id; target = other; break; }
+      }
+    }
     // Each party makes for the stretch of the enemy line opposite it, and keeps clear of other chargers.
     const aimPoint = target.mode === 'line' ? closestOnLine(target, army.x, army.y) : (army.nearPt || target);
     const dx = aimPoint.x - army.x, dy = aimPoint.y - army.y, distance = Math.hypot(dx, dy);
@@ -3084,11 +3083,17 @@ const Sim = (() => {
       }
     }
     if (attack.phase === 'melee' && attack.reached) {
+      closeQuarters(army, target, attack);
       target.hitAt = sim.time;                                                // no repair work while men are fighting in the trench
       if (target.entrenched && !behind(target, army)) {
         // The fight for the trench: defenders who lose too many men while it lasts are thrown out of it.
         if (!target.storm || sim.time - target.storm.last > 6) target.storm = { startDots: target.dots.length, lost0: target.lost };
         target.storm.last = sim.time;
+        // (Brian 12-17) Who holds the trench, for the bar over the fight: each side's fight left before it breaks (the
+        // defenders are thrown out at TRENCH_BREAK of their men lost, the chargers fall back when their morale is gone),
+        // as the chargers' share. It fills to 1 as the defenders are driven out and empties to 0 as the chargers break.
+        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, C.TRENCH_BREAK * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
+        attack.fight.control = chargersLeft + defendersLeft > 0 ? chargersLeft / (chargersLeft + defendersLeft) : 0.5;
         if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
           tallyLoss(sim, army.side, 'chargesWon');
           sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
@@ -3115,6 +3120,24 @@ const Sim = (() => {
         if (target.entrenched || target.digging) { if (sim.time - (target.bitAt || -999) > C.TRENCH_WAVE) { target.trench = Math.max(C.TRENCH_FLOOR, target.trench - C.TRENCH_BITE); target.wire = Math.max(0, (target.wire || 0) - C.WIRE_CHARGE); target.bitAt = sim.time; } target.hitAt = sim.time; }
       }
     }
+  }
+  // (Brian 12-17) Hand to hand there are no lines. At a trench the chargers jump into it and fight among the defenders;
+  // in the open both sides' men mash together in the ground between the two lines. This only moves the men (updateDots
+  // reads attack.melee and army.mashedBy): who shoots whom and every loss is worked out from the lines as before.
+  function closeQuarters(army, target, attack) {
+    const dug = target.entrenched || target.digging;
+    const shift = dug ? 0 : C.CHARGE_REACH / 2;                            // the trench itself, or halfway between the lines
+    const ground = { x: target.x + Math.cos(target.facing) * shift, y: target.y + Math.sin(target.facing) * shift, facing: target.facing, width: target.width, bend: target.bend, depth: dug ? target.depth : C.MASH_DEPTH };
+    attack.melee = ground;
+    attack.fight = attack.fight || { control: 0.5, trench: dug };
+    attack.fight.trench = dug; attack.fight.x = army.x; attack.fight.y = army.y;
+    if (!dug) target.mashedBy = { ground, body: army.body.slice() };            // the line it hit is pulled into the scrum where they touch
+  }
+  // Where a man in a hand-to-hand fight stands: on the fought-over ground opposite his place in the line, scattered
+  // through its depth and a little along it, so the two sides' men are mixed.
+  function scrumSlot(ground, slot, dot) {
+    const point = closestOnLine(ground, slot.x, slot.y), along = dot.jitterX * C.MASH_SPREAD, deep = dot.jitterY * ground.depth;
+    return { x: point.x - Math.sin(ground.facing) * along + Math.cos(ground.facing) * deep, y: point.y + Math.cos(ground.facing) * along + Math.sin(ground.facing) * deep };
   }
   // Thrown out of its trench: the army leaves it and falls back in column behind where it stood,
   // shaken for a while. Its own assault party, if it has one out, is called home.
@@ -3199,6 +3222,7 @@ const Sim = (() => {
     if (distance > 1) { army.facing = turnToward(army.facing, Math.atan2(dy, dx), 3 * dt); army.x += dx / distance * step; army.y += dy / distance * step; }
     army.bend = null;
     if (stage === 1) { army.onDeck = true; army.width = Math.min(army.width, C.BRIDGE_ASSAULT_WIDTH); }
+    else retreatClear(sim, army);              // (Brian 12-17: a trench is a wall) turning toward the deck it must not sweep through a trench round the bridge end
     if (distance <= step + 4) {
       if (homeward) over.homeStage = stage + 1; else over.stage = stage + 1;
       if (stage === 1) { army.onDeck = false; army.width = over.width; }       // off the deck: the men spread out again
@@ -3587,9 +3611,15 @@ const Sim = (() => {
     let formed = 0;
     const geometry = army.mode === 'line' ? lineGeometry(army) : null;
     if (!geometry) computeRanks(army);
+    // (Brian 12-17) In a hand-to-hand fight the men leave their lines (see closeQuarters).
+    const melee = army.charge && army.charge.phase === 'melee' && army.charge.melee, mash = army.mashedBy;
     for (let i = 0; i < count; i++) {
-      const slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
       const dot = army.dots[i];
+      let slot = geometry ? lineSlot(army, i, geometry) : columnSlot(army, i);
+      if (slot && !dot.path) {
+        if (melee) slot = scrumSlot(melee, slot, dot);
+        else if (mash && geometry && mash.body.some(point => dist(point.x, point.y, slot.x, slot.y) < C.CHARGE_REACH + C.MASH_REACH)) slot = scrumSlot(mash.ground, slot, dot);
+      }
       if (dot.path) {
         // Reinforcements hurry up the supply roads, then turn off them to join their army.
         const targetX = slot ? slot.x : army.x, targetY = slot ? slot.y : army.y, roadStep = step * 2.6;
@@ -3610,6 +3640,7 @@ const Sim = (() => {
       else { dot.x += dx / length * step; dot.y += dy / length * step; if (length < 14) formed++; }
     }
     army.formed = count ? formed / count : 0;
+    if (army.charge) army.charge.melee = null; army.mashedBy = null;   // set again each tick while the fight lasts
   }
 
   // Which way a line fronts at the point of it nearest to p: a bent trench faces different ways along its length.
@@ -5628,7 +5659,7 @@ const Sim = (() => {
         if (packDots) {
           copy.dots = pointCodes(unit.dots.filter(dot => canSee(dot.x, dot.y)));
           copy.ranks = pointCodes(unit.ranks); copy.body = pointCodes(unit.body);
-          if (unit.charge) copy.charge = { phase: unit.charge.phase, morale: roundNumber(unit.charge.morale), home: plainCopy(unit.charge.home), $k: keyOf(unit.charge) };
+          if (unit.charge) copy.charge = { phase: unit.charge.phase, morale: roundNumber(unit.charge.morale), home: plainCopy(unit.charge.home), fight: unit.charge.fight ? { control: roundNumber(unit.charge.fight.control), trench: unit.charge.fight.trench } : null, $k: keyOf(unit.charge) };
           if (unit.rout) copy.rout = {};
           if (unit.job && /^working/.test(unit.job.state)) copy.job = { state: 'working' };
         }
