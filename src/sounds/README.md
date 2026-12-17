@@ -1,7 +1,7 @@
 # Sound effects
 
 Made with ElevenLabs sound effects (model `eleven_text_to_sound_v3`), then trimmed, made mono, evened out in loudness
-(ffmpeg `loudnorm`) and saved as 64 kbps MP3 (the 8 s rifle loops 48 kbps). `build.sh` puts every `*.mp3` here into the page as `window.GAME_SOUNDS`,
+(ffmpeg `loudnorm`) and saved as 64 kbps MP3 (the 8 s rifle loops 48 kbps, scaled by a fixed gain instead of `loudnorm`, which pumped up their quiet background hiss). `build.sh` puts every `*.mp3` here into the page as `window.GAME_SOUNDS`,
 named by file name without `.mp3`; `ui/sound.js` plays them. To add a sound, drop the file here and use its name there.
 
 | File | Prompt |
