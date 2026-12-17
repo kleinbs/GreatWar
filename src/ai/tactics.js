@@ -12,6 +12,8 @@
     // (Trench raids, which only mean to wreck the trench, are decided separately.)
     // Attacks behind a barrage now go through a planned offensive (see offensive()), with its countdown and
     // the warning it gives. Outside one, only a wrecked trench or crushing numbers tempt it.
+    // (12-17) From beside or behind a trench, its cover is no help: even numbers will do.
+    if (enemy.entrenched && onFlankOf(army, enemy)) return ourMen >= enemyMen * C.AI_FLANK_CHARGE;
     if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4);
     // (12-08) Out of the trenches the whole army charges, so a smaller edge will do.
     const open = !army.entrenched && !army.digging;

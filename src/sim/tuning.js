@@ -355,6 +355,13 @@
     ENG_FIX_BRIDGE: 60,        // seconds to repair a blown bridge (under fire it goes on at ENG_FIRE_BRIDGE pace)
     ENG_FIRE_BRIDGE: 0.25,     // bridge repair under fire runs at this pace (Brian: "cuts it by 75%")
     AI_BRIDGE_MEMORY: 240,     // the computer leaves a bridge it blew down this long (and while the enemy is near), and one it repaired standing this long
+    // (Brian 12-17) The computer closes gaps in its own line and goes round the open ends of the enemy's. Guesses.
+    AI_GAP_MIN: 400,           // a stretch of front at least this wide with none of its line in it is a gap (map edges count)
+    AI_FRONT_REACH: 900,       // an army within this of a known enemy is part of the front line
+    AI_GAP_REACH: 1200,        // a gap is worth closing when a known enemy is this close to it
+    AI_PLUG_TIME: 150,         // seconds a reserve may take to reach a gap before it thinks again
+    AI_FLANK_ODDS: 0.8,        // going round the open end of a trench, this share of the defenders' numbers is enough
+    AI_FLANK_CHARGE: 1.0,      // ... and once beside or behind it, a charge needs this many men per defender
     ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
     PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
     PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close

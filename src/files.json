@@ -39,6 +39,7 @@
   "ai/support.js",
   "ai/intel-offensive.js",
   "ai/engineers.js",
+  "ai/front.js",
   "ai/update.js"
  ],
  "ui": [
