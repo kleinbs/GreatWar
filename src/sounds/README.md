@@ -1,12 +1,13 @@
 # Sound effects
 
 Made with ElevenLabs sound effects (model `eleven_text_to_sound_v3`), then trimmed, made mono, evened out in loudness
-(ffmpeg `loudnorm`) and saved as 64 kbps MP3. `build.sh` puts every `*.mp3` here into the page as `window.GAME_SOUNDS`,
+(ffmpeg `loudnorm`) and saved as 64 kbps MP3 (the 8 s rifle loops 48 kbps, scaled by a fixed gain instead of `loudnorm`, which pumped up their quiet background hiss). `build.sh` puts every `*.mp3` here into the page as `window.GAME_SOUNDS`,
 named by file name without `.mp3`; `ui/sound.js` plays them. To add a sound, drop the file here and use its name there.
 
 | File | Prompt |
 |---|---|
-| `rifle-1` to `rifle-4` | Distant scattered bolt-action rifle fire, a few dry cracks echoing across an open field, outdoors, no music |
+| `rifles-light-1`, `rifles-light-2` | Distant sporadic rifle fire between trenches, occasional scattered shots echoing across a wide battlefield, quiet and sparse, outdoors, no music (8 s loop) |
+| `rifles-heavy-1`, `rifles-heavy-2` | Intense massed rifle fire of a WW1 infantry battle, hundreds of rifles firing continuously, dense crackling volleys rolling across an open battlefield at mid distance, no explosions, no music (8 s loop) |
 | `artillery-1`, `artillery-2` | Distant WW1 field artillery gun firing, single deep muffled boom rolling across open countryside, low rumble tail |
 | `burst-1`, `burst-2` | Distant artillery shell exploding on impact in a muddy field, deep crump, earth and debris thud, short rumbling tail, outdoors |
 | `propeller` | Low steady propeller hum of an old biplane engine droning overhead at a distance, soft and constant, no wind gusts (loop) |
