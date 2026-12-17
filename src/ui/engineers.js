@@ -66,7 +66,9 @@
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       // (Playtest 12) Just below the depot's name label (drawn at depot.y + 44, ui/rail-towns.js), not on top of it.
       const top = depot.y + 44 + Math.max(15, 15 * size) + 3 * size, y = top + 12 * size;
-      const text = (depot.owner === mySide ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
+      // A spectator reads the side's name, a co-op commander "our" (playtest of 0.11.2).
+      const whose = watching ? sideWord(depot.owner) + ' depot: ' : depot.owner === mySide ? (sharedSide() ? 'our depot: ' : 'your depot: ') : 'enemy depot: ';
+      const text = whose + why, width = ctx.measureText(text).width + 10 * size;
       ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, top, width, 16 * size);
       ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
       ctx.textAlign = 'start';
