@@ -1,0 +1,202 @@
+  // FILE ui/sound.js : quiet battle sounds (rifles, guns, shell bursts, aircraft, whistles, bugles) and the sound control.
+  /* ---------- sound ----------
+   * The recordings are in src/sounds/ (made with ElevenLabs sound effects); build.sh puts them in the page as
+   * window.GAME_SOUNDS, so the game stays one file. Only what you can see makes a sound: units in sight on the
+   * part of the map on screen and a little way beyond it. More fighting gives more shots, but each one quieter, so a
+   * big battle is a busier crackle, not a louder one. The further a sound is from where the camera looks (the middle
+   * of the screen, and how far you are zoomed out), the quieter and more muffled it is, as if heard from further away.
+   * Browsers allow sound only after a click or key press, so nothing plays until the player's first one.
+   * Sound only reads the battle; it never changes it. */
+  const SOUND = {
+    volume: 0.4,               // starting volume, 0 to 1 (the slider)
+    rifleShotsPerArmy: 1.3,    // rifle shots a second (battle time) from one firing army; charging armies twice that
+    rifleMaxPerSecond: 6,      // at most this many rifle shots a second, however many armies are firing
+    rifleGain: 0.12,           // loudness of one rifle shot, heard from close by
+    gunGain: 0.16,             // loudness of one gun firing
+    burstGain: 0.2,            // loudness of one shell landing
+    burstMaxPerSecond: 5,
+    planeGain: 0.08,           // loudness of the propeller hum for one aircraft
+    whistleGain: 0.3,          // loudness of the officer's whistle when men go over the top from a trench
+    bugleGain: 0.26,           // loudness of the bugle when an army charges in the open
+    callsMaxPerSecond: 3,      // whistles and bugles: at most this many a second (zero hour sends many at once)
+    maxVoices: 12,             // at most this many sounds playing at once
+    hearScreens: 1.5,          // sounds this far from the middle of the screen (1 = the screen's corner) are not heard
+    farFalloff: 3,             // how fast sounds fade with distance: loudness = 1 / (1 + farFalloff x distance squared)
+    closeTone: 14000,          // the brightest a sound gets (Hz, low-pass cutoff) right under the camera, zoomed in
+    farTone: 0.18,             // each step of distance keeps this share of the brightness: far sounds are dull thuds
+  };
+  const soundSettingsKey = 'eoti-sound';
+  const soundSettings = (() => {
+    try { const saved = JSON.parse(localStorage.getItem(soundSettingsKey)); if (saved && typeof saved.volume === 'number') return { volume: Math.max(0, Math.min(1, saved.volume)), muted: !!saved.muted }; } catch (error) { /* private browsing: defaults */ }
+    return { volume: SOUND.volume, muted: false };
+  })();
+  const saveSoundSettings = () => { try { localStorage.setItem(soundSettingsKey, JSON.stringify(soundSettings)); } catch (error) { /* not saved */ } };
+
+  let audio = null;          // { context, master, rifleBus, rifleFilter, gunBus, burstFilter, planeBus, planeFilter, hums, buffers }
+  let voices = 0;
+  const soundState = { rifleOwed: 0, burstsThisSecond: 0, rifleShotsThisSecond: 0, callsThisSecond: 0, chargesHeard: new Set(), secondStart: 0, lastTime: null, impactCursor: 0, shellsHeard: new Map(), gunNext: new Map() };
+
+  function startAudio() {
+    if (audio || !window.GAME_SOUNDS) return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (!AudioContextClass) return;
+    const context = new AudioContextClass();
+    const master = context.createGain(); master.gain.value = soundSettings.muted ? 0 : soundSettings.volume;
+    const limiter = context.createDynamicsCompressor(); limiter.threshold.value = -14; limiter.ratio.value = 6;
+    master.connect(limiter); limiter.connect(context.destination);
+    const bus = (filterType, frequency) => {
+      const gain = context.createGain(); let filter = null;
+      if (filterType) { filter = context.createBiquadFilter(); filter.type = filterType; filter.frequency.value = frequency; gain.connect(filter); filter.connect(master); } else gain.connect(master);
+      return { gain, filter };
+    };
+    const rifle = bus(), gun = bus(), burst = bus(), call = bus(), plane = bus('lowpass', 650);
+    audio = { context, master, rifleBus: rifle.gain, gunBus: gun.gain, burstBus: burst.gain, callBus: call.gain, planeBus: plane.gain, planeFilter: plane.filter, hums: [], buffers: {} };
+    for (const [name, dataUrl] of Object.entries(window.GAME_SOUNDS)) {
+      const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), character => character.charCodeAt(0));
+      context.decodeAudioData(bytes.buffer).then(buffer => { audio.buffers[name] = buffer; if (name === 'propeller') startHums(); }).catch(() => {});
+    }
+  }
+  // The propeller hum: two copies of the loop, a little apart in pitch, faded in and out by how many aircraft are on screen.
+  function startHums() {
+    const buffer = audio.buffers.propeller; if (!buffer || audio.hums.length) return;
+    for (const [rate, offset] of [[0.8, 0], [0.87, buffer.duration * 0.45]]) {
+      const source = audio.context.createBufferSource(); source.buffer = buffer; source.loop = true;
+      source.loopStart = 0.05; source.loopEnd = buffer.duration - 0.05;    // past the encoder's silence at each end: no click
+      source.playbackRate.value = rate;
+      const gain = audio.context.createGain(); gain.gain.value = 0;
+      const panner = audio.context.createStereoPanner ? audio.context.createStereoPanner() : null;
+      source.connect(gain); if (panner) { gain.connect(panner); panner.connect(audio.planeBus); } else gain.connect(audio.planeBus);
+      source.start(0, offset); audio.hums.push({ source, gain, panner, rate });
+    }
+  }
+  // Browsers start sound only from a click, tap or key press.
+  for (const type of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(type, () => { startAudio(); if (audio && audio.context.state === 'suspended' && !document.hidden) audio.context.resume(); }, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.context.suspend(); else audio.context.resume(); });
+
+  // How a sound at (x, y) is heard from the camera: null when too far, else its loudness (0 to 1) and brightness (Hz).
+  // Distance counts both how far it is from the middle of the screen and how far the camera is zoomed out.
+  function hearing(x, y) {
+    const point = toScreen(x, y), halfDiagonal = Math.hypot(viewWidth, viewHeight) / 2 || 1;
+    const offCentre = Math.hypot(point.x - viewWidth / 2, point.y - viewHeight / 2) / halfDiagonal;
+    if (offCentre > SOUND.hearScreens) return null;
+    const away = offCentre * 0.7 + (1 - soundNearness()) * 0.6;
+    return { gain: 1 / (1 + SOUND.farFalloff * away * away), tone: Math.max(400, SOUND.closeTone * Math.pow(SOUND.farTone, away)) };
+  }
+  // One sound: a random take, its pitch and loudness varied a little so no two shots sound the same.
+  function playSound(names, bus, x, y, gain, rate, toneScale, pitchVariation) {
+    const heard = audio && voices < SOUND.maxVoices && hearing(x, y); if (!heard) return;
+    const takes = names.map(name => audio.buffers[name]).filter(Boolean); if (!takes.length) return;
+    const context = audio.context, source = context.createBufferSource();
+    source.buffer = takes[Math.floor(Math.random() * takes.length)];
+    const variation = pitchVariation === undefined ? 0.1 : pitchVariation; source.playbackRate.value = rate * (1 - variation + Math.random() * variation * 2);
+    const tone = context.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = heard.tone * (toneScale || 1);
+    const level = context.createGain(); level.gain.value = gain * heard.gain * (0.65 + Math.random() * 0.35);
+    source.connect(tone); tone.connect(level);
+    const panner = context.createStereoPanner ? context.createStereoPanner() : null;
+    if (panner) { panner.pan.value = soundPan(x); level.connect(panner); panner.connect(bus); } else level.connect(bus);
+    voices++; source.onended = () => { voices--; source.disconnect(); };
+    source.start(context.currentTime + Math.random() * 0.04);
+  }
+  const soundPan = x => Math.max(-0.7, Math.min(0.7, ((x - cam.x) * cam.scale / Math.max(1, viewWidth / 2)) * 0.7));
+  // How near the battle sounds: 0 zoomed right out over the whole map, 1 zoomed well in.
+  const soundNearness = () => { const fitScale = Math.min(viewWidth / C.W, viewHeight / C.H) || 0.3; return Math.max(0, Math.min(1, (cam.scale / fitScale - 1) / 3)); };
+
+  function updateSound() {
+    if (!audio || !sim) return;
+    const now = audio.context.currentTime;
+    audio.master.gain.setTargetAtTime(soundSettings.muted ? 0 : soundSettings.volume, now, 0.05);
+    const running = started && !paused && sim.winner === null && $('intro').hidden;
+    const battleTime = sim.time, step = soundState.lastTime === null ? 0 : battleTime - soundState.lastTime;
+    soundState.lastTime = battleTime;
+    if (sim.impacts.length < soundState.impactCursor || step < 0) { soundState.impactCursor = sim.impacts.length; soundState.shellsHeard.clear(); soundState.gunNext.clear(); soundState.chargesHeard.clear(); }   // a new battle
+    if (performance.now() - soundState.secondStart > 1000) { soundState.secondStart = performance.now(); soundState.burstsThisSecond = 0; soundState.rifleShotsThisSecond = 0; soundState.callsThisSecond = 0; }
+
+    // Planes: the hum follows how many are in the air nearby and how near the nearest is, and leans toward them.
+    let planesHeard = 0, planesX = 0, nearest = null;
+    if (running) for (const plane of sim.planes) if (plane.alive && plane.state !== 'landed' && shown(plane)) {
+      const heard = hearing(plane.x, plane.y); if (!heard) continue;
+      planesHeard++; planesX += plane.x; if (!nearest || heard.gain > nearest.gain) nearest = heard;
+    }
+    if (nearest) audio.planeFilter.frequency.setTargetAtTime(Math.min(650, nearest.tone * 0.25), now, 0.5);
+    audio.hums.forEach((hum, i) => {
+      const level = planesHeard > i ? SOUND.planeGain * nearest.gain * (i ? 0.7 : 1) * (planesHeard > 2 && i ? 1.3 : 1) : 0;
+      hum.gain.gain.setTargetAtTime(level, now, 0.6);
+      hum.source.playbackRate.setTargetAtTime(hum.rate * (1 + 0.02 * Math.sin(now * 0.7 + i * 2)), now, 0.5);   // a slow drift, as an engine does
+      if (hum.panner && planesHeard) hum.panner.pan.setTargetAtTime(soundPan(planesX / planesHeard), now, 0.4);
+    });
+    if (!running || step <= 0 || step > 2) { soundState.impactCursor = sim.impacts.length; return; }
+
+    // A charge starting: an officer's whistle when an assault party goes over the top from a trench (an assault party
+    // has a parent army; an enemy one shows only by its name), a bugle when a whole army charges in the open.
+    for (const army of sim.armies) {
+      if (!army.charge) { soundState.chargesHeard.delete(army.id); continue; }
+      if (soundState.chargesHeard.has(army.id) || !army.alive) continue;
+      soundState.chargesHeard.add(army.id);
+      if (soundState.callsThisSecond >= SOUND.callsMaxPerSecond || !army.dots.length || !shown(army)) continue;
+      soundState.callsThisSecond++;
+      const overTheTop = army.parent != null || / assault$/.test(army.name || '');
+      playSound(overTheTop ? ['whistle-1', 'whistle-2'] : ['bugle-1', 'bugle-2'], audio.callBus, army.x, army.y, overTheTop ? SOUND.whistleGain : SOUND.bugleGain, 1, 1, 0.03);   // a whistle or bugle keeps its note
+    }
+
+    // Rifle fire: each firing army in sight and on screen adds shots; with many, each shot is quieter.
+    const firing = sim.armies.filter(army => army.alive && army.firing && army.dots.length && shown(army) && hearing(army.x, army.y));
+    if (firing.length) {
+      const crowd = 1 / Math.sqrt(Math.max(1, firing.length / 2));
+      const shares = firing.map(army => step * SOUND.rifleShotsPerArmy * (army.charge ? 2 : 1) * Math.min(1, Math.sqrt(army.dots.length / 60)));
+      const total = shares.reduce((sum, share) => sum + share, 0);
+      let owed = soundState.rifleOwed + total;
+      while (owed >= 1 && soundState.rifleShotsThisSecond < SOUND.rifleMaxPerSecond) {
+        owed -= 1; soundState.rifleShotsThisSecond++;
+        let pick = Math.random() * total, i = 0;          // a busier army fires more of the shots
+        while (i < firing.length - 1 && pick > shares[i]) { pick -= shares[i]; i++; }
+        const army = firing[i], dot = army.dots[Math.floor(Math.random() * army.dots.length)];
+        playSound(['rifle-1', 'rifle-2', 'rifle-3', 'rifle-4'], audio.rifleBus, dot.x, dot.y, SOUND.rifleGain * crowd, 1);
+      }
+      soundState.rifleOwed = Math.min(owed, 2);
+    } else soundState.rifleOwed = 0;
+
+    // Guns firing. Your own shells say exactly when they left; an enemy battery in sight fires about as often as its reload.
+    for (const shell of sim.shells) {
+      if (shell.x0 == null || shell.t0 == null) continue;
+      const key = shell.t0 + ':' + shell.x0 + ':' + shell.y0;
+      if (soundState.shellsHeard.has(key)) continue;
+      soundState.shellsHeard.set(key, shell.t0);
+      if (battleTime - shell.t0 < 0.6) playSound(['artillery-1', 'artillery-2'], audio.gunBus, shell.x0, shell.y0, SOUND.gunGain, 1);
+    }
+    for (const [key, t0] of soundState.shellsHeard) if (battleTime - t0 > 30) soundState.shellsHeard.delete(key);
+    for (const gun of sim.guns) {
+      if (gun.side === mySide || !gun.alive || !gun.firing || gun.state !== 'deployed' || !shown(gun) || !hearing(gun.x, gun.y)) { soundState.gunNext.delete(gun.id); continue; }
+      const reload = C.GUN_RELOAD * (Sim.storming && Sim.storming(sim, gun) ? C.STORM_RELOAD : 1);
+      if (!soundState.gunNext.has(gun.id)) soundState.gunNext.set(gun.id, battleTime + Math.random() * reload);
+      if (battleTime >= soundState.gunNext.get(gun.id)) {
+        soundState.gunNext.set(gun.id, battleTime + reload * (0.8 + Math.random() * 0.4));
+        playSound(['artillery-1', 'artillery-2'], audio.gunBus, gun.x, gun.y, SOUND.gunGain, 1);
+      }
+    }
+
+    // Shells landing (and aircraft crashing) where you can see: their own explosion, a deep crump.
+    for (; soundState.impactCursor < sim.impacts.length; soundState.impactCursor++) {
+      const impact = sim.impacts[soundState.impactCursor], age = battleTime - impact.t;
+      if (age < 0 || age > 1 || !canSee(impact.x, impact.y) || !hearing(impact.x, impact.y) || soundState.burstsThisSecond >= SOUND.burstMaxPerSecond) continue;
+      soundState.burstsThisSecond++;
+      playSound(['burst-1', 'burst-2'], audio.burstBus, impact.x, impact.y, SOUND.burstGain * (impact.crash ? 1.3 : 1), 1, 0.6);
+    }
+  }
+
+  // The control in the header: a speaker button (mute) and a volume slider. L mutes too.
+  function refreshSoundControl() {
+    const button = $('soundBtn'); if (!button) return;
+    button.textContent = soundSettings.muted ? 'Sound off' : 'Sound on';
+    button.setAttribute('aria-pressed', String(!soundSettings.muted));
+    $('soundVolume').value = Math.round(soundSettings.volume * 100);
+  }
+  function toggleMute(muted) {
+    soundSettings.muted = muted === undefined ? !soundSettings.muted : muted;
+    if (!soundSettings.muted && soundSettings.volume === 0) soundSettings.volume = SOUND.volume;
+    saveSoundSettings(); refreshSoundControl(); startAudio();
+  }
+  if ($('soundBtn')) {
+    $('soundBtn').addEventListener('click', () => toggleMute());
+    $('soundVolume').addEventListener('input', event => { soundSettings.volume = Number(event.target.value) / 100; soundSettings.muted = soundSettings.volume === 0; saveSoundSettings(); refreshSoundControl(); });
+    $('soundVolume').addEventListener('change', event => event.target.blur());   // give the keys back to the battle
+    refreshSoundControl();
+  }

@@ -172,6 +172,7 @@
     else if (k === 'u') arm('trench');
     else if (k === 'y') arm('depot');
     else if (k === 'f') fit();
+    else if (k === 'l') toggleMute();
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }
     else if (k === 'tab') {
       e.preventDefault();
