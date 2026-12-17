@@ -37,7 +37,8 @@
     else ai.stale += elapsed;
     // That only applies while there is an enemy in the open to go after. Against a dug-in line the computer holds its own.
     if (ai.stale > 120 && myTotal >= foeTotal * 0.9 && soft.length) {
-      const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45) && !holdsBridge(ai, army));   // never the one holding a hill
+      const front = frontArmies(mine);
+      const d = mine.find(army => army.entrenched && army.leaving <= 0 && !army.charge && !Sim.detOf(sim, army) && !(army.hillHeight > 0.45) && !holdsBridge(ai, army) && !neededInLine(ai, army, front, foes));   // never the one holding a hill, nor one holding the line closed
       if (d) { sendOrder('entrench', d); d.ai.target = null; }
       ai.stale = 60;
     }
@@ -52,9 +53,13 @@
     // and fog as the player's. Its own trenches under concentrated fire get bunkers and counter-battery fire.
     offensive(ai, holding, foes, stalemate);
     defend(ai, mine);
+    // (Brian 12-17) Keep the line closed: reserves go to any gap or open flank with the enemy about, valuable ground or not.
+    plugGaps(ai, mine, foes);
+    const front = frontArmies(mine);
+    flankStrike(ai, mine, foes, front, !softNear.length, elapsed);
     if (stalemate && ai.dugFor > 120 && sim.time > (ai.nextRoadRaid || 0) && holding.length >= 3 && !holding.some(army => army.ai.raid)) {
       ai.nextRoadRaid = sim.time + 60;
-      const raider = holding.filter(army => army.entrenched && army.dots.length >= 100 && !Sim.detOf(sim, army)).sort((p, q) => p.dots.length - q.dots.length)[0];
+      const raider = holding.filter(army => army.entrenched && army.dots.length >= 100 && !Sim.detOf(sim, army) && !neededInLine(ai, army, front, foes)).sort((p, q) => p.dots.length - q.dots.length)[0];
       const route = raider && roadRaidRoute(ai, raider, foes);
       if (route) {
         raider.ai.raid = { phase: 'go', way: route, waypoints: route.slice(), startDots: raider.dots.length, home: { x: raider.x, y: raider.y } };
@@ -69,6 +74,7 @@
       if (Sim.unitPlan(sim, army)) { if (army.firing) anyEngaged = true; continue; }   // in an offensive: the plan gives its orders
       if (army.charge) { anyEngaged = true; continue; }
       if (notes.raid && raidStep(ai, army)) continue;
+      if (notes.plug && plugStep(ai, army)) continue;
 
       if (army.entrenched) {
         if (army.firing) {
@@ -81,7 +87,8 @@
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
-        const keepBridge = holdsBridge(ai, army) && army.intel.nearDist < 1400;          // a bridge is held while the enemy is about
+        const keepBridge = (holdsBridge(ai, army) && army.intel.nearDist < 1400)          // a bridge is held while the enemy is about
+          || neededInLine(ai, army, front, foes);                                         // and so is a stretch of line that would leave a gap
         if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { sendOrder('entrench', army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
         if (!keepBridge && !army.firing && army.intel.nearDist > 800 && notes.quiet > 30 && !soft.length && !notes.raid && !Sim.detOf(sim, army)) { sendOrder('entrench', army); notes.target = null; notes.hillTried = notes.hillTried || {}; summits(sim).forEach((place, k) => { notes.hillTried[k] = sim.time + 120; }); }
@@ -97,15 +104,21 @@
       }
       // In contact: fight it out, and dig in if outnumbered here.
       if (army.mode === 'line' && army.intel.near && army.intel.nearDist < C.FIRE + 150 && !army.firing) {
-        // Deployed but out of range: walk the line forward, unless they are dug in. Then dig in opposite them.
-        if (dugIn(army.intel.near)) sendOrder('entrench', army);
+        // Deployed but out of range: walk the line forward, unless they are dug in. Then dig in opposite them,
+        // unless this army is going round the end of their trench: then it keeps going until it is beside or behind it.
+        const flanking = notes.flank === army.intel.near.id && !army.intel.near.ghost;
+        if (flanking && !army.order) { const waypoint = (notes.plan && notes.plan.shift()) || notes.strike || army.intel.near; sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y }); }
+        else if (flanking) {}
+        else if (dugIn(army.intel.near)) sendOrder('entrench', army);
         else if (!army.order) sendOrder('orderMove', army, { x: army.intel.near.x, y: army.intel.near.y });
         continue;
       }
       if (army.mode === 'line' && army.firing) {
         anyEngaged = true;
         if (goodCharge(army) && sim.time - (notes.charged || -99) > 45) { sendOrder('charge', army); notes.charged = sim.time; continue; }
-        if (dugIn(army.intel.near)) { sendOrder('entrench', army); continue; }      // never stand in the open shooting at a trench
+        // Never stand in the open shooting at the front of a trench. Beside or behind it is another matter: stay and pour fire in.
+        if (dugIn(army.intel.near) && !onFlankOf(army, army.intel.near)) { sendOrder('entrench', army); continue; }
+        if (dugIn(army.intel.near)) continue;
         let foeLocal = 0, myLocal = 0;
         for (const foe of foes) if (Sim.dist(foe.x, foe.y, army.x, army.y) < C.FIRE + 250) foeLocal += foe.dots.length;
         for (const friend of mine) if (Sim.dist(friend.x, friend.y, army.x, army.y) < 450) myLocal += friend.dots.length;
@@ -116,7 +129,7 @@
 
       // Bridges first: whoever holds the crossings can supply and attack over the river.
       if (notes.bridge != null) notes.bridge = null;                               // the last attempt is over, one way or another
-      if (army.mode === 'column' && (!army.intel.near || army.intel.nearDist > 420)) {
+      if (army.mode === 'column' && !notes.flank && (!army.intel.near || army.intel.nearDist > 420)) {
         const bridge = pickBridge(ai, army, mine, foes);
         if (bridge) {
           const spot = bridgeSpot(ai, army, bridge);
@@ -127,7 +140,7 @@
       }
       // Towns next, while no fight is at hand: march in and dig in there. They pay points, and the railway towns hold the track.
       if (notes.town != null) notes.town = null;
-      if (army.mode === 'column' && (!army.intel.near || army.intel.nearDist > 480)) {
+      if (army.mode === 'column' && !notes.flank && (!army.intel.near || army.intel.nearDist > 480)) {
         const place = pickTown(ai, army, mine, foes);
         if (place) {
           notes.town = place.id; (notes.townTried = notes.townTried || {})[place.id] = sim.time + 120; notes.target = null; notes.plan = null;
@@ -137,7 +150,7 @@
       }
       // High ground next: make for a free hill and dig in on top of it.
       if (notes.hill != null) notes.hill = null;                                  // the last attempt is over, one way or another
-      if (army.mode === 'column' && !(army.hillHeight > 0.45) && (!army.intel.near || army.intel.nearDist > 480)) {
+      if (army.mode === 'column' && !notes.flank && !(army.hillHeight > 0.45) && (!army.intel.near || army.intel.nearDist > 480)) {
         const k = pickHill(ai, army, mine, foes);
         if (k != null) {
           const place = summits(sim)[k];
@@ -150,29 +163,34 @@
       // Free to manoeuvre: keep a plan for a while, then think again.
       notes.planAge = (notes.planAge || 0) + elapsed;
       const target = notes.target ? foeById(notes.target) : null;
-      const stale = !target || notes.planAge > 12 || (notes.at && Sim.dist(target.x, target.y, notes.at.x, notes.at.y) > 200);
+      const stale = !target || notes.planAge > (notes.flank ? 60 : 12) || (notes.at && Sim.dist(target.x, target.y, notes.at.x, notes.at.y) > 200);
       if (!stale) {
         if (!army.order && notes.plan && notes.plan.length) { const waypoint = notes.plan.shift(); sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y }); }
         else if (!army.order) notes.target = null;
         continue;
       }
 
-      let best = null, bestScore = Infinity;
+      let best = null, bestScore = Infinity, bestEnd = null;
       for (const foe of foes) {
         let support = 0;
         for (const friend of mine) if (friend !== army && friend.ai.target === foe.id) support += friend.dots.length;
         // A dug-in enemy is only worth attacking with a crushing edge, however long things have been quiet.
-        const need = foe.dots.length * (foe.entrenched ? 3.5 : foe.digging ? 2 : 1);
+        // (Brian 12-17) Unless the end of its line is open: going round it to fire in from beside and behind
+        // takes far fewer men, since the trench is no help to its defenders that way.
+        const end = dugIn(foe) && men >= 100 ? openEnd(ai, foe, foes, army) : null;
+        const need = foe.dots.length * (end ? C.AI_FLANK_ODDS : foe.entrenched ? 3.5 : foe.digging ? 2 : 1);
         const odds = (men + support) / need;
         if (odds < (dugIn(foe) ? 0.9 : threshold)) continue;
-        const score = Sim.dist(army.x, army.y, foe.x, foe.y) / 1000 - Math.min(odds, 3) * 0.5;
-        if (score < bestScore) { bestScore = score; best = foe; }
+        const score = (end ? end.length : Sim.dist(army.x, army.y, foe.x, foe.y)) / 1000 - Math.min(odds, 3) * 0.5;
+        if (score < bestScore) { bestScore = score; best = foe; bestEnd = end; }
       }
 
       if (best) {
         notes.target = best.id; notes.planAge = 0; notes.at = { x: best.x, y: best.y };
+        notes.flank = bestEnd ? best.id : null; notes.strike = bestEnd ? bestEnd.strike : null;
         const busy = best.mode === 'line' && (best.entrenched || best.digging || best.firing);
-        if (busy && Sim.dist(army.x, army.y, best.x, best.y) > C.FIRE + 60) {
+        if (bestEnd) notes.plan = bestEnd.way.slice();
+        else if (busy && Sim.dist(army.x, army.y, best.x, best.y) > C.FIRE + 60) {
           // Swing wide and come in on the end of the line rather than its front.
           const faceX = Math.cos(best.facing), faceY = Math.sin(best.facing);
           const sideX = -faceY, sideY = faceX;
@@ -187,7 +205,7 @@
         sendOrder('orderMove', army, { x: waypoint.x, y: waypoint.y });
       } else {
         // Nothing worth attacking alone: close up on the strongest friend, or dig in if threatened.
-        notes.target = null; notes.plan = null;
+        notes.target = null; notes.plan = null; notes.flank = null; notes.strike = null;
         const biggest = mine[0];
         if (army.intel.near && army.intel.nearDist < 650 && army.intel.near.dots.length > men * 1.1) sendOrder('entrench', army);
         else if (!soft.length && army.intel.near) {
