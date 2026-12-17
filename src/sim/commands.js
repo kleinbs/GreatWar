@@ -87,6 +87,12 @@
     }
     army.how += (onTop ? '+onTop' : '') + (inTouch ? '+touch' : '') + '@' + (sim.time | 0);
     autoBend(sim, army);
+    fitToBanks(sim, army);  // the trench stops at a river bank where it will be dug, not on the walk there
+    // A spot across a river from the army cannot be walked to in a straight line: dig where it stands instead.
+    if (waterBetween(sim, startX, startY, army.x, army.y)) {
+      army.x = startX; army.y = startY; army.bend = null; army.pin = null; army.how = 'place+river';
+      layInPlace(sim, army, width); autoBend(sim, army); fitToBanks(sim, army);
+    }
     trimFriendly(sim, army); trimEnemy(sim, army);
     computeBody(army);      // so anyone else laying a trench this same moment sees this one
     // If the trench is to be dug somewhere else, the army walks there first.

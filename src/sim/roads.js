@@ -237,12 +237,21 @@
     sim.netSupply = [0, 1].map(side => {
       // Points an enemy formation sits on are closed to this side.
       const blocked = new Uint8Array(count);
-      for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !enemy.charge) for (const point of enemy.body) for (const i of nodesNear(net, point.x, point.y, C.ROAD_BLOCK)) blocked[i] = 1;
+      // (Brian 12-17) Along the whole formation, not only at its corner points: a line is drawn through 7 points, so on a
+      // wide line or trench those were 150 apart or more, and a road crossing it between two of them stayed open.
+      for (const enemy of sim.armies) if (enemy.alive && enemy.side !== side && !enemy.charge) {
+        const body = enemy.body;
+        for (let k = 0; k < body.length; k++) {
+          const from = body[k], to = body[Math.min(k + 1, body.length - 1)], span = dist(from.x, from.y, to.x, to.y), steps = Math.max(1, Math.ceil(span / (C.ROAD_BLOCK / 2)));
+          for (let step = 0; step <= steps; step++) { const x = from.x + (to.x - from.x) * step / steps, y = from.y + (to.y - from.y) * step / steps; for (const i of nodesNear(net, x, y, C.ROAD_BLOCK)) blocked[i] = 1; }
+        }
+      }
       return net.mainNodes.map(ids => {
         const quality = new Float32Array(count), prev = new Int32Array(count).fill(-1), source = ids[side === 0 ? 0 : ids.length - 1];
         if (blocked[source]) return { quality, prev, blocked };
         // First everything reachable without crossing a break, then what can only be reached over one.
         for (const [level, allowBroken] of [[1, false], [C.BREAK_SUPPLY, true]]) {
+          if (level <= 0) continue;                                   // a broken stretch lets no supply over at all
           const queue = [];
           if (level === 1) { if (!net.broken[source]) { quality[source] = 1; queue.push(source); } }
           else { for (let i = 0; i < count; i++) if (quality[i] > 0) queue.push(i); if (!queue.length) { quality[source] = level; queue.push(source); } }
@@ -337,8 +346,28 @@
   // Break a stretch of road at a point (engineers), or repair one.
   function breakRoad(sim, side, node) {
     const net = sim.net;
-    sim.breaks.push({ id: sim.nextBreak++, x: net.xs[node], y: net.ys[node], key: net.keys[node], side, t: sim.time, done: true });
+    const roadBreak = { id: sim.nextBreak++, x: net.xs[node], y: net.ys[node], key: net.keys[node], side, t: sim.time, done: true };
+    sim.breaks.push(roadBreak);
     sim.netDirty = true;
+    if (!C.BREAK_SUPPLY) turnBackAtBreak(sim, roadBreak);
+  }
+  // With BREAK_SUPPLY at 0 a broken road is cut: reinforcements already on their way that still have the break ahead of
+  // them do not walk over it. (Brian 12-17 kept BREAK_SUPPLY at half, so this does not run in play.)
+  function turnBackAtBreak(sim, roadBreak) {
+    const reach = C.BREAK_LEN / 2;
+    for (const army of sim.armies) if (army.alive) {
+      let turned = 0;
+      for (let i = army.dots.length - 1; i >= 0; i--) {
+        const dot = army.dots[i]; if (!dot.reinf || !dot.path) continue;
+        let ahead = false;
+        for (let leg = dot.leg || 0; leg < dot.path.length && !ahead; leg++) if (dist(dot.path[leg].x, dot.path[leg].y, roadBreak.x, roadBreak.y) <= reach) ahead = true;
+        if (ahead) { army.dots.splice(i, 1); turned++; }
+      }
+      if (turned) {
+        sim.stats.lost[army.side].reinforced -= turned;
+        sim.events.push({ t: sim.time, side: army.side, text: (turned * C.MEN_PER_DOT) + ' reinforcements for ' + army.name + ' turned back at a broken road', x: roadBreak.x, y: roadBreak.y });
+      }
+    }
   }
   const breakNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const roadBreak of sim.breaks) { const d = dist(roadBreak.x, roadBreak.y, x, y); if (d < bestDist) { bestDist = d; best = roadBreak; } } return best; };
   function repairRoad(sim, roadBreak) { const i = sim.breaks.indexOf(roadBreak); if (i >= 0) sim.breaks.splice(i, 1); sim.netDirty = true; }
