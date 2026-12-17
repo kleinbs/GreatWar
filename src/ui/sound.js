@@ -2,16 +2,16 @@
   /* ---------- sound ----------
    * The recordings are in src/sounds/ (made with ElevenLabs sound effects); build.sh puts them in the page as
    * window.GAME_SOUNDS, so the game stays one file. Only what you can see makes a sound: units in sight on the
-   * part of the map on screen and a little way beyond it. More fighting gives more shots, but each one quieter, so a
-   * big battle is a busier crackle, not a louder one. The further a sound is from where the camera looks (the middle
+   * part of the map on screen and a little way beyond it. Rifle fire is a bed of many rifles, not single shots (Brian
+   * 12-17): a few scattered shots while lines only trade fire, and heavy massed fire wherever an attack is going in. The further a sound is from where the camera looks (the middle
    * of the screen, and how far you are zoomed out), the quieter and more muffled it is, as if heard from further away.
    * Browsers allow sound only after a click or key press, so nothing plays until the player's first one.
    * Sound only reads the battle; it never changes it. */
   const SOUND = {
     volume: 0.4,               // starting volume, 0 to 1 (the slider)
-    rifleShotsPerArmy: 1.3,    // rifle shots a second (battle time) from one firing army; charging armies twice that
-    rifleMaxPerSecond: 6,      // at most this many rifle shots a second, however many armies are firing
-    rifleGain: 0.12,           // loudness of one rifle shot, heard from close by
+    rifleLightGain: 0.22,      // loudness of the scattered fire bed when armies only trade fire (it is mostly quiet anyway)
+    rifleHeavyGain: 0.3,       // loudness of the massed fire bed when an attack is going in
+    rifleHeavyArmies: 2,       // this many attacking armies (charging, or fired on by chargers) heard nearby give the full heavy bed
     gunGain: 0.16,             // loudness of one gun firing
     burstGain: 0.2,            // loudness of one shell landing
     burstMaxPerSecond: 5,
@@ -34,7 +34,7 @@
 
   let audio = null;          // { context, master, rifleBus, rifleFilter, gunBus, burstFilter, planeBus, planeFilter, hums, buffers }
   let voices = 0;
-  const soundState = { rifleOwed: 0, burstsThisSecond: 0, rifleShotsThisSecond: 0, callsThisSecond: 0, chargesHeard: new Set(), secondStart: 0, lastTime: null, impactCursor: 0, shellsHeard: new Map(), gunNext: new Map() };
+  const soundState = { burstsThisSecond: 0, callsThisSecond: 0, chargesHeard: new Set(), secondStart: 0, lastTime: null, impactCursor: 0, shellsHeard: new Map(), gunNext: new Map() };
 
   function startAudio() {
     if (audio || !window.GAME_SOUNDS) return;
@@ -49,11 +49,11 @@
       return { gain, filter };
     };
     const rifle = bus(), gun = bus(), burst = bus(), call = bus(), plane = bus('lowpass', 650);
-    audio = { context, master, rifleBus: rifle.gain, gunBus: gun.gain, burstBus: burst.gain, callBus: call.gain, planeBus: plane.gain, planeFilter: plane.filter, hums: [], buffers: {} };
+    audio = { context, master, rifleBus: rifle.gain, gunBus: gun.gain, burstBus: burst.gain, callBus: call.gain, planeBus: plane.gain, planeFilter: plane.filter, hums: [], rifleBeds: {}, buffers: {} };
     for (const [name, dataUrl] of Object.entries(window.GAME_SOUNDS)) {
       const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), character => character.charCodeAt(0));
       // The callback form: older iPhone Safari has no promise form of decodeAudioData.
-      context.decodeAudioData(bytes.buffer, buffer => { audio.buffers[name] = buffer; if (name === 'propeller') startHums(); }, () => {});
+      context.decodeAudioData(bytes.buffer, buffer => { audio.buffers[name] = buffer; if (name === 'propeller') startHums(); if (name.startsWith('rifles-')) startRifleBed(name); }, () => {});
     }
   }
   // The propeller hum: two copies of the loop, a little apart in pitch, faded in and out by how many aircraft are on screen.
@@ -69,7 +69,21 @@
       source.start(0, offset); audio.hums.push({ source, gain, panner, rate });
     }
   }
-  // Browsers start sound only from a click, tap or key press.
+  // Rifle fire: four looping beds that always run, faded in and out. 'light' (two sparse takes, a few shots now and then)
+  // for lines trading fire; 'heavy' (two dense takes, laid over each other at different points so the gaps in one are
+  // filled by the other) for an attack. Each has its own muffling filter and pan, set from the armies heard.
+  function startRifleBed(name) {
+    const buffer = audio.buffers[name], kind = name.includes('heavy') ? 'heavy' : 'light';
+    const context = audio.context, source = context.createBufferSource(); source.buffer = buffer; source.loop = true;
+    source.loopStart = 0.05; source.loopEnd = buffer.duration - 0.05;
+    source.playbackRate.value = 0.96 + Math.random() * 0.08;
+    const tone = context.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 4000;
+    const gain = context.createGain(); gain.gain.value = 0;
+    const panner = context.createStereoPanner ? context.createStereoPanner() : null;
+    source.connect(tone); tone.connect(gain); if (panner) { gain.connect(panner); panner.connect(audio.rifleBus); } else gain.connect(audio.rifleBus);
+    source.start(0, Math.random() * buffer.duration);
+    (audio.rifleBeds[kind] = audio.rifleBeds[kind] || []).push({ source, tone, gain, panner });
+  }
   // Browsers start sound only from a click, tap or key press. iPhones are the strictest (12-17, no sound on Brian's phone):
   // - only touchend and click count as a tap there, not touchstart or pointerdown, so every one of them unlocks;
   // - the context must be resumed, and a sound started, inside that tap: a one-sample silent sound does it;
@@ -126,7 +140,7 @@
     const battleTime = sim.time, step = soundState.lastTime === null ? 0 : battleTime - soundState.lastTime;
     soundState.lastTime = battleTime;
     if (sim.impacts.length < soundState.impactCursor || step < 0) { soundState.impactCursor = sim.impacts.length; soundState.shellsHeard.clear(); soundState.gunNext.clear(); soundState.chargesHeard.clear(); }   // a new battle
-    if (performance.now() - soundState.secondStart > 1000) { soundState.secondStart = performance.now(); soundState.burstsThisSecond = 0; soundState.rifleShotsThisSecond = 0; soundState.callsThisSecond = 0; }
+    if (performance.now() - soundState.secondStart > 1000) { soundState.secondStart = performance.now(); soundState.burstsThisSecond = 0; soundState.callsThisSecond = 0; }
 
     // Planes: the hum follows how many are in the air nearby and how near the nearest is, and leans toward them.
     let planesHeard = 0, planesX = 0, nearest = null;
@@ -141,6 +155,7 @@
       hum.source.playbackRate.setTargetAtTime(hum.rate * (1 + 0.02 * Math.sin(now * 0.7 + i * 2)), now, 0.5);   // a slow drift, as an engine does
       if (hum.panner && planesHeard) hum.panner.pan.setTargetAtTime(soundPan(planesX / planesHeard), now, 0.4);
     });
+    if (!running) for (const beds of Object.values(audio.rifleBeds)) beds.forEach(bed => bed.gain.gain.setTargetAtTime(0, now, 0.3));   // paused: the guns fall silent
     if (!running || step <= 0 || step > 2) { soundState.impactCursor = sim.impacts.length; return; }
 
     // A charge starting: an officer's whistle when an assault party goes over the top from a trench (an assault party
@@ -155,22 +170,26 @@
       playSound(overTheTop ? ['whistle-1', 'whistle-2'] : ['bugle-1', 'bugle-2'], audio.callBus, army.x, army.y, overTheTop ? SOUND.whistleGain : SOUND.bugleGain, 1, 1, 0.03);   // a whistle or bugle keeps its note
     }
 
-    // Rifle fire: each firing army in sight and on screen adds shots; with many, each shot is quieter.
-    const firing = sim.armies.filter(army => army.alive && army.firing && army.dots.length && shown(army) && hearing(army.x, army.y));
-    if (firing.length) {
-      const crowd = 1 / Math.sqrt(Math.max(1, firing.length / 2));
-      const shares = firing.map(army => step * SOUND.rifleShotsPerArmy * (army.charge ? 2 : 1) * Math.min(1, Math.sqrt(army.dots.length / 60)));
-      const total = shares.reduce((sum, share) => sum + share, 0);
-      let owed = soundState.rifleOwed + total;
-      while (owed >= 1 && soundState.rifleShotsThisSecond < SOUND.rifleMaxPerSecond) {
-        owed -= 1; soundState.rifleShotsThisSecond++;
-        let pick = Math.random() * total, i = 0;          // a busier army fires more of the shots
-        while (i < firing.length - 1 && pick > shares[i]) { pick -= shares[i]; i++; }
-        const army = firing[i], dot = army.dots[Math.floor(Math.random() * army.dots.length)];
-        playSound(['rifle-1', 'rifle-2', 'rifle-3', 'rifle-4'], audio.rifleBus, dot.x, dot.y, SOUND.rifleGain * crowd, 1);
-      }
-      soundState.rifleOwed = Math.min(owed, 2);
-    } else soundState.rifleOwed = 0;
+    // Rifle fire. An army is attacking when it is charging, or fighting chargers (an assault party, or an army one is
+    // charging at). Each kind of fire is as loud as its nearest armies are heard, and leans and dulls the same way.
+    const firing = sim.armies.filter(army => army.alive && army.firing && army.dots.length && shown(army));
+    const charging = sim.armies.filter(army => army.alive && army.charge && army.dots.length);
+    const attacked = new Set(); for (const army of charging) for (const target of army.targets || []) attacked.add(target.id);
+    const fire = { light: { level: 0, x: 0, weight: 0, tone: 400 }, heavy: { level: 0, x: 0, weight: 0, tone: 400 } };
+    for (const army of new Set([...firing, ...charging.filter(shown)])) {
+      const heard = hearing(army.x, army.y); if (!heard) continue;
+      const kind = army.charge || attacked.has(army.id) || (army.targets || []).some(target => charging.some(other => other.id === target.id)) ? 'heavy' : 'light';
+      const into = fire[kind]; into.level += heard.gain; into.x += army.x * heard.gain; into.weight += heard.gain; into.tone = Math.max(into.tone, heard.tone);
+    }
+    for (const kind of ['light', 'heavy']) {
+      const into = fire[kind], beds = audio.rifleBeds[kind] || [];
+      const level = kind === 'heavy' ? SOUND.rifleHeavyGain * Math.min(1, into.level / SOUND.rifleHeavyArmies) : SOUND.rifleLightGain * Math.min(1, Math.sqrt(into.level));
+      beds.forEach(bed => {
+        bed.gain.gain.setTargetAtTime(level, now, kind === 'heavy' ? 0.5 : 1.2);   // an attack swells in quickly; the quiet front drifts
+        bed.tone.frequency.setTargetAtTime(Math.min(9000, into.tone), now, 0.4);
+        if (bed.panner && into.weight) bed.panner.pan.setTargetAtTime(soundPan(into.x / into.weight), now, 0.5);
+      });
+    }
 
     // Guns firing. Your own shells say exactly when they left; an enemy battery in sight fires about as often as its reload.
     for (const shell of sim.shells) {
