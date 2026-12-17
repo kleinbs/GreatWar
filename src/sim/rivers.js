@@ -329,7 +329,8 @@
   // (Brian 12-17) Not while the army is still walking to where it will dig (digAt): the line it walks in is not the trench,
   // and cutting it every tick it brushed the water shrank the trench to a little square that drifted toward the river.
   // The trench was fitted to the banks where it will be dug (entrench), and is fitted again the tick it gets there.
-  function fitToBanks(sim, army) {
+  // anchor (optional): where the army really stands, when the line was laid off-centre from it (entrench) and its middle may be wet.
+  function fitToBanks(sim, army, anchor) {
     if (army.mode !== 'line' || army.digAt || !sim.water || !sim.water.rivers) return;
     const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
     const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
@@ -362,8 +363,27 @@
     }
     // (Brian 12-17) Never keep a stretch across the water from where the army stands: cutting to it would carry the
     // army over the river. If none is on its own bank, keep the old choice.
-    const centerDry = !waterBlocked(sim, army.x, army.y);
-    const ownBank = trimmed.filter(([from, to]) => { const middle = pointAt((from + to) / 2); return !centerDry || !waterBetween(sim, army.x, army.y, middle.x, middle.y); });
+    // (Playtest of PR 32) The bank is judged from where the army stands (anchor) when it is given: a trench laid shifted off
+    // a map edge can have its middle in the river, and then any stretch looked like the army's own.
+    const bankPoint = anchor && !waterBlocked(sim, anchor.x, anchor.y) ? anchor : !waterBlocked(sim, army.x, army.y) ? { x: army.x, y: army.y } : null;
+    // Both the stretch's middle and the point the army walks to for it (its middle with the bend left out) must be on that bank.
+    const onOwnBank = ([start, end]) => {
+      if (!bankPoint) return true;
+      const lateral = (start + end) / 2, middle = pointAt(lateral), walkX = army.x + sideX * lateral, walkY = army.y + sideY * lateral;
+      return !waterBetween(sim, bankPoint.x, bankPoint.y, middle.x, middle.y) && !waterBetween(sim, bankPoint.x, bankPoint.y, walkX, walkY);
+    };
+    const ownBank = trimmed.filter(onOwnBank);
+    // (Playtest of PR 32) On a narrow strip of dry land between two river channels the stretch the army stands on can be
+    // too short to keep once the bank margins are taken off. Then it keeps that stretch anyway, as a short trench with
+    // smaller margins, rather than jumping to a stretch across the water it could never walk to.
+    if (!ownBank.length && bankPoint) {
+      const own = runs.filter(onOwnBank).sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
+      if (own) {
+        const smallMargin = Math.max(0, Math.min(margin, (own[1] - own[0] - C.STRIP_TRENCH) / 2));
+        cutTrench(army, own[0] + smallMargin, own[1] - smallMargin);
+        return;
+      }
+    }
     const choices = ownBank.length ? ownBank : trimmed;
     const keep = choices.find(([from, to]) => from <= 0 && to >= 0) || choices.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
     cutTrench(army, keep[0], keep[1]);

@@ -45,7 +45,7 @@ Say in the PR which checks you ran and what they showed.
 
 ## Game rules that must always hold
 
-- **Opposing lines and trenches never cross.** An enemy line is a hard boundary: armies, trenches and trench redraws stop short of it.
+- **Opposing lines and trenches never cross.** An enemy line is a hard boundary: armies, trenches and trench redraws stop short of it. A trench is a wall: a charge stops at the first enemy trench in its path and never goes over it to reach another. The one overlap allowed is a charging party fighting inside the trench it is storming (it jumps in and mixes with the defenders); `cross.js` does not count that.
 - **The computer does not cheat.** It plays under the same fog of war as the player, sees only what its own units, aircraft and roads reveal, and gives orders only through the same commands the player has.
 
 A change that breaks either of these is a bug, even if the owner asked for something that seems to need it: raise it with the owner instead.

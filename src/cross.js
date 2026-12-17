@@ -29,7 +29,9 @@ for (let seed = 1; seed <= 8; seed++) {
       wasDig.set(a.id, d);
     }
     let x = false;
-    for (const a of live) if (a.side === 0) for (const b of live) if (b.side === 1 && (a.entrenched || a.digging || b.entrenched || b.digging))
+    // (Brian 12-17) Chargers fighting in the trench they stormed are meant to be in it: that is not a crossing.
+    const storming = (a, b) => (a.charge && a.charge.phase === 'melee' && a.charge.target === b.id) || (b.charge && b.charge.phase === 'melee' && b.charge.target === a.id);
+    for (const a of live) if (a.side === 0) for (const b of live) if (b.side === 1 && (a.entrenched || a.digging || b.entrenched || b.digging) && !storming(a, b))
       for (let i = 0; i + 1 < a.body.length && !x; i++) for (let j = 0; j + 1 < b.body.length; j++) if (hit(a.body[i], a.body[i + 1], b.body[j], b.body[j + 1])) { x = true; const k = [a, b].map(q => (q.entrenched ? 'E' : q.digging ? (q.digAt ? 'Dwalk' : 'D') : 'l') + (q.charge ? 'C' + q.charge.phase : '') + (q.parent ? 'P' : '')).join(' x '); kinds[k] = (kinds[k] || 0) + 1; if (a.entrenched && b.entrenched) { const key = seed + ':' + a.id + '-' + b.id; if (!seen[key]) { seen[key] = 1; if (Object.keys(seen).length <= 8) console.log('ExE', seed, sim.time | 0, a.how, 'bend', a.bend && a.bend.map(v => v | 0).join(','), '|', b.how, 'bend', b.bend && b.bend.map(v => v | 0).join(',')); } } break; }
     if (x) crossTicks++;
   }
