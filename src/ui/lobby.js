@@ -479,6 +479,11 @@
     const claimable = gone => gone.claimable || secondsLeft(gone.claimIn) === 0;
     const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && claimable(gone)));
     const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => claimable(gone) && gone.side !== mySide) : null;
+    // Everyone of the other side who left ("Anna and Lee"), and how long the wait is (playtest of 0.11.2).
+    const goneNames = absent ? matchState.missing.filter(gone => gone.side !== mySide).map(gone => gone.name) : [];
+    const absentNames = goneNames.length > 1 ? goneNames.slice(0, -1).join(', ') + ' and ' + goneNames[goneNames.length - 1] : goneNames[0] || '';
+    const claimSeconds = matchRules ? matchRules.claimWinAfter : 300;
+    const claimWait = claimSeconds >= 60 ? Math.round(claimSeconds / 60) + (Math.round(claimSeconds / 60) === 1 ? ' minute' : ' minutes') : claimSeconds + ' seconds';
     let html = '', kind = '';
     if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
@@ -489,11 +494,11 @@
       html = '<span>Watching the ' + (mySide === 0 ? 'west' : 'east') + '</span><button type="button" data-np="switch" data-tip="See the battle as the other side sees it.">Watch the ' + (mySide === 0 ? 'east' : 'west') + '</button>';
     } else if (absent && !claimLater) {
       kind = 'claim';
-      html = '<span>' + escapeText(absent.name) + ' has been gone for ' + Math.round((matchRules ? matchRules.claimWinAfter : 300) / 60) + ' minutes. Claim the win, or keep playing against the computer.</span>' +
+      html = '<span>' + escapeText(absentNames) + (goneNames.length > 1 ? ' have' : ' has') + ' been gone for ' + claimWait + '. Claim the win, or keep playing against the computer.</span>' +
         '<button type="button" class="primary" data-np="claim">Claim the win</button><button type="button" data-np="later">Keep playing</button>';
     } else if (absent) {
       kind = 'claimSmall';
-      html = '<button type="button" data-np="claim" data-tip="' + escapeText(absent.name) + ' has left: end the battle as your win.">Claim the win</button>';
+      html = '<button type="button" data-np="claim" data-tip="' + escapeText(absentNames) + (goneNames.length > 1 ? ' have' : ' has') + ' left: end the battle as your win.">Claim the win</button>';
     }
     if (!html) { hidePrompt(); return; }
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }

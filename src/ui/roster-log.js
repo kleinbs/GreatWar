@@ -56,8 +56,14 @@
   }
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
   // The view carries only the events this side may know of: its own, and the enemy's it witnessed (sim/view.js).
+  // The same line again within a short spell (a battery halted short of the enemy over and over) goes in once (playtest of 0.11.2).
+  const lastSaid = new Map();
+  const REPEAT_SECONDS = 20;
   function logEvent(ev) {
     const { text, big } = eventText(ev);
+    const said = lastSaid.get(ev.side + ':' + text);
+    lastSaid.set(ev.side + ':' + text, sim.time);
+    if (said != null && sim.time >= said && sim.time - said < REPEAT_SECONDS) return;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
     addLog(ev.side, text, { cls: big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
     if (big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
@@ -81,7 +87,9 @@
     // The other side's event: its "enemy" is the player at this screen.
     if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
     else text = 'enemy ' + text;
-    text = text.replace(/ lost (.+) to the enemy$/, ' lost $1 to you')
+    // Only the side that dug a reserve trench can use it: no "any of your armies" on the enemy's (playtest of 0.11.2).
+    text = text.replace(/: any of your armies told to dig in there moves straight in$/, ': only its own side can use it')
+      .replace(/ lost (.+) to the enemy$/, ' lost $1 to you')
       .replace(/\b(?:an|the) enemy (guns|trench|line|column|shell convoy|supply train)\b/g, 'your $1')
       .replace(/ from (\d+) enemy batteries/, ' from $1 of your batteries')
       .replace(/\benemy (infantry|batteries|trench)\b/g, 'your $1')

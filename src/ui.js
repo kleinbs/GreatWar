@@ -59,7 +59,7 @@
     }).replace(/\b(to|by|for|from|at|on) you\b/g, '$1 us');
   }
   // The two columns of a table of both sides: "You" and "Enemy", or for a spectator the sides by name.
-  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : '<th>You</th><th>Enemy</th>';
+  const youEnemyHeads = () => watching ? '<th>' + (mySide === 0 ? 'West' : 'East') + '</th><th>' + (mySide === 0 ? 'East' : 'West') + '</th>' : (sharedSide() ? '<th>Our side</th><th>Enemy</th>' : '<th>You</th><th>Enemy</th>');
   // A text written for the commander of the side ("your 2nd Army", "lost to you") as a spectator of that side reads it.
   // The enemy of the side watched is named too: "Enemy 3rd Army" is "The east's 3rd Army", "lost to the enemy" is
   // "lost to the east" (playtest of 0.11.1).
@@ -72,7 +72,8 @@
       return (letter === 'E' && !/^[Tt]he |^[Aa]n /.test(match) ? 'The ' : 'the ') + other + (possessive || !ENEMY_AS_NOUN.test(after) ? '\'s' : '');
     });
     return text.replace(/\b(to|by|for|from) you\b/g, '$1 the ' + side).replace(/\byour\b/g, 'the ' + side + '\'s').replace(/\bYour\b/g, 'The ' + side + '\'s')
-      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side);
+      .replace(/\byou\b/g, 'the ' + side).replace(/\bYou\b/g, 'The ' + side)
+      .replace(/\b([Tt]he (?:west|east))'s side\b/g, '$1');     // "The east's side has lost the bridge" (playtest of 0.11.2)
   }
   // A network game (ui/lobby.js): the server runs the battle and sends this page its side's views. Then there is no
   // `battle` and no computer here at all; the page only draws the views and sends orders to the server.
@@ -1070,7 +1071,9 @@
       ctx.font = '600 ' + Math.max(10, 11 * size) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       // (Playtest 12) Just below the depot's name label (drawn at depot.y + 44, ui/rail-towns.js), not on top of it.
       const top = depot.y + 44 + Math.max(15, 15 * size) + 3 * size, y = top + 12 * size;
-      const text = (depot.owner === mySide ? 'your depot: ' : 'enemy depot: ') + why, width = ctx.measureText(text).width + 10 * size;
+      // A spectator reads the side's name, a co-op commander "our" (playtest of 0.11.2).
+      const whose = watching ? sideWord(depot.owner) + ' depot: ' : depot.owner === mySide ? (sharedSide() ? 'our depot: ' : 'your depot: ') : 'enemy depot: ';
+      const text = whose + why, width = ctx.measureText(text).width + 10 * size;
       ctx.fillStyle = 'rgba(22,27,23,0.72)'; ctx.fillRect(depot.x - width / 2, top, width, 16 * size);
       ctx.fillStyle = why === 'paying' ? (depot.owner === 0 ? '#9cc3ff' : '#ffb0a6') : '#ffd27a'; ctx.fillText(text, depot.x, y);
       ctx.textAlign = 'start';
@@ -1773,8 +1776,14 @@
   }
   const QUIET_EVENTS = /reinforcements:|is ready to fly|has landed for repairs|is entrenched$|is coming up/;
   // The view carries only the events this side may know of: its own, and the enemy's it witnessed (sim/view.js).
+  // The same line again within a short spell (a battery halted short of the enemy over and over) goes in once (playtest of 0.11.2).
+  const lastSaid = new Map();
+  const REPEAT_SECONDS = 20;
   function logEvent(ev) {
     const { text, big } = eventText(ev);
+    const said = lastSaid.get(ev.side + ':' + text);
+    lastSaid.set(ev.side + ':' + text, sim.time);
+    if (said != null && sim.time >= said && sim.time - said < REPEAT_SECONDS) return;
     const place = ev.x != null ? { x: ev.x, y: ev.y } : placeOf(ev.text, ev.side);
     addLog(ev.side, text, { cls: big ? 'big' : ev.side !== mySide || QUIET_EVENTS.test(ev.text) ? 'quiet' : '', x: place && place.x, y: place && place.y });
     if (big) toast(text.charAt(0).toUpperCase() + text.slice(1), ev.side === 0 ? 'blue' : 'red');
@@ -1798,7 +1807,9 @@
     // The other side's event: its "enemy" is the player at this screen.
     if (/^enemy /.test(text)) text = text.replace(/^enemy (\w+)/, 'your $1').replace(/ of ([^:]+):/, ' of enemy $1:');
     else text = 'enemy ' + text;
-    text = text.replace(/ lost (.+) to the enemy$/, ' lost $1 to you')
+    // Only the side that dug a reserve trench can use it: no "any of your armies" on the enemy's (playtest of 0.11.2).
+    text = text.replace(/: any of your armies told to dig in there moves straight in$/, ': only its own side can use it')
+      .replace(/ lost (.+) to the enemy$/, ' lost $1 to you')
       .replace(/\b(?:an|the) enemy (guns|trench|line|column|shell convoy|supply train)\b/g, 'your $1')
       .replace(/ from (\d+) enemy batteries/, ' from $1 of your batteries')
       .replace(/\benemy (infantry|batteries|trench)\b/g, 'your $1')
@@ -4187,6 +4198,11 @@
     const claimable = gone => gone.claimable || secondsLeft(gone.claimIn) === 0;
     const allGone = theirPeople.length && theirPeople.every(seat => matchState.missing.some(gone => gone.seat === seat.seat && claimable(gone)));
     const proposal = matchState.proposal, absent = !watching && allGone ? matchState.missing.find(gone => claimable(gone) && gone.side !== mySide) : null;
+    // Everyone of the other side who left ("Anna and Lee"), and how long the wait is (playtest of 0.11.2).
+    const goneNames = absent ? matchState.missing.filter(gone => gone.side !== mySide).map(gone => gone.name) : [];
+    const absentNames = goneNames.length > 1 ? goneNames.slice(0, -1).join(', ') + ' and ' + goneNames[goneNames.length - 1] : goneNames[0] || '';
+    const claimSeconds = matchRules ? matchRules.claimWinAfter : 300;
+    const claimWait = claimSeconds >= 60 ? Math.round(claimSeconds / 60) + (Math.round(claimSeconds / 60) === 1 ? ' minute' : ' minutes') : claimSeconds + ' seconds';
     let html = '', kind = '';
     if (!watching && proposal && proposal.seat !== mySeat && !proposal.accepted.includes(mySeat)) {
       kind = 'speed';
@@ -4197,11 +4213,11 @@
       html = '<span>Watching the ' + (mySide === 0 ? 'west' : 'east') + '</span><button type="button" data-np="switch" data-tip="See the battle as the other side sees it.">Watch the ' + (mySide === 0 ? 'east' : 'west') + '</button>';
     } else if (absent && !claimLater) {
       kind = 'claim';
-      html = '<span>' + escapeText(absent.name) + ' has been gone for ' + Math.round((matchRules ? matchRules.claimWinAfter : 300) / 60) + ' minutes. Claim the win, or keep playing against the computer.</span>' +
+      html = '<span>' + escapeText(absentNames) + (goneNames.length > 1 ? ' have' : ' has') + ' been gone for ' + claimWait + '. Claim the win, or keep playing against the computer.</span>' +
         '<button type="button" class="primary" data-np="claim">Claim the win</button><button type="button" data-np="later">Keep playing</button>';
     } else if (absent) {
       kind = 'claimSmall';
-      html = '<button type="button" data-np="claim" data-tip="' + escapeText(absent.name) + ' has left: end the battle as your win.">Claim the win</button>';
+      html = '<button type="button" data-np="claim" data-tip="' + escapeText(absentNames) + (goneNames.length > 1 ? ' have' : ' has') + ' left: end the battle as your win.">Claim the win</button>';
     }
     if (!html) { hidePrompt(); return; }
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
