@@ -326,8 +326,11 @@
   // Keep a deployed line or a trench out of a river: it stops at the bank (Brian: trenches cannot span rivers).
   // Along the line, find the dry stretches between the river crossings; the line keeps the one round its middle
   // (or, if the middle is wet, the longest), less a margin at each bank.
+  // (Brian 12-17) Not while the army is still walking to where it will dig (digAt): the line it walks in is not the trench,
+  // and cutting it every tick it brushed the water shrank the trench to a little square that drifted toward the river.
+  // The trench was fitted to the banks where it will be dug (entrench), and is fitted again the tick it gets there.
   function fitToBanks(sim, army) {
-    if (army.mode !== 'line' || !sim.water || !sim.water.rivers) return;
+    if (army.mode !== 'line' || army.digAt || !sim.water || !sim.water.rivers) return;
     const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
     const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
     // Wet if the point is in the river, or the line reaches it from the last point over water (a steep bend can jump a river).
@@ -357,7 +360,12 @@
       if (longest) cutTrench(army, longest[0], longest[1]);
       return;
     }
-    const keep = trimmed.find(([from, to]) => from <= 0 && to >= 0) || trimmed.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
+    // (Brian 12-17) Never keep a stretch across the water from where the army stands: cutting to it would carry the
+    // army over the river. If none is on its own bank, keep the old choice.
+    const centerDry = !waterBlocked(sim, army.x, army.y);
+    const ownBank = trimmed.filter(([from, to]) => { const middle = pointAt((from + to) / 2); return !centerDry || !waterBetween(sim, army.x, army.y, middle.x, middle.y); });
+    const choices = ownBank.length ? ownBank : trimmed;
+    const keep = choices.find(([from, to]) => from <= 0 && to >= 0) || choices.sort((first, second) => (second[1] - second[0]) - (first[1] - first[0]))[0];
     cutTrench(army, keep[0], keep[1]);
   }
   // Undo a move into a river. A marching column looks for another way round.

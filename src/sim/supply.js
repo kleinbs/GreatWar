@@ -35,7 +35,7 @@
   }
 
   // Each army keeps its own list of the main roads that supply it (army.roads), how well it is supplied (army.supplyShare,
-  // 0 to 1: the share of main roads that reach it, a road that comes over a broken stretch counting BREAK_SUPPLY), and the
+  // 0 to 1: the share of main roads that reach it, a road that comes over a broken stretch counting BREAK_SUPPLY, now 0: a broken road is cut), and the
   // way its reinforcements come up (army.supplyBest). A road shows as cut for the side when any army has lost it.
   function updateRoads(sim) {
     updateNetSupply(sim);
