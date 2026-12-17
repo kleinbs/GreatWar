@@ -141,13 +141,17 @@ About one battle in three has a large city where the railway crosses a road near
 
 ### Attacking
 
-**Over the top.** Press `T` with a dug-in army and half of it charges across no man's land while the other half holds the trench. The chargers take heavy losses crossing open ground. Every charge wears the trench down, win or lose. If the defenders lose about a fifth of their men while chargers are in their trench, they are driven out and run for the rear, and your army moves up to hold the trench. At 30% losses the chargers fall back. Chargers can go through an enemy trench other than the one they are storming (over it, or back across it as they fall back), but every second on top of it costs them about 15% of their men, so a crossing usually costs a fifth of the party.
+**Over the top.** Press `T` with a dug-in army and half of it charges across no man's land while the other half holds the trench. The chargers take heavy losses crossing open ground. Every charge wears the trench down, win or lose. If the defenders lose about a fifth of their men while chargers are in their trench, they are driven out and run for the rear, and your army moves up to hold the trench. At 30% losses the chargers fall back. A trench is a wall: chargers cannot go over one enemy trench to reach another, so they fight the first trench in their way. When they reach it they jump in among the defenders, and the two sides fight it out hand to hand, with grenades going off along the trench. A bar over the fight, blue from one end and red from the other, shows who is winning: it fills toward the side that is winning, and when one colour fills it the other side has lost the trench fight. Barbed wire badly slows men in no man's land: whole wire slows chargers to about a seventh of their pace for the last 200 paces before the trench.
 
 ![An assault going over the top under fire](docs/screenshots/3-over-the-top.jpg)
 
-**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand, and breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun. No charge crosses open river, only a standing bridge (see Rivers, streams and bridges).
+![Chargers in the enemy trench, fighting hand to hand among the defenders, with the blue and red bar showing who is winning](docs/screenshots/37-trench-fight.jpg)
+
+**Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand: the two armies' men mash together in one scrum instead of fighting in lines. It breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun. No charge crosses open river, only a standing bridge (see Rivers, streams and bridges).
 
 ![An army charging across open ground into an enemy line](docs/screenshots/18-charge-in-the-open.jpg)
+
+![A charge in the open: both armies' men mashed together in one scrum](docs/screenshots/38-open-field-scrum.jpg)
 
 **Planned offensives.** Press `O`, click a stretch of enemy trench, and the game proposes a force: assault armies, every battery for the barrage, a scout to spot and a follow-up army. Pick a barrage length and confirm. The guns move up and stock shells, the barrage opens, the batteries fire a storm of steel in its last 30 seconds, and at zero hour every assault army goes over the top at once. Preparation is rewarded: guns fire faster in the barrage, a surprise barrage pins harder, and armies that waited out the countdown hold on longer.
 

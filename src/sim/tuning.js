@@ -62,11 +62,12 @@
     CHARGE_DEFENDER: 1.1,     // defenders hit by chargers at their line lose their cover but keep a small edge
     CHARGE_RETREAT: 1.6,       // losses multiplier while falling back
     CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
-    CHARGE_THROUGH_LOSS: 0.15, // (Brian 12-17: punishing) a charging line cutting through an enemy trench loses this share of its men a second (guess)
-    THROUGH_REACH: 35,         // a charging line this close to an enemy trench is on top of it, going over (guess)
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
+    MASH_DEPTH: 60,            // (Brian 12-17) in an open-field hand-to-hand fight both sides' men mix over this depth of ground (guess)
+    MASH_SPREAD: 14,           // ... and this far either way along it from their place in the line (guess)
+    MASH_REACH: 60,            // the men of a charged line this close to the chargers' line join the scrum (guess)
     // (Brian 12-08) Infantry out of the trenches charges as a whole army, at enemy troops or at a battery. Guesses.
     OPEN_CHARGE_RANGE: 450,    // furthest enemy an army in the open can charge
     OPEN_CHARGE_SPEED: 1.1,    // share of march speed: a rush, faster than crossing no man's land
@@ -255,8 +256,8 @@
     REOCCUPY_DIG: 0.75,        // ... and starts with this share of the digging already done
     COST_WIRE: 100,            // points to wire the front of one army's trench
     COST_BUNKER: 200,          // points to build bunkers in one army's trench
-    WIRE_DEPTH: 130,           // chargers are in the wire for this far in front of the trench
-    WIRE_SLOW: 0.6,            // whole wire slows them by this share of their speed
+    WIRE_DEPTH: 200,           // chargers are in the wire for this far in front of the trench (Brian 12-17: wire badly slows them in no man's land; was 130, guess)
+    WIRE_SLOW: 0.85,           // whole wire slows them by this share of their speed (Brian 12-17: "massively"; was 0.6, guess)
     WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
@@ -374,6 +375,7 @@
     RUBBLE_HITS: 3,            // hits before a building falls; a shell landing on the building brings it down at once
     // (Brian 12-10) Ruined towns give cover, so a flattened town becomes a strongpoint. Standing buildings give none. Guesses.
     RETREAT_MIN_WIDTH: 0.25,   // (playtest 16) a charging party falling back closes up to this share of its natural width, at most, to clear enemy lines
+    RETREAT_KNOT: 30,          // (Brian 12-17: a trench is a wall) ... and closes up to this width if it still cuts an enemy trench (guess)
     RUIN_ST: 20,               // size of the squares the rubble is kept in
     RUIN_REACH: 14,            // rubble spills this far round a fallen building's footprint, into the street
     RUIN_FULL: 150,            // square units of fallen building that make one square full rubble (a house is about 150)

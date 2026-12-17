@@ -252,6 +252,7 @@
         ctx.strokeStyle = '#3a2c08'; ctx.lineWidth = 1.5 / cam.scale; ctx.stroke();
       }
     }
+    drawGrenades();
     ctx.restore();
 
     // Labels in screen space so they stay readable at any zoom.
@@ -297,6 +298,10 @@
         ctx.fillStyle = 'rgba(22,27,23,0.82)'; ctx.fillRect(labelX - barWidth / 2, labelY + 10, barWidth, 6);
         ctx.fillStyle = army.charge.morale > 0.35 ? '#f2c230' : '#d8594d'; ctx.fillRect(labelX - barWidth / 2 + 1, labelY + 11, (barWidth - 2) * army.charge.morale, 4);
       }
+      // (Brian 12-17) The fight for a trench: a bar, blue from the left and red from the right, that fills toward
+      // whoever is winning. Full blue or full red means the other side has lost the trench fight.
+      const fight = army.charge && army.charge.phase === 'melee' && army.charge.fight;
+      if (fight && fight.trench) drawControlBar(labelX, labelY + 24, army.side === 0 ? fight.control : 1 - fight.control);
     }
 
     bridgeLabels(); gunLabels(); planeLabels(); ghostLabels();
@@ -309,6 +314,33 @@
   }
 
   // Trench handles: one per control point, drawn on the front of the trench.
+  // (Brian 12-17) Grenades bursting in a trench where chargers and defenders are fighting hand to hand: a few small
+  // flashes and puffs at a time among the chargers' men, timed by the battle clock so they stop when the game is paused.
+  function drawGrenades() {
+    for (const army of sim.armies) {
+      const fight = army.alive && army.charge && army.charge.phase === 'melee' && army.charge.fight;
+      if (!fight || !fight.trench || !shown(army) || !army.dots.length) continue;
+      const dots = army.dots, bursts = Math.max(2, Math.round(dots.length / 35));
+      for (let k = 0; k < bursts; k++) {
+        const period = 0.9 + (k % 3) * 0.35, clock = (sim.time + k * 0.53 + army.id * 0.29) / period, round = Math.floor(clock), age = (clock - round) * period;
+        if (age > 0.6) continue;
+        const dotIndex = Math.abs((army.id * 7919 + k * 104729 + round * 15485863) % dots.length), spot = dots[dotIndex];
+        if (army.side !== mySide && !canSee(spot.x, spot.y)) continue;
+        const scatterX = ((round * 37 + k * 11) % 9) - 4, scatterY = ((round * 53 + k * 7) % 9) - 4, x = spot.x + scatterX, y = spot.y + scatterY;
+        if (age < 0.12) { const grow = age / 0.12; ctx.fillStyle = 'rgba(255,226,140,' + (0.95 * (1 - grow * 0.4)) + ')'; ctx.beginPath(); ctx.arc(x, y, 3 + 7 * grow, 0, 7); ctx.fill(); }
+        const fade = age / 0.6; ctx.fillStyle = 'rgba(78,74,66,' + (0.55 * (1 - fade)) + ')'; ctx.beginPath(); ctx.arc(x, y - age * 10, 4 + 8 * fade, 0, 7); ctx.fill();
+      }
+    }
+  }
+  // The trench-fight bar in screen space: blueShare of it blue from the left, the rest red from the right.
+  function drawControlBar(centreX, centreY, blueShare) {
+    const barWidth = 96, barHeight = 8, left = centreX - barWidth / 2, split = left + 1 + (barWidth - 2) * Math.max(0, Math.min(1, blueShare));
+    ctx.fillStyle = 'rgba(22,27,23,0.88)'; ctx.fillRect(left - 2, centreY - barHeight / 2 - 2, barWidth + 4, barHeight + 4);
+    ctx.fillStyle = COLOURS.ally[0]; ctx.fillRect(left + 1, centreY - barHeight / 2, split - left - 1, barHeight);
+    ctx.fillStyle = COLOURS.ally[1]; ctx.fillRect(split, centreY - barHeight / 2, left + barWidth - 1 - split, barHeight);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(centreX - 0.5, centreY - barHeight / 2 - 3, 1, barHeight + 6);   // the middle
+    ctx.fillStyle = '#f3efe2'; ctx.fillRect(split - 1, centreY - barHeight / 2 - 1, 2, barHeight + 2);                      // where the fight stands
+  }
   function handleArmy() {
     const list = selectedArmies();
     return list.length === 1 && list[0].bend && list[0].mode === 'line' && list[0].leaving <= 0 ? list[0] : null;
