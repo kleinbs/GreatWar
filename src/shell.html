@@ -402,6 +402,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>V</th><td>general retreat</td></tr>
       <tr><th>Z</th><td>set a fall-back line</td></tr>
       <tr><th>W / K</th><td>wire / bunkers for a trench</td></tr>
+      <tr><th>C</th><td>machine gun crews for an army (they fire from its trench)</td></tr>
       <tr><th>N · J · U · Y</th><td>engineers: build road · break / repair road, blow / repair a bridge, or on a river float a pontoon bridge · reserve trench · wreck / repair depot (W / K: wire / bunkers)</td></tr>
       <tr><th>R</th><td>trench: draw a new shape (an end drawn near another of your trenches joins it)</td></tr>
       <tr><th>X</th><td>guns: pick a target</td></tr>
@@ -528,6 +529,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>A trench is as strong as it is well manned.</b> Every army has a proper trench length for its numbers. Stretch the trench much beyond that, by drawing or dragging it, and it gets weaker in step: at twice the length its men take about twice the losses from rifle fire and bring half the fire against men storming it. Losses thin a trench too. The preview while you shape, and your own trench when selected, are <b>green</b> at 85% strength or better, <b>yellow</b> down to 60%, and <b>red</b> below that.</li>
         <li><b>Trenches stay.</b> A trench an army leaves, or is driven out of, stays on the map as a dark dashed line. Tell any army, yours or the enemy's, to dig in on it (<kbd>E</kbd> standing on it, or <kbd>G</kbd> and click it) and it moves in with three quarters of the digging done. It keeps its wear and its bunkers. It can be reshaped like any trench. Dig a second line behind your front and leave it, and you have somewhere to fall back to.</li>
         <li><b>Wire</b> (<kbd>W</kbd>, 100 points) goes along the front of the selected army's trench. Men charging it are slowed to less than half speed over the last stretch, under fire the whole way. Every shell burst and every charge cuts some of it, and it only guards the side it was strung on.</li>
+        <li><b>Machine guns</b> (<kbd>C</kbd>, 120 points) are crews bought for an army, not a trench: they march with it and fire only once it is dug in. You see them as gun pits along the trench and a small gun on the army's badge. Between quiet trenches they sweep no man's land every so often; when the enemy charges they fire hard at the men crossing (60% more fire from the army), and the trench takes a fifth less rifle fire. They are lost if the army breaks.</li>
         <li><b>Bunkers</b> (<kbd>K</kbd>, 200 points) shelter the men from shells: well under half the losses, and half the pinning. They stay with the trench, whoever holds it.</li>
       </ul>
       <h3>Retreat and breakthrough</h3>
@@ -659,6 +661,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="fallback" type="button" data-tip="Then click an old trench, or any spot. If this army is driven out or told to retreat it runs there and digs in, instead of running for the road end." aria-pressed="false">Fall-back line (Z)</button>
       <button id="wire" type="button" data-tip="100 points. Barbed wire along the front of this trench: men charging it are slowed to less than half speed through the last stretch, under your fire. Shells and charges cut it up; reshaping the trench leaves it behind." hidden>Wire (W) 100</button>
       <button id="bunker" type="button" data-tip="200 points. Bunkers in this trench: shells kill well under half as many men and pin them half as much. They stay with the trench." hidden>Bunkers (K) 200</button>
+      <button id="mg" type="button" data-tip="120 points. Machine gun crews for this army. They go wherever the army goes but only fire from a trench it is dug into: now and then they sweep no man's land, and when the enemy comes over the top they open up on them. A trench with machine guns takes a fifth less rifle fire. Lost if the army breaks." hidden>Machine guns (C) 120</button>
       <button id="drawShape" type="button" data-tip="Then drag on the map to draw a new shape for this trench." aria-pressed="false" hidden>Draw (R)</button>
     </div>
     <div id="eActions" hidden>

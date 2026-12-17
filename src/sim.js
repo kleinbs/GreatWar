@@ -270,6 +270,12 @@ const Sim = (() => {
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
 
+    // Machine gun crews (Brian 12-17): bought for an army and kept by it, working only from a trench.
+    COST_MG: 120,              // points: about what a scout plane costs (Brian)
+    MG_COVER: 0.8,             // a trench with machine guns takes this share of the rifle fire it would otherwise take (guess)
+    MG_FIRE: 1.1,              // its fire at an enemy that sits still: the guns sweep no man's land now and then (guess)
+    MG_CHARGE_FIRE: 1.6,       // its fire at men coming at it across no man's land (guess)
+
     // Retreat and disorder. All first guesses but ROUT_CONTROL, which is Brian's.
     ROUT_CONTROL: 30,          // seconds a retreating army takes no orders
     ROUT_NEAR: 250,            // ... or until it is this close to where it is running to
@@ -3224,23 +3230,35 @@ const Sim = (() => {
     return true;
   }
   // FILE sim/trench-works.js : wire and bunkers, old trenches left behind, re-occupying them, turning to face rear fire, joining a trench line.
-  // Barbed wire and bunkers for the trench an army is dug into.
+  // Barbed wire and bunkers for the trench an army is dug into, and machine gun crews for the army itself.
+  const FORTIFY_COST = { wire: 'COST_WIRE', bunker: 'COST_BUNKER', mg: 'COST_MG' };
   function cantFortify(sim, army, what) {
-    const cost = what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
-    if (!army.alive || army.parent || !army.entrenched || army.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
-    if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
-    if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
-    if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
+    const cost = C[FORTIFY_COST[what]];
+    if (cost === undefined) return 'Nothing to build';
+    if (what === 'mg') {
+      // (Brian 12-17) The crew belongs to the army and goes where it goes, but only fires from a trench.
+      if (!army.alive || army.parent || army.engineer) return 'Only an army can take on machine gun crews';
+      if (army.machineGuns) return 'This army has its machine guns';
+      if (army.rout) return 'Not while it is running';
+    } else {
+      if (!army.alive || army.parent || !army.entrenched || army.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
+      if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
+      if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
+      if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
+    }
     if (pointsFor(sim, army.side, seatOf(sim, army)) < cost) return 'Needs ' + cost + ' points';
     return '';
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
-    pay(sim, army.side, seatOf(sim, army), what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
-    if (what === 'wire') army.wire = 1; else army.bunker = true;
-    sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
+    pay(sim, army.side, seatOf(sim, army), C[FORTIFY_COST[what]]);
+    if (what === 'wire') army.wire = 1; else if (what === 'bunker') army.bunker = true; else army.machineGuns = true;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : what === 'bunker' ? ' has built bunkers in its trench'
+      : army.entrenched ? ' has its machine gun crews in the trench' : ' has taken on machine gun crews: they open fire once it digs in') });
     return true;
   }
+  // Machine guns fire only from a trench the army is in (not while digging, leaving or charging; the half left behind keeps them).
+  const gunsInTrench = army => !!army.machineGuns && army.entrenched && !army.charge && !(army.leaving > 0) && !army.rout;
   // For each stretch of a charging line: how far it must hang back to stay CHARGE_REACH short of any enemy.
   function wrapBend(sim, army, pointCount) {
     const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), bend = new Array(pointCount), keepOff = C.CHARGE_REACH - 12;
@@ -3670,6 +3688,11 @@ const Sim = (() => {
     firepower *= 1 - C.TIRED_FIRE * (1 - stamina(sim, army));          // tired men shoot worse
     if (disordered(sim, army)) firepower *= C.ROUT_FIRE;
     const ownCharge = army.charge, enemyCharge = enemy.charge;
+    // Machine guns sweep no man's land now and then, and pour it on when men come across it.
+    if (gunsInTrench(army)) {
+      if (enemyCharge && enemyCharge.phase === 'advance') { firepower *= C.MG_CHARGE_FIRE; army.mgHeavy = sim.time; }
+      else firepower *= C.MG_FIRE;
+    }
     if (ownCharge) firepower *= ownCharge.phase === 'advance' ? 0.3 : ownCharge.phase === 'retreat' ? 0.1 : 1;
     if (army.mode === 'line' && contact.d > 1) {
       const front = frontAt(army, fromPoint), aimCos = front.x * dirX + front.y * dirY;      // shooting out to a flank or behind is clumsy
@@ -3711,6 +3734,7 @@ const Sim = (() => {
       else if (hitCos < C.FLANK_COS) { defence = Math.min(1, defence * 2) * C.FLANK_TAKEN; enemy.flankedNow = true; }
       exposure = defence;
     }
+    if (gunsInTrench(enemy) && !(ownCharge && ownCharge.phase === 'melee')) exposure *= C.MG_COVER;   // the guns keep the enemy's heads down
     if (enemy.rout) exposure *= C.ROUT_COVER; else if (disordered(sim, enemy) && !enemy.entrenched) exposure *= C.DISORDER_TAKEN;
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy) * ruinCover(sim, enemy);   // trees and ruins: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));
@@ -5521,7 +5545,7 @@ const Sim = (() => {
     'lostFacing', 'lostWidth', 'rerouteAt', 'trainTarget', 'trainAt', 'widenUntil', 'reoccupied', 'concSince', 'concWarn']);
   // What can be seen of an enemy army in sight: where it stands, its formation and trench, firing and charging.
   const SEEN_ARMY_KEYS = ['id', 'side', 'seat', 'name', 'x', 'y', 'heading', 'facing', 'mode', 'width', 'depth', 'bend', 'alive', 'entrenched', 'digging', 'dig', 'digAt', 'leaving',
-    'trench', 'wire', 'bunker', 'firing', 'formed', 'suppression', 'hillHeight', 'wood', 'rubble', 'stream', 'rear', 'flanked', 'engineer', 'parent', 'near', 'targets', 'gunShots', 'shelled'];
+    'trench', 'wire', 'bunker', 'firing', 'formed', 'suppression', 'hillHeight', 'wood', 'rubble', 'stream', 'rear', 'flanked', 'engineer', 'parent', 'near', 'targets', 'gunShots', 'shelled', 'machineGuns', 'mgHeavy'];
   const SEEN_GUN_KEYS = ['id', 'gun', 'side', 'seat', 'name', 'x', 'y', 'heading', 'hp', 'state', 't', 'alive', 'firing', 'shotAt', 'underFire', 'shelled'];
   const SEEN_PLANE_KEYS = ['id', 'plane', 'side', 'seat', 'name', 'kind', 'x', 'y', 'heading', 'hp', 'state', 'alive', 'firing', 'firingAt', 'strafeAt', 'hit', 'target'];
   const SEEN_TRAIN_KEYS = ['id', 'kind', 'side', 'alive', 'x', 'y', 'dir', 'hp', 'state', 'arrived', 't1', 'aimAt', 'shotAt', 'target'];
@@ -6124,7 +6148,7 @@ const Sim = (() => {
 
   return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, trenchEndSnap, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane, trenchNear,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,

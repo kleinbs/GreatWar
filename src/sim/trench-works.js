@@ -1,21 +1,33 @@
   // FILE sim/trench-works.js : wire and bunkers, old trenches left behind, re-occupying them, turning to face rear fire, joining a trench line.
-  // Barbed wire and bunkers for the trench an army is dug into.
+  // Barbed wire and bunkers for the trench an army is dug into, and machine gun crews for the army itself.
+  const FORTIFY_COST = { wire: 'COST_WIRE', bunker: 'COST_BUNKER', mg: 'COST_MG' };
   function cantFortify(sim, army, what) {
-    const cost = what === 'wire' ? C.COST_WIRE : C.COST_BUNKER;
-    if (!army.alive || army.parent || !army.entrenched || army.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
-    if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
-    if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
-    if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
+    const cost = C[FORTIFY_COST[what]];
+    if (cost === undefined) return 'Nothing to build';
+    if (what === 'mg') {
+      // (Brian 12-17) The crew belongs to the army and goes where it goes, but only fires from a trench.
+      if (!army.alive || army.parent || army.engineer) return 'Only an army can take on machine gun crews';
+      if (army.machineGuns) return 'This army has its machine guns';
+      if (army.rout) return 'Not while it is running';
+    } else {
+      if (!army.alive || army.parent || !army.entrenched || army.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
+      if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
+      if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
+      if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
+    }
     if (pointsFor(sim, army.side, seatOf(sim, army)) < cost) return 'Needs ' + cost + ' points';
     return '';
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
-    pay(sim, army.side, seatOf(sim, army), what === 'wire' ? C.COST_WIRE : C.COST_BUNKER);
-    if (what === 'wire') army.wire = 1; else army.bunker = true;
-    sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : ' has built bunkers in its trench') });
+    pay(sim, army.side, seatOf(sim, army), C[FORTIFY_COST[what]]);
+    if (what === 'wire') army.wire = 1; else if (what === 'bunker') army.bunker = true; else army.machineGuns = true;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : what === 'bunker' ? ' has built bunkers in its trench'
+      : army.entrenched ? ' has its machine gun crews in the trench' : ' has taken on machine gun crews: they open fire once it digs in') });
     return true;
   }
+  // Machine guns fire only from a trench the army is in (not while digging, leaving or charging; the half left behind keeps them).
+  const gunsInTrench = army => !!army.machineGuns && army.entrenched && !army.charge && !(army.leaving > 0) && !army.rout;
   // For each stretch of a charging line: how far it must hang back to stay CHARGE_REACH short of any enemy.
   function wrapBend(sim, army, pointCount) {
     const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), bend = new Array(pointCount), keepOff = C.CHARGE_REACH - 12;
