@@ -248,6 +248,13 @@ const AI = (() => {
       ai[key] = owned;
     }
     const armies = mine.filter(army => !army.parent).length, guns = sim.guns.filter(gun => gun.alive && gun.side === side).length;
+    // Machine gun crews for armies dug in facing the enemy, once the line is whole and has a couple of batteries: most threatened first.
+    // Only with the line whole, so never out of the points it saves for a replacement army.
+    if (armies >= 4 && guns >= 2 && points >= C.COST_MG) {
+      const front = mine.filter(army => army.entrenched && !army.parent && !army.machineGuns && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE * 1.5 && !Sim.cantFortify(sim, army, 'mg'))
+        .sort((one, other) => one.intel.nearDist - other.intel.nearDist);
+      if (front.length) { sendOrder('fortify', front[0], { what: 'mg' }); return; }
+    }
     // Works for the trenches in the firing line, once there are a few guns: bunkers where the shells are
     // falling, wire where the enemy is close enough to charge. Never the last points needed for an army.
     if (armies >= 4 && guns >= 3) {

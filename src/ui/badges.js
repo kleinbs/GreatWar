@@ -38,7 +38,26 @@
     ctx.restore();
     return left;
   }
+  // (Brian 12-17) An army with machine gun crews carries a small gun on the top corner of its badge:
+  // a dark disc with a gold rim and a gun on its tripod, bright when the guns are in a trench and firing, dim when they march.
+  function drawGunMark(rightX, y, active, alpha = 1) {
+    const centreX = rightX - 1, centreY = y - BADGE_HEIGHT / 2 + 1, radius = 6.5;
+    ctx.save();
+    ctx.globalAlpha *= alpha * (active ? 1 : 0.75);
+    ctx.fillStyle = '#1c211d'; ctx.beginPath(); ctx.arc(centreX, centreY, radius, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = active ? '#f2c230' : '#a89a6e'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = ctx.fillStyle = active ? '#f7e3a0' : '#cfc6a8'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(centreX - 3.6, centreY - 1); ctx.lineTo(centreX + 4, centreY - 1);           // barrel
+    ctx.moveTo(centreX - 0.5, centreY - 0.5); ctx.lineTo(centreX - 3, centreY + 3.6);       // tripod legs
+    ctx.moveTo(centreX - 0.5, centreY - 0.5); ctx.lineTo(centreX + 2, centreY + 3.6);
+    ctx.stroke();
+    ctx.fillRect(centreX - 3.4, centreY - 2.6, 3.2, 2.6);                                   // the gun's body
+    ctx.restore();
+  }
   // Where a badge goes: just left of a label box that is centred on labelX and labelWidth wide.
   function badgeBesideLabel(unit, labelX, labelWidth, labelY, alpha = 1) {
-    return drawBadge(badgeKind(unit), unit.side, labelX - labelWidth / 2 - BADGE_GAP, labelY, alpha);
+    const rightX = labelX - labelWidth / 2 - BADGE_GAP, left = drawBadge(badgeKind(unit), unit.side, rightX, labelY, alpha);
+    if (unit.machineGuns && badgeKind(unit) === 'infantry') drawGunMark(rightX, labelY, Sim.gunsInTrench(unit), alpha);
+    return left;
   }

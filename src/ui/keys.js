@@ -73,6 +73,7 @@
   $('fallback').addEventListener('click', () => arm('fallback'));
   $('wire').addEventListener('click', () => cmdFortify('wire'));
   $('bunker').addEventListener('click', () => cmdFortify('bunker'));
+  $('mg').addEventListener('click', () => cmdFortify('mg'));
   $('engRoad').addEventListener('click', () => arm('road'));
   $('engRoadwork').addEventListener('click', () => arm('roadwork'));
   $('engTrench').addEventListener('click', () => arm('trench'));
@@ -167,6 +168,7 @@
     else if (k === 'k' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engbunker');
     else if (k === 'w') cmdFortify('wire');
     else if (k === 'k') cmdFortify('bunker');
+    else if (k === 'c') cmdFortify('mg');
     else if (k === 'n') arm('road');
     else if (k === 'j') arm('roadwork');
     else if (k === 'u') arm('trench');
