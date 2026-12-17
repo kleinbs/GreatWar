@@ -312,6 +312,7 @@
     LANE_REACH: 300,           // an army this close to a side road can be supplied along it
     TRENCH_BEND_SHARE: 0.6, TRENCH_BEND_MIN: 60,   // a line or trench curves forward or back at most this share of its width (or this far, if more): no spikes (playtest 15)
     RIVER_SUPPLY_REACH: 400,   // on a river map, any road point on the army's own bank this close can supply it (playtest 14)
+    STRIP_TRENCH: 60,          // a trench dug on a strip of dry land between two river channels keeps at least this much of the strip before the bank margins come off (guess)
     LANE_BACK: 60,             // supply along a main road is reckoned from this far behind the army
     // Engineers (Brian 12-07: about 500 men; fight and hold a short trench; build, break and repair roads). The rest are guesses.
     ENG_DOTS: 50,              // an engineering company: 500 men, and reinforced up to that
