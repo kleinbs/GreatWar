@@ -4,8 +4,11 @@
   // fires long bursts at the men crossing. The bursts are only a picture: the fire itself is in sim/combat.js.
   const MG_LOOK = {
     PIT_SPACING: 150, PIT_MIN: 2, PIT_MAX: 6,   // one pit for about every 150 of trench, at least 2, at most 6
-    QUIET_GAP: [9, 24], QUIET_BURST: [1.1, 2.0], QUIET_SWEEP: 0.5,   // seconds of battle time between bursts, burst length, half the arc swept (radians)
-    HEAVY_GAP: [0.15, 0.7], HEAVY_BURST: [1.6, 3.0], HEAVY_SWEEP: 0.18,
+    QUIET_GAP: [9, 24], QUIET_BURST: [1.1, 2.0],   // seconds of battle time between bursts, and burst length
+    HEAVY_GAP: [0.15, 0.7], HEAVY_BURST: [1.6, 3.0],
+    SWEEP: 0.035,                               // (Brian 12-18) half the arc a burst rakes, in radians: 2 degrees, so 4 in all
+    QUIET_ROUNDS: 3, HEAVY_ROUNDS: 5,           // tracers in flight at once from one firing gun, spaced out along the line of fire with gaps between
+    SPREAD: 0.012,                              // how far each round strays either side of the line of fire (radians, under a degree)
     HEAVY_FOR: 1.5,                             // seconds after the last fire at chargers that the guns keep firing hard
   };
   const gunPitTimers = new Map();               // army id -> one timer per pit; picture only, so it may use Math.random like the rifle tracers
@@ -40,6 +43,15 @@
     }
     ctx.restore();
   }
+  // Of a few men picked at random, the one most nearly in front of the pit, so each gun rakes its own stretch of ground.
+  function straightAhead(pit, facing, dots) {
+    let best = null, bestScore = Infinity;
+    for (let k = 0; k < 6; k++) {
+      const dot = dots[(Math.random() * dots.length) | 0], bearing = Math.atan2(dot.y - pit.y, dot.x - pit.x) - facing, off = Math.abs(Math.atan2(Math.sin(bearing), Math.cos(bearing)));
+      if (off < bestScore) { bestScore = off; best = dot; }
+    }
+    return best;
+  }
   // The guns' fire. Quiet: now and then one pit sweeps a short burst across no man's land toward the enemy line.
   // Under attack: every pit fires long bursts into the men coming across, sweeping only a little.
   function drawGunFire(army) {
@@ -50,7 +62,7 @@
     const chargers = targets.filter(entry => entry.enemy.charge && entry.enemy.charge.phase === 'advance');
     let timers = gunPitTimers.get(army.id);
     if (!timers || timers.length !== pits.length) { timers = pits.map(() => ({ start: -1, until: -1, next: sim.time + between(MG_LOOK.QUIET_GAP) * Math.random() })); gunPitTimers.set(army.id, timers); }
-    const size = 1 / cam.scale, tracerWidth = Math.max(1.4, 1.1 * size), path = new Path2D(), flashes = [], puffs = [];
+    const size = 1 / cam.scale, tracerWidth = Math.max(1.6, 1.3 * size), path = new Path2D(), flashes = [], puffs = [];
     pits.forEach((pit, i) => {
       const timer = timers[i];
       if (timer.next > sim.time + 400) timer.next = sim.time;                     // a new battle restarted the clock
@@ -58,34 +70,35 @@
       if (timer.until < sim.time && sim.time >= timer.next) {
         // A new burst: what it fires at, and which way it sweeps.
         const pool = heavy && chargers.length ? chargers : targets, entry = pool[(Math.random() * pool.length) | 0];
-        const aim = heavy && chargers.length ? entry.enemy.dots[(Math.random() * entry.enemy.dots.length) | 0] : entry.shot.t;
-        const centre = Math.atan2(aim.y - pit.y, aim.x - pit.x), half = heavy ? MG_LOOK.HEAVY_SWEEP : MG_LOOK.QUIET_SWEEP, way = Math.random() < 0.5 ? 1 : -1;
+        const aim = heavy && chargers.length ? straightAhead(pit, army.facing, entry.enemy.dots) : entry.shot.t;
+        const centre = Math.atan2(aim.y - pit.y, aim.x - pit.x), half = MG_LOOK.SWEEP, way = Math.random() < 0.5 ? 1 : -1;
         Object.assign(timer, { start: sim.time, until: sim.time + between(heavy ? MG_LOOK.HEAVY_BURST : MG_LOOK.QUIET_BURST), fromAngle: centre - half * way, toAngle: centre + half * way,
-          reach: Math.hypot(aim.x - pit.x, aim.y - pit.y) * (heavy ? 1.05 : 0.8 + Math.random() * 0.25), heavy });
+          reach: Math.hypot(aim.x - pit.x, aim.y - pit.y), heavy });
         timer.next = timer.until + between(heavy ? MG_LOOK.HEAVY_GAP : MG_LOOK.QUIET_GAP);
       }
       if (timer.until < sim.time) return;
       const progress = clampTo((sim.time - timer.start) / (timer.until - timer.start), 0, 1), angle = timer.fromAngle + (timer.toAngle - timer.fromAngle) * progress;
-      // A stream of rounds along the line of fire, moving outward, so the burst reads as one gun sweeping.
-      const dirX = Math.cos(angle), dirY = Math.sin(angle), rounds = timer.heavy ? 7 : 5, length = Math.min(28, timer.reach * 0.08), flow = (sim.time * 3.5 + i * 0.37) % 1;
+      // (Brian 12-18) The burst looks like rifle fire packed into one narrow stream: the same tracers (each a short
+      // glowing streak somewhere along its flight, as long as a rifle tracer), all from the one gun and all along
+      // the few degrees it is raking, with dirt kicked up where they land.
+      const dirX = Math.cos(angle), dirY = Math.sin(angle), rounds = timer.heavy ? MG_LOOK.HEAVY_ROUNDS : MG_LOOK.QUIET_ROUNDS;
       for (let k = 0; k < rounds; k++) {
-        const wobble = (Math.random() - 0.5) * 0.03, roundX = Math.cos(angle + wobble), roundY = Math.sin(angle + wobble);
-        const at = 12 + ((k + flow) / rounds) * (timer.reach - 12);
-        path.moveTo(pit.x + roundX * at, pit.y + roundY * at); path.lineTo(pit.x + roundX * Math.min(timer.reach, at + length), pit.y + roundY * Math.min(timer.reach, at + length));
+        const stray = angle + (Math.random() - 0.5) * 2 * MG_LOOK.SPREAD, landX = pit.x + Math.cos(stray) * timer.reach, landY = pit.y + Math.sin(stray) * timer.reach;
+        const tracerLength = Math.min(0.35, 55 / Math.max(1, timer.reach), 0.7 / rounds), t0 = (k + Math.random() * (1 - tracerLength * rounds)) / rounds, t1 = t0 + tracerLength;
+        path.moveTo(pit.x + (landX - pit.x) * t0, pit.y + (landY - pit.y) * t0); path.lineTo(pit.x + (landX - pit.x) * t1, pit.y + (landY - pit.y) * t1);
+        if (k % 3 === 1) puffs.push({ x: landX + (Math.random() - 0.5) * 18, y: landY + (Math.random() - 0.5) * 18 });
       }
       flashes.push({ x: pit.x + dirX * 10, y: pit.y + dirY * 10 });
-      // A row of spurts where the sweep is hitting the ground.
-      for (let k = 0; k < (timer.heavy ? 3 : 2); k++) { const spread = (Math.random() - 0.5) * 30; puffs.push({ x: pit.x + dirX * (timer.reach + spread) - dirY * (Math.random() - 0.5) * 20, y: pit.y + dirY * (timer.reach + spread) + dirX * (Math.random() - 0.5) * 20 }); }
     });
     if (!flashes.length) return;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(255,150,30,0.4)'; ctx.lineWidth = tracerWidth * 3; ctx.stroke(path);
-    ctx.strokeStyle = 'rgba(255,240,190,0.95)'; ctx.lineWidth = tracerWidth; ctx.stroke(path);
+    ctx.strokeStyle = 'rgba(255,176,40,0.38)'; ctx.lineWidth = tracerWidth * 3.2; ctx.stroke(path);
+    ctx.strokeStyle = 'rgba(255,252,215,0.95)'; ctx.lineWidth = tracerWidth; ctx.stroke(path);
     ctx.lineCap = 'butt';
-    ctx.fillStyle = 'rgba(255,220,120,0.95)'; ctx.beginPath();
-    for (const flash of flashes) { const radius = (2.2 + Math.random() * 1.8) * size; ctx.moveTo(flash.x + radius, flash.y); ctx.arc(flash.x, flash.y, radius, 0, 7); }
+    ctx.fillStyle = 'rgba(255,214,110,0.95)'; ctx.beginPath();
+    for (const flash of flashes) { const radius = 2.6 * size; ctx.moveTo(flash.x + radius, flash.y); ctx.arc(flash.x, flash.y, radius, 0, 7); }
     ctx.fill();
-    ctx.fillStyle = 'rgba(214,200,160,0.55)'; ctx.beginPath();
-    for (const puff of puffs) { const radius = 2.6 * size; ctx.moveTo(puff.x + radius, puff.y); ctx.arc(puff.x, puff.y, radius, 0, 7); }
+    ctx.fillStyle = 'rgba(232,222,190,0.6)'; ctx.beginPath();
+    for (const puff of puffs) { const radius = 3 * size; ctx.moveTo(puff.x + radius, puff.y); ctx.arc(puff.x, puff.y, radius, 0, 7); }
     ctx.fill();
   }
