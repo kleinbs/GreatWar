@@ -262,6 +262,12 @@
     WIRE_CHARGE: 0.34,         // every charge that reaches the trench tramples this much of it
     BUNKER_SHELL: 0.4,         // shells kill this share as many men in a trench with bunkers, and pin them half as much
 
+    // Machine gun crews (Brian 12-17): bought for an army and kept by it, working only from a trench.
+    COST_MG: 120,              // points: about what a scout plane costs (Brian)
+    MG_COVER: 0.8,             // a trench with machine guns takes this share of the rifle fire it would otherwise take (guess)
+    MG_FIRE: 1.1,              // its fire at an enemy that sits still: the guns sweep no man's land now and then (guess)
+    MG_CHARGE_FIRE: 1.6,       // its fire at men coming at it across no man's land (guess)
+
     // Retreat and disorder. All first guesses but ROUT_CONTROL, which is Brian's.
     ROUT_CONTROL: 30,          // seconds a retreating army takes no orders
     ROUT_NEAR: 250,            // ... or until it is this close to where it is running to

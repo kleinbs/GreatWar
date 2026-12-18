@@ -147,6 +147,12 @@ About one battle in three has a large city where the railway crosses a road near
 
 ![Chargers in the enemy trench, fighting hand to hand among the defenders, with the blue and red bar showing who is winning](docs/screenshots/37-trench-fight.jpg)
 
+**Machine guns.** Select an army and press `C` (120 points, about what a scout plane costs) to give it machine gun crews. The crews belong to the army, not the trench: they march with it, but only fire once it is dug in, and they are lost if the army breaks. A dug-in army with machine guns shows gun pits along its trench and a small gun on its badge. When both sides just sit in their trenches, a gun now and then sweeps a short burst across no man's land; when the enemy comes over the top, every gun fires long bursts into the men crossing. Their army brings 60% more fire on chargers (10% more otherwise), and its trench takes a fifth less rifle fire. The computer buys them too, for its armies facing yours, once it has a full line and a couple of batteries.
+
+![Machine gun pits along both trench lines; a gun sweeps a burst across no man's land](docs/screenshots/39-machine-guns-sweep.jpg)
+
+![An assault crossing into machine gun fire: every pit along the trench fires long bursts at the chargers](docs/screenshots/40-machine-guns-charge.jpg)
+
 **Charging in the open.** An army that is not dug in charges with all its men. It closes fast and fights hand to hand: the two armies' men mash together in one scrum instead of fighting in lines. It breaks off if it loses about a quarter. Lines also rush any enemy battery in rifle range that has no troops guarding it, and a battery under rifle fire shoots at half pace, so guns left unguarded are overrun. No charge crosses open river, only a standing bridge (see Rivers, streams and bridges).
 
 ![An army charging across open ground into an enemy line](docs/screenshots/18-charge-in-the-open.jpg)
@@ -216,7 +222,7 @@ Losing ground does not have to lose the battle. Set a fall-back line (`Z`) or or
 
 ### Points and the store
 
-Every 10 enemy men killed earns a point, and towns and armoured trains earn more (a supply train is worth nothing, so shooting them up stops the enemy's supply but cannot be farmed for points). Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on wire and bunkers.
+Every 10 enemy men killed earns a point, and towns and armoured trains earn more (a supply train is worth nothing, so shooting them up stops the enemy's supply but cannot be farmed for points). Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on wire, bunkers and machine gun crews.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
 
@@ -346,6 +352,7 @@ node src/checks6/flank.js
 | `Shift` + any engineer job | Add the job to the company's queue (the job mode stays on) |
 | `J`, then click | Engineers: break a road or repair a broken stretch, blow a bridge or repair a blown one, or (on open river) float a pontoon bridge |
 | `U`, then click or drag | Engineers: dig a reserve trench |
+| `C` | Machine gun crews for the selected army (120 points; they fire from its trench) |
 | `W` / `K`, then click a trench | Engineers: wire it / build bunkers (without engineers selected: instant wire / bunkers for a dug-in army) |
 | `Y`, then click a depot | Engineers: wreck it, or repair it if wrecked |
 | `V` | General retreat (wrecks a depot the army was holding alone; so does being driven out) |
