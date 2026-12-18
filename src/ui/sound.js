@@ -19,6 +19,12 @@
     whistleGain: 0.3,          // loudness of the officer's whistle when men go over the top from a trench
     bugleGain: 0.26,           // loudness of the bugle when an army charges in the open
     callsMaxPerSecond: 3,      // whistles and bugles: at most this many a second (zero hour sends many at once)
+    machineGunGain: 0.14,      // loudness of one machine gun burst from a trench's gun pit
+    machineGunsMaxPerSecond: 4,   // at most this many machine gun clips start a second, ground and air together (an attack sets every pit firing)
+    machineGunClip: [0.55, 0.8],  // real seconds between clips while one pit's long burst goes on (each clip is 0.6 to 1.1 s of rounds)
+    planeGunGain: 0.1,         // loudness of an aircraft's guns firing (dogfight or strafing)
+    planeGunGap: [0.7, 2.0],   // seconds of battle time between an aircraft's bursts while it keeps firing
+    planeGunBurst: [0.5, 1.1], // and how long each burst lasts
     maxVoices: 12,             // at most this many sounds playing at once
     hearScreens: 1.5,          // sounds this far from the middle of the screen (1 = the screen's corner) are not heard
     farFalloff: 3,             // how fast sounds fade with distance: loudness = 1 / (1 + farFalloff x distance squared)
@@ -34,7 +40,7 @@
 
   let audio = null;          // { context, master, rifleBus, rifleFilter, gunBus, burstFilter, planeBus, planeFilter, hums, buffers }
   let voices = 0;
-  const soundState = { burstsThisSecond: 0, callsThisSecond: 0, chargesHeard: new Set(), secondStart: 0, lastTime: null, impactCursor: 0, shellsHeard: new Map(), gunNext: new Map() };
+  const soundState = { burstsThisSecond: 0, callsThisSecond: 0, chargesHeard: new Set(), secondStart: 0, lastTime: null, impactCursor: 0, shellsHeard: new Map(), gunNext: new Map(), machineGunsThisSecond: 0, pitBurstsHeard: new Map(), planeGunNext: new Map() };
 
   function startAudio() {
     if (audio || !window.GAME_SOUNDS) return;
@@ -114,7 +120,8 @@
     return { gain: 1 / (1 + SOUND.farFalloff * away * away), tone: Math.max(400, SOUND.closeTone * Math.pow(SOUND.farTone, away)) };
   }
   // One sound: a random take, its pitch and loudness varied a little so no two shots sound the same.
-  function playSound(names, bus, x, y, gain, rate, toneScale, pitchVariation) {
+  // length (seconds, optional) cuts the sound short with a quick fade: a machine gun burst lasts as long as the burst drawn.
+  function playSound(names, bus, x, y, gain, rate, toneScale, pitchVariation, length) {
     const heard = audio && voices < SOUND.maxVoices && hearing(x, y); if (!heard) return;
     const takes = names.map(name => audio.buffers[name]).filter(Boolean); if (!takes.length) return;
     const context = audio.context, source = context.createBufferSource();
@@ -126,7 +133,8 @@
     const panner = context.createStereoPanner ? context.createStereoPanner() : null;
     if (panner) { panner.pan.value = soundPan(x); level.connect(panner); panner.connect(bus); } else level.connect(bus);
     voices++; source.onended = () => { voices--; source.disconnect(); };
-    source.start(context.currentTime + Math.random() * 0.04);
+    const startAt = context.currentTime + Math.random() * 0.04; source.start(startAt);
+    if (length) { level.gain.setTargetAtTime(0, startAt + length, 0.04); source.stop(startAt + length + 0.3); }
   }
   const soundPan = x => Math.max(-0.7, Math.min(0.7, ((x - cam.x) * cam.scale / Math.max(1, viewWidth / 2)) * 0.7));
   // How near the battle sounds: 0 zoomed right out over the whole map, 1 zoomed well in.
@@ -139,8 +147,8 @@
     const running = started && !paused && sim.winner === null && $('intro').hidden;
     const battleTime = sim.time, step = soundState.lastTime === null ? 0 : battleTime - soundState.lastTime;
     soundState.lastTime = battleTime;
-    if (sim.impacts.length < soundState.impactCursor || step < 0) { soundState.impactCursor = sim.impacts.length; soundState.shellsHeard.clear(); soundState.gunNext.clear(); soundState.chargesHeard.clear(); }   // a new battle
-    if (performance.now() - soundState.secondStart > 1000) { soundState.secondStart = performance.now(); soundState.burstsThisSecond = 0; soundState.callsThisSecond = 0; }
+    if (sim.impacts.length < soundState.impactCursor || step < 0) { soundState.impactCursor = sim.impacts.length; soundState.shellsHeard.clear(); soundState.gunNext.clear(); soundState.chargesHeard.clear(); soundState.pitBurstsHeard.clear(); soundState.planeGunNext.clear(); }   // a new battle
+    if (performance.now() - soundState.secondStart > 1000) { soundState.secondStart = performance.now(); soundState.burstsThisSecond = 0; soundState.callsThisSecond = 0; soundState.machineGunsThisSecond = 0; }
 
     // Planes: the hum follows how many are in the air nearby and how near the nearest is, and leans toward them.
     let planesHeard = 0, planesX = 0, nearest = null;
@@ -208,6 +216,40 @@
         soundState.gunNext.set(gun.id, battleTime + reload * (0.8 + Math.random() * 0.4));
         playSound(['artillery-1', 'artillery-2'], audio.gunBus, gun.x, gun.y, SOUND.gunGain, 1);
       }
+    }
+
+    // Machine guns in a trench: each burst the gun pits draw (ui/machine-guns.js times them, only for armies you can
+    // see) is heard from its pit for as long as it lasts: the clips are short bursts of about ten rounds, so a long
+    // burst is several of them back to back. Long bursts when the enemy comes over the top, odd short sweeps between
+    // quiet trenches.
+    const machineGuns = ['machine-gun-1', 'machine-gun-2', 'machine-gun-3'], realSecond = SPEEDS[speedIndex];
+    for (const [armyId, timers] of gunPitTimers) {
+      const army = sim.armies.find(other => other.id === armyId);
+      if (!army || !army.alive || !shown(army) || !Sim.gunsInTrench(army)) continue;
+      let pits = null;
+      timers.forEach((timer, i) => {
+        const key = armyId + ':' + i, next = soundState.pitBurstsHeard.get(key);
+        if (timer.start < 0 || battleTime < timer.start || battleTime >= timer.until) return;
+        if (next && next.start === timer.start && battleTime < next.at) return;
+        soundState.pitBurstsHeard.set(key, { start: timer.start, at: battleTime + (SOUND.machineGunClip[0] + Math.random() * (SOUND.machineGunClip[1] - SOUND.machineGunClip[0])) * realSecond });
+        if (soundState.machineGunsThisSecond >= SOUND.machineGunsMaxPerSecond) return;
+        pits = pits || gunPits(army); const pit = pits[i]; if (!pit) return;
+        soundState.machineGunsThisSecond++;
+        playSound(machineGuns, audio.gunBus, pit.x, pit.y, SOUND.machineGunGain * (timer.heavy ? 1.15 : 1), 1, 1, 0.06, (timer.until - battleTime) / realSecond + 0.15);
+      });
+    }
+    for (const [key, heard] of soundState.pitBurstsHeard) if (battleTime - heard.start > 10) soundState.pitBurstsHeard.delete(key);
+    // Aircraft guns: a plane firing (at another plane, or strafing the ground) rattles off short bursts.
+    for (const plane of sim.planes) {
+      if (!plane.alive || !plane.firing || plane.state === 'landed' || !shown(plane)) { soundState.planeGunNext.delete(plane.id); continue; }
+      const next = soundState.planeGunNext.get(plane.id);
+      if (next !== undefined && battleTime < next) continue;
+      const [gapLow, gapHigh] = SOUND.planeGunGap, [burstLow, burstHigh] = SOUND.planeGunBurst, burst = burstLow + Math.random() * (burstHigh - burstLow);
+      soundState.planeGunNext.set(plane.id, battleTime + burst + gapLow + Math.random() * (gapHigh - gapLow));
+      if (next === undefined && Math.random() < 0.5) continue;   // not every plane opens fire the instant it starts
+      if (soundState.machineGunsThisSecond >= SOUND.machineGunsMaxPerSecond) continue;
+      soundState.machineGunsThisSecond++;
+      playSound(machineGuns, audio.gunBus, plane.x, plane.y, SOUND.planeGunGain, 1.12, 0.8, 0.06, burst / realSecond + 0.15);   // a little quicker: lighter guns
     }
 
     // Shells landing (and aircraft crashing) where you can see: their own explosion, a deep crump.
