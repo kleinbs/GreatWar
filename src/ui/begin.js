@@ -23,13 +23,11 @@
   // is seat 0 on side 0 (west, blue); the computer plays side 1. What is seen (fog, points, the side's plans) goes
   // by mySide; what may be ordered goes by mySeat (mine()): in a network game a side can have several commanders,
   // each with their own units, and a teammate's units are seen (shared sight) but not ordered (allied()).
-  // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
-  // everything that goes by mySide, ahead of network play.
+  // In single player the side follows the nation picked (ui/nations.js, pickedSide): Germany on the Western Front
+  // fights from the east, against the computer in the west.
   let mySeat = 0, mySide = 0;
   // A spectator (network game only): mySeat is null, mySide is the side watched, and nothing can be ordered.
   let watching = false;
-  const addressSide = new URLSearchParams(location.search).get('side') === '1' ? 1 : 0;
-  if (addressSide === 1) { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
   // A unit this screen commands: its own seat's. A teammate's is on our side but not ours to order.
   const mine = unit => !!unit && !watching && unit.side === mySide && Sim.seatOf(sim, unit) === mySeat;
@@ -121,7 +119,7 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  // network: { seat, side, seats, points } for a network game (the server runs it), else a battle against the computer
+  // network: { seat, side, seats, points, front, month } for a network game (the server runs it), else a battle against the computer
   // here. seat null: watching side `side`.
   function newGame(seed, network) {
     if (networkGame && !network) leaveNetworkGame();
@@ -132,13 +130,14 @@
       // view will be), so nothing of the enemy shows before the server's views come in.
       networkGame = true; mySeat = network.seat; mySide = network.side; watching = network.seat == null;
       battle = null; ai = null; viewMemory = {}; viewAt = -1;
-      sim = Sim.create(mapSeed, { seats: network.seats, points: network.points });
+      sim = Sim.create(mapSeed, { seats: network.seats, points: network.points, front: network.front, month: network.month });
       Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
     } else {
       watching = false;
-      battle = Sim.create(mapSeed);
+      const setup = battleSetup();       // the front and month picked (or the room's, behind the Play a friend card)
+      battle = Sim.create(mapSeed, setup);
       ai = AI.create(battle, enemySide());
-      sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
+      sim = Sim.create(mapSeed, setup); viewMemory = {}; viewAt = -1;
       refreshShown(true);
     }
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;

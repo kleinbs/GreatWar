@@ -123,7 +123,7 @@
         }
       }
       // A teammate's army is drawn a shade lighter than your own, so you can tell whose men are whose.
-      ctx.fillStyle = army.side === mySide && !watching && allied(army) ? COLOURS.ally[army.side] : COLOURS.side[army.side];
+      ctx.fillStyle = armyColour(army);   // the nation's colour; a second commander's units in its alternate
       const dots = army.dots;
       if (army.side === mySide) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
       else for (let i = 0; i < dots.length; i++) if (canSee(dots[i].x, dots[i].y)) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);

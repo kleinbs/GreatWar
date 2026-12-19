@@ -205,6 +205,23 @@
     FOREST_SHELL: 0.07,        // a shell burst strips this much thickness at its centre, less towards the edge
     FOREST_CLEAR: 70,          // forests keep this far from roads, the railway, towns and depots
 
+    // Marshes (Brian 2026-12-19: the Eastern Front has marshes). All numbers first guesses.
+    MARSH_ST: 20,              // size of the squares the marsh is kept in
+    MARSH_SLOW: 2.6,           // speed is divided by 1 + this x marsh wetness (full marsh: 28% speed). Roads cross on causeways
+    MARSH_TRENCH: 0.5,         // a trench dug in marsh fills with water: losses up by this x the share of its line in the marsh
+    MARSH_CLEAR: 50,           // marshes keep this far from roads, the railway, towns and depots
+    MARSH_LOW: 0.3,            // ... and lie only on low ground: no marsh above this height
+
+    // (Brian 2026-12-19) Each front grows its own ground. A front with no entry here (the Italian Front, until its
+    // mountains are designed) uses the standard map, as does a battle made with no front at all (the headless checks).
+    // hills: hills a half (mirrored); hillHeight: their height x this; forests: woods a half; forestSize: x their size;
+    // roadsMin, roadsMax: supply roads a battle; extraTowns: pairs of towns added on the roads, one in each half;
+    // cityChance: share of battles with a city; marshes: marshes a half (mirrored); marshSize: x their size.
+    FRONT_LAND: {
+      western: { hills: 2, hillHeight: 0.7, forests: 1, forestSize: 0.6, roadsMin: 2, roadsMax: 3, extraTowns: 3, cityChance: 0.5, marshes: 0, marshSize: 1 },
+      eastern: { hills: 2, hillHeight: 0.8, forests: 4, forestSize: 1.35, roadsMin: 1, roadsMax: 2, extraTowns: 0, cityChance: 0.1, marshes: 2, marshSize: 1 },
+    },
+
     // The railway and the towns. All first guesses.
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it

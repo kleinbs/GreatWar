@@ -21,8 +21,11 @@ const sideFrom = value => value === 1 ? 1 : value === 0 ? 0 : null;
 const SEAT_KINDS = new Set(['person', 'computer', 'empty']);
 // The game's list of nations and which may meet (src/sim/nations.js), loaded once: [west, east] or null if not a real pair.
 let rules = null;
-const nationsFrom = list => (rules || (rules = loadRules().Sim)).nationsFrom(list);
-const defaultNations = () => (rules || (rules = loadRules().Sim)).DEFAULT_NATIONS.slice();
+const gameRules = () => rules || (rules = loadRules().Sim);
+const nationsFrom = (list, front) => gameRules().nationsFrom(list, front);
+// (12-19) The front the battle is fought on and the month: put right by the game's own rules (Sim.battleFrom), so the
+// nations always stand on their own sides of that front.
+const battleFrom = wanted => gameRules().battleFrom(wanted);
 
 /* ---------- sending ---------- */
 function sendTo(player, message) {
@@ -36,7 +39,7 @@ const sendError = (connection, code, text) => connection.send(encode({ type: 'er
 function lobbyState(room) {
   return {
     type: 'lobby', code: room.code, state: room.state, host: room.hostId, seed: room.seed, speed: room.speed, version: VERSION,
-    points: room.points, nations: room.nations, maxSeats: settings.maxSeats, maxSpectators: settings.maxSpectators,
+    points: room.points, nations: room.nations, front: room.front, month: room.month, maxSeats: settings.maxSeats, maxSpectators: settings.maxSpectators,
     seats: room.seats.map((seat, index) => {
       const player = seat.playerId != null ? room.players.get(seat.playerId) : null;
       return { seat: index, side: seat.side, kind: seat.kind, player: player ? player.id : null, name: player ? player.name : seat.kind === 'computer' ? 'Computer' : null,
@@ -64,7 +67,7 @@ function createRoom(connection, message) {
     code, state: 'lobby', seed: seedFrom(wanted.seed, newSeed()), speed: speedFrom(wanted.speed, 1),
     seats: seatsFrom(wanted.seats) || DEFAULT_SEAT_SIDES.map(side => ({ side, kind: 'empty', playerId: null })),
     points: POINTS_MODES.has(wanted.points) ? wanted.points : 'shared',
-    nations: nationsFrom(wanted.nations) || defaultNations(),
+    ...battleFrom({ front: wanted.front, nations: wanted.nations, month: wanted.month }),
     players: new Map(), hostId: null, battle: null, countdownTimer: null, closeTimer: null, endMessage: null,
     createdAt: Date.now(), lastActivity: Date.now(), emptySince: null,
     // The match rules (battle only): the pause running now, pauses each seat has left, the seats whose player has
@@ -166,7 +169,12 @@ function changeSettings(room, player, message) {
   if (message.seed !== undefined) room.seed = message.seed === null ? newSeed() : seedFrom(message.seed, room.seed);
   if (message.speed !== undefined) room.speed = speedFrom(message.speed, room.speed);
   if (POINTS_MODES.has(message.points)) room.points = message.points;
-  if (message.nations !== undefined) { const nations = nationsFrom(message.nations); if (nations) room.nations = nations; }
+  if (message.front !== undefined || message.nations !== undefined || message.month !== undefined) {
+    // A new front brings its usual pair of nations unless the message names a pair that fought there.
+    const front = message.front !== undefined ? message.front : room.front;
+    const nations = message.nations !== undefined ? message.nations : room.nations;
+    if (message.nations === undefined || nationsFrom(message.nations, front)) Object.assign(room, battleFrom({ front, nations, month: gameRules().monthFrom(message.month) || room.month }));
+  }
   unreadyAll(room); sendLobby(room);
 }
 
@@ -301,7 +309,7 @@ function startBattle(room) {
   const seats = room.seats.map(seat => ({ side: seat.side, kind: seat.kind, playerId: seat.playerId }));
   try {
     room.battle = createBattle({
-      seed: room.seed, speed: room.speed, seats, points: room.points,
+      seed: room.seed, speed: room.speed, seats, points: room.points, front: room.front, month: room.month,
       send: (seatIndex, text) => sendTo(room.players.get(seats[seatIndex].playerId), text),
       // A dropped player's view is not built while they are gone: they get a whole one when they come back.
       wantsView: seatIndex => { const player = seatedPlayer(room, seatIndex); return !!(player && player.connection); },
@@ -324,7 +332,7 @@ function startBattle(room) {
 function startMessage(room, player, rejoined) {
   const seat = commanding(room, player) ? player.seat : null;
   return { type: 'start', seed: room.seed, seat, side: seat != null ? room.seats[seat].side : null, watch: seat != null ? null : player.watch === 1 ? 1 : 0,
-    points: room.points, nations: room.nations, speed: room.speed,
+    points: room.points, nations: room.nations, front: room.front, month: room.month, speed: room.speed,
     seats: lobbyState(room).seats, ticksPerSecond: settings.ticksPerSecond, viewsPerSecond: room.battle.viewsPerSecond, version: VERSION,
     rules: matchRules(), match: matchState(room), rejoined: !!rejoined, over: room.state === 'ended' };
 }

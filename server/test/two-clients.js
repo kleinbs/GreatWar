@@ -137,7 +137,7 @@ async function run(port) {
   for (const player of players) {
     player.views = 0; player.problems = []; player.acks = []; player.timesSeen = [];
     // The player's own copy of the map, which every view is laid over (player.view from here on).
-    player.Sim = loadRules().Sim; player.view = player.Sim.create(7);
+    player.Sim = loadRules().Sim; player.view = player.Sim.create(7, { front: player.Sim.DEFAULT_FRONT });   // the room's front: the default
     player.client.onMessage = message => {
       if (message.type === 'view') {
         player.views++; player.timesSeen.push(message.view.time);

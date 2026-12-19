@@ -81,9 +81,10 @@
   const saveName = name => { try { localStorage.setItem(PLAYER_NAME_KEY, name); } catch (err) { /* private browsing: the name is just not kept */ } };
   const lobbyError = text => { $('lbError').textContent = text || ''; };
   const lobbyStatus = text => { $('lbStatus').textContent = text || ''; };
-  const SIDE_NAME = ['West (blue)', 'East (red)'];
+  const SIDE_NAME = ['West', 'East'];
   // The room's nations, [west, east]: the host's pick, or the usual pair from a server that does not know nations yet.
-  const roomNations = message => Sim.nationsFrom(message && message.nations) || Sim.DEFAULT_NATIONS.slice();
+  const roomNations = message => Sim.nationsFrom(message && message.nations, message && message.front) || Sim.frontNations(Sim.frontFrom(message && message.front)) || Sim.DEFAULT_NATIONS.slice();
+  const roomFront = room => Sim.frontFrom(room && room.front) || Sim.frontOf(networkNations[0], networkNations[1]) || Sim.DEFAULT_FRONT;
 
   // inviteCode: the room code from an invite link, or null to make a new room.
   // noRejoin: do not try to take back a seat this browser had in that room (it was just tried).
@@ -117,7 +118,7 @@
     $('lbGo').disabled = true;
     if (!await connectFromLobby()) { $('lbGo').disabled = false; return; }
     lobbyStatus(joiningCode ? 'Joining…' : 'Making the room…');
-    if (joiningCode) Net.joinRoom(joiningCode, name); else Net.createRoom(name, { seed: mapSeed, speed: 1 });
+    if (joiningCode) Net.joinRoom(joiningCode, name); else Net.createRoom(name, { seed: mapSeed, speed: 1, front: pickedNations.front, month: pickedNations.month, nations: pickedSide() ? [pickedNations.foe, pickedNations.mine] : [pickedNations.mine, pickedNations.foe] });
   }
   // Connects for the lobby card, waking a sleeping server on the way. Says what went wrong and returns false if it could not.
   async function connectFromLobby() {
@@ -193,7 +194,7 @@
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     $('lobby').hidden = true; showRoom(false);
     dropRoomFromAddress();
-    if (mySide !== addressSide) { mySeat = addressSide; mySide = addressSide; newGame(mapSeed); }
+    if (mySide !== pickedSide() || sim.front !== pickedNations.front) { mySeat = pickedSide(); mySide = mySeat; newGame(mapSeed); }
     openNewGame();
   }
   // Once in a room (or out of it), a reload should not join it again: ?room= leaves the address (?server= stays).
@@ -237,10 +238,13 @@
     $('lbPointsNote').textContent = room.seats.length > 2 ? (room.points === 'separate' ? 'Each commander earns an even share of the side\'s points and spends only their own.' : 'Teammates share one purse of points.') : 'Points matter when a side has more than one commander.';
     $('lbTwoSeats').hidden = room.seats.length !== 2;
     $('lbHost').hidden = !host;
-    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · ' + nationName(networkNations[0]) + ' against ' + nationName(networkNations[1]) + ' (' + battleFront() + ') · the host picks the map, the speed, the nations and the sides';
-    $('lbWest').innerHTML = nationButtons(Sim.NATION_ORDER, networkNations[0], 'lbwest');
-    $('lbEast').innerHTML = nationButtons(Sim.foesOf(networkNations[0]), networkNations[1], 'lbeast');
-    $('lbFront').textContent = battleFront() + ': ' + nationName(networkNations[0]) + ' (west) against ' + nationName(networkNations[1]) + ' (east).';
+    const front = roomFront(room), when = Sim.monthFrom(room.month) ? ', ' + monthName(Sim.monthFrom(room.month)) : '';
+    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · ' + frontName(front) + when + ' · ' + nationName(networkNations[0]) + ' against ' + nationName(networkNations[1]) + ' · the host picks the front, the month, the map, the speed, the nations and the sides';
+    $('lbFronts').innerHTML = frontButtons(front, 'lbfront');
+    if (document.activeElement !== $('lbMonth')) $('lbMonth').innerHTML = monthOptions(Sim.monthFrom(room.month) || Sim.DEFAULT_MONTH);
+    $('lbWest').innerHTML = nationButtons(Sim.FRONTS[front].west, networkNations[0], 'lbwest');
+    $('lbEast').innerHTML = nationButtons(Sim.foesOf(networkNations[0], front), networkNations[1], 'lbeast');
+    $('lbFront').textContent = frontName(front) + when + ': ' + nationName(networkNations[0]) + ' (west) against ' + nationName(networkNations[1]) + ' (east). ' + Sim.FRONTS[front].about;
     refreshNations();
     $('lbSeed').textContent = room.seed;
     document.querySelectorAll('[data-lbspeed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.lbspeed) === room.speed));
@@ -258,8 +262,8 @@
       : room.seats.some(seat => seat.kind === 'person' && !seat.ready) ? 'The battle starts when everyone is ready.' : '';
     if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You will watch the ' + (me && me.watch === 1 ? 'east' : 'west') + ' side. Sit in an empty seat to fight instead.');
     // Everyone looks at the room's map behind the card, from the side each will fight for (or watch).
-    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : me && me.watch === 1 ? 1 : me ? 0 : addressSide;
-    if (room.seed !== mapSeed || side !== mySide) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
+    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : me && me.watch === 1 ? 1 : me ? 0 : pickedSide();
+    if (room.seed !== mapSeed || side !== mySide || (sim && sim.front) !== Sim.frontFrom(room.front)) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
   }
   const speedLabel = speed => (speed === 0.5 ? '½' : speed) + '×';
 
@@ -299,20 +303,20 @@
     const wasReconnecting = !!reconnecting;
     networkEnded = false; reconnecting = null; rejoining = null; claimLater = false;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
-    networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points };
+    networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points, front: Sim.frontFrom(message.front), month: Sim.monthFrom(message.month) };
     networkNations = roomNations(message);
-    newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points });
+    newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points, front: networkSetup.front, month: networkSetup.month });
     easeReset();
     started = true; introSeen = true;
     matchRules = message.rules || null;
     takeMatch(message.match || { speed: message.speed, paused: false, pausesLeft: [], missing: [] });
     clearInterval(matchTicker); matchTicker = setInterval(tickMatch, 500);
-    if (watching) toast('You are watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side: you see what its commanders see. After the battle you see everything.', side === 0 ? 'blue' : 'red');
+    if (watching) toast('You are watching the ' + (side === 0 ? 'west' : 'east') + ' side: you see what its commanders see. After the battle you see everything.', side === 0 ? 'blue' : 'red');
     else if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
     else {
       const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
       const teammates = (message.seats || []).filter(other => other.side === side && other.seat !== seat).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
-      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (teammates.length ? ' with ' + escapeText(teammates.join(' and ')) : '') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.' +
+      toast('The battle has begun. You command the ' + (side === 0 ? 'west' : 'east') + (teammates.length ? ' with ' + escapeText(teammates.join(' and ')) : '') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.' +
         (teammates.length ? ' You order only your own units; your allies\' are shown a shade lighter, with their names.' : ''), side === 0 ? 'blue' : 'red');
     }
     refreshBar(); refreshBanner(); canvas.focus();
@@ -405,7 +409,7 @@
     if (lobbyRoom) forgetRoom(lobbyRoom.code);
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     networkGame = false; networkEnded = false; reconnecting = null; matchState = null; clearInterval(matchTicker); hidePrompt();
-    mySeat = addressSide; mySide = addressSide; watching = false; networkSetup = null; networkNations = null;
+    mySeat = pickedSide(); mySide = mySeat; watching = false; networkSetup = null; networkNations = null;
     lobbyRoom = null; myPlayerId = null;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear(); easeReset();
     paused = true; $('endSame').hidden = false;
@@ -565,9 +569,9 @@
   Net.on.watching = side => {
     if (!networkGame || !watching || networkEnded || !networkSetup) return;
     mySide = side;
-    newGame(mapSeed, { seat: null, side, seats: networkSetup.seats, points: networkSetup.points });
+    newGame(mapSeed, { seat: null, side, seats: networkSetup.seats, points: networkSetup.points, front: networkSetup.front, month: networkSetup.month });
     easeReset(); hidePrompt(); refreshPrompt(); refreshBar(); refreshBanner();
-    toast('Now watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side.', side === 0 ? 'blue' : 'red');
+    toast('Now watching the ' + (side === 0 ? 'west' : 'east') + ' side.', side === 0 ? 'blue' : 'red');
   };
   Net.on.match = message => {
     if (!networkGame || networkEnded) return;
@@ -609,9 +613,12 @@
   // Host: the west's nation, then the east's from the nations the west fought (the server checks the pair again).
   $('lbWest').addEventListener('click', e => {
     const button = e.target.closest('[data-lbwest]'); if (!button || !lobbyRoom) return;
-    const west = button.dataset.lbwest, east = Sim.canFight(west, networkNations[1]) ? networkNations[1] : Sim.foesOf(west)[0];
+    const front = roomFront(lobbyRoom), west = button.dataset.lbwest, east = Sim.foesOf(west, front).includes(networkNations[1]) ? networkNations[1] : Sim.foesOf(west, front)[0];
     Net.setSettings({ nations: [west, east] });
   });
+  // Host: the front first (its usual pair of nations comes with it), and the time of year.
+  $('lbFronts').addEventListener('click', e => { const button = e.target.closest('[data-lbfront]'); if (button && lobbyRoom) Net.setSettings({ front: button.dataset.lbfront, nations: Sim.frontNations(button.dataset.lbfront) }); });
+  $('lbMonth').addEventListener('change', e => { if (lobbyRoom) Net.setSettings({ month: Number(e.target.value) }); });
   $('lbEast').addEventListener('click', e => { const button = e.target.closest('[data-lbeast]'); if (button && lobbyRoom) Net.setSettings({ nations: [networkNations[0], button.dataset.lbeast] }); });
   $('lbBack').addEventListener('click', leaveLobby);
   $('lbReady').addEventListener('click', () => { const me = lobbyRoom && lobbyRoom.players.find(player => player.id === myPlayerId); Net.setReady(!(me && me.ready)); });

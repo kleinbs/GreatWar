@@ -133,7 +133,7 @@
     }
     if (!armies.length) {
       $('pTitle').textContent = 'No army selected';
-      $('pBody').textContent = watching ? 'You are watching the ' + sideWord(mySide) + ': ' + tapWord() + ' a unit to see what it is doing.' : matchMedia('(pointer: coarse)').matches ? 'Tap one of your blue armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your blue armies, or drag a box around several.';
+      $('pBody').textContent = watching ? 'You are watching the ' + sideWord(mySide) + ': ' + tapWord() + ' a unit to see what it is doing.' : matchMedia('(pointer: coarse)').matches ? 'Tap one of your ' + nationAdjective(nationOf(mySide)) + ' armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your ' + nationAdjective(nationOf(mySide)) + ' armies, or drag a box around several.';
       $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed && armed !== 'plan') arm(null); return;
     }
     $('pActions').hidden = false;
