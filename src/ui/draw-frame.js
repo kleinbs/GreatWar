@@ -282,7 +282,8 @@
       const offset = (army.mode === 'line' ? army.depth / 2 + 16 : 20) * cam.scale + 12;
       const labelX = army.mode === 'line' ? point.x - Math.cos(army.facing) * offset : point.x;
       const labelY = army.mode === 'line' ? point.y - Math.sin(army.facing) * offset : point.y - offset;
-      const w = ctx.measureText(text).width + 10;
+      const flag = flagImage(nationOf(army.side)), flagRoom = flag ? 19 : 0;      // the side's flag at the right end of the label
+      const w = ctx.measureText(text).width + 10 + flagRoom;
       const danger = own && !ally && isInDanger(army);
       ctx.fillStyle = danger ? 'rgba(120,28,20,' + (0.78 + 0.18 * Math.sin(now / 160)) + ')' : 'rgba(22,27,23,0.82)';
       ctx.beginPath(); ctx.roundRect(labelX - w / 2, labelY - 8, w, 16, 3); ctx.fill();
@@ -294,7 +295,8 @@
         ctx.font = '600 11px "IBM Plex Sans", system-ui, sans-serif';
       }
       ctx.fillStyle = danger ? '#ffe3de' : ally ? '#d9ecc4' : own ? '#bcd3f2' : '#f3c0b8'; ctx.textAlign = 'center';
-      ctx.fillText(text, labelX, labelY + 0.5);
+      ctx.fillText(text, labelX - flagRoom / 2, labelY + 0.5);
+      if (flag) ctx.drawImage(flag, labelX + w / 2 - 18, labelY - 5, 15, 10);
       if (army.charge) {                                  // charge morale
         const barWidth = Math.max(w, 44);
         ctx.fillStyle = 'rgba(22,27,23,0.82)'; ctx.fillRect(labelX - barWidth / 2, labelY + 10, barWidth, 6);

@@ -33,6 +33,22 @@ In a battle, the current map's seed is shown at the bottom of the map and on the
 
 <img src="docs/screenshots/phone-new-battle.png" alt="The new-battle screen on a phone" width="300">
 
+### Nations
+
+Pick the nation you fight for on the new-battle screen: **Britain**, **Germany**, **France**, **Austria-Hungary**, **Russia** or **Italy** (the great European powers of the war; the Ottoman Empire is not in the game). Then pick your enemy from the nations yours really fought: an Entente nation (Britain, France, Russia, Italy) always meets a Central Power (Germany, Austria-Hungary), so Britain can fight Germany or Austria-Hungary but never France. The card names the front the battle belongs to:
+
+- **Western Front**: Britain or France against Germany.
+- **Eastern Front**: Russia against Germany or Austria-Hungary.
+- **Italian Front**: Italy against Austria-Hungary or Germany, and Britain or France against Austria-Hungary (British and French divisions fought in Italy in 1917-18).
+
+Each side fights under its flag as it flew in 1914-18: in the header beside each side's troop count, on every army's label on the map, above your roster and on the end card ("British victory"). The game remembers your pick in this browser. For now the nation changes only flags and names: every nation fights by the same rules on the same kind of ground, and the fronts will get their own terrain later. Your armies are still drawn blue and the enemy's red.
+
+When you play a friend, the host picks both nations in the room (**West fights for**, **East fights for**) and everyone sees them.
+
+![Picking Italy against Austria-Hungary on the new-battle screen: the Italian Front](docs/screenshots/42-pick-a-nation.jpg)
+
+![Italian armies on the march, each label carrying the Italian flag](docs/screenshots/43-flags-on-the-map.jpg)
+
 ### Play a friend
 
 Two people can fight each other, each on their own computer or phone, through the game's server on the internet. Each of you commands one side and sees only what your own troops, aircraft and roads can see, exactly as against the computer.

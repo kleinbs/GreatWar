@@ -25,6 +25,7 @@ function matchProperties(room) {
     seed: room.seed, mode: Sim().matchMode(seats), seats: seats.length,
     west_people: seats.filter(seat => seat.side === 0 && seat.kind === 'person').length, east_people: seats.filter(seat => seat.side === 1 && seat.kind === 'person').length,
     computer_seats: seats.filter(seat => seat.kind === 'computer').length, speed: room.speed, points: room.points, network: true,
+    west_nation: room.nations ? room.nations[0] : null, east_nation: room.nations ? room.nations[1] : null,
   };
 }
 const roomCounts = rooms => ({ concurrent_rooms: rooms.size, concurrent_matches: [...rooms.values()].filter(room => room.state === 'battle').length });

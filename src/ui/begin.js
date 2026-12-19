@@ -147,6 +147,6 @@
     if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; } if ($('log')) $('log').innerHTML = '';
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
-    fit(); refreshPanel(); refreshBar(); refreshMapSeed();
+    fit(); refreshPanel(); refreshBar(); refreshMapSeed(); refreshNations();
   }
 

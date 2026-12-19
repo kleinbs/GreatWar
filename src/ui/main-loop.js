@@ -35,7 +35,8 @@
     // Single player: the page sends the result and has the heat. A network battle's come from the server (ui/lobby.js).
     const heat = networkGame ? networkHeat : analyticsMatchEnded();
     const won = sim.winner === mySide;
-    $('endTitle').textContent = won ? 'Victory' : sim.winner === enemySide() ? 'Defeat' : 'Mutual ruin';
+    $('endTitle').textContent = won ? nationAdjective(nationOf(mySide)) + ' victory' : sim.winner === enemySide() ? 'Defeat: ' + nationAdjective(nationOf(enemySide())) + ' victory' : 'Mutual ruin';
+    showEndFlag(sim.winner);
     const seconds = Math.floor(sim.time);
     // In co-op the army is the side's, not this commander's alone (playtest of 0.11.1).
     const we = sharedSide() ? 'Our side has ' : 'You have ', ours = sharedSide() ? 'Our armies are' : 'Your army is';

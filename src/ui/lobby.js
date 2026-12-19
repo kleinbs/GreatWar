@@ -82,6 +82,8 @@
   const lobbyError = text => { $('lbError').textContent = text || ''; };
   const lobbyStatus = text => { $('lbStatus').textContent = text || ''; };
   const SIDE_NAME = ['West (blue)', 'East (red)'];
+  // The room's nations, [west, east]: the host's pick, or the usual pair from a server that does not know nations yet.
+  const roomNations = message => Sim.nationsFrom(message && message.nations) || Sim.DEFAULT_NATIONS.slice();
 
   // inviteCode: the room code from an invite link, or null to make a new room.
   // noRejoin: do not try to take back a seat this browser had in that room (it was just tried).
@@ -201,6 +203,7 @@
 
   function showLobby(room) {
     lobbyRoom = room;
+    networkNations = roomNations(room);
     const me = room.players.find(player => player.id === myPlayerId) || null, host = room.host === myPlayerId, inLobby = room.state === 'lobby' || room.state === 'countdown';
     $('lbCode').textContent = room.code;
     // The seats grouped by side: who sits where, ready or not, connected or not. The host can add and take away seats,
@@ -210,7 +213,7 @@
     let html = '';
     for (const side of [0, 1]) {
       const seats = room.seats.filter(seat => seat.side === side);
-      html += '<li class="head side' + side + '"><b>' + SIDE_NAME[side] + '</b><span class="who">' + (seats.length > 1 ? seats.length + ' commanders' : '') + '</span>' +
+      html += '<li class="head side' + side + '"><b>' + flagTag(networkNations[side]) + ' ' + SIDE_NAME[side] + '</b><span class="small">' + nationName(networkNations[side]) + '</span><span class="who">' + (seats.length > 1 ? seats.length + ' commanders' : '') + '</span>' +
         (host && editable && room.seats.length < maxSeats ? button('data-lbadd="' + side + '"', '+ seat', 'Add a commander to this side: a friend or the computer.') : '') + '</li>';
       for (const seat of seats) {
         const who = seat.kind === 'computer' ? 'The computer' : seat.kind === 'empty' ? '<i>Empty seat</i>' : escapeText(seat.name) + (seat.player === myPlayerId ? ' (you)' : '');
@@ -234,7 +237,11 @@
     $('lbPointsNote').textContent = room.seats.length > 2 ? (room.points === 'separate' ? 'Each commander earns an even share of the side\'s points and spends only their own.' : 'Teammates share one purse of points.') : 'Points matter when a side has more than one commander.';
     $('lbTwoSeats').hidden = room.seats.length !== 2;
     $('lbHost').hidden = !host;
-    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · the host picks the map, the speed and the sides';
+    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · ' + nationName(networkNations[0]) + ' against ' + nationName(networkNations[1]) + ' (' + battleFront() + ') · the host picks the map, the speed, the nations and the sides';
+    $('lbWest').innerHTML = nationButtons(Sim.NATION_ORDER, networkNations[0], 'lbwest');
+    $('lbEast').innerHTML = nationButtons(Sim.foesOf(networkNations[0]), networkNations[1], 'lbeast');
+    $('lbFront').textContent = battleFront() + ': ' + nationName(networkNations[0]) + ' (west) against ' + nationName(networkNations[1]) + ' (east).';
+    refreshNations();
     $('lbSeed').textContent = room.seed;
     document.querySelectorAll('[data-lbspeed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.lbspeed) === room.speed));
     const friendSeated = room.seats.some(seat => seat.kind === 'person' && seat.player !== myPlayerId);
@@ -293,6 +300,7 @@
     networkEnded = false; reconnecting = null; rejoining = null; claimLater = false;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
     networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points };
+    networkNations = roomNations(message);
     newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points });
     easeReset();
     started = true; introSeen = true;
@@ -336,7 +344,7 @@
     showPaused(true);
     endGame();
     if (watching) {
-      $('endTitle').textContent = sim.winner === 0 ? 'The west wins' : sim.winner === 1 ? 'The east wins' : 'Mutual ruin';
+      $('endTitle').textContent = sim.winner === 0 || sim.winner === 1 ? nationName(nationOf(sim.winner)) + ' wins (the ' + sideWord(sim.winner) + ')' : 'Mutual ruin';
       $('endBody').textContent = 'The battle is over after ' + Math.floor(sim.time / 60) + ' min. The fog is lifted: you see both sides now.';
     }
     const claim = message.claimed;
@@ -357,7 +365,7 @@
     networkEnded = true; reconnecting = null; clearInterval(matchTicker); hidePrompt();
     showPaused(true);
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
-    $('endTitle').textContent = title;
+    $('endTitle').textContent = title; showEndFlag(null);
     $('endBody').textContent = why;
     $('endStats').innerHTML = ''; $('endSame').hidden = true;
     $('end').hidden = false; refreshBar(); refreshBanner();
@@ -397,7 +405,7 @@
     if (lobbyRoom) forgetRoom(lobbyRoom.code);
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     networkGame = false; networkEnded = false; reconnecting = null; matchState = null; clearInterval(matchTicker); hidePrompt();
-    mySeat = addressSide; mySide = addressSide; watching = false; networkSetup = null;
+    mySeat = addressSide; mySide = addressSide; watching = false; networkSetup = null; networkNations = null;
     lobbyRoom = null; myPlayerId = null;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear(); easeReset();
     paused = true; $('endSame').hidden = false;
@@ -598,6 +606,13 @@
   $('ngFriend').addEventListener('click', () => { Analytics.capture('play a friend opened'); openLobby(null); });
   $('lbNameForm').addEventListener('submit', e => { e.preventDefault(); lobbyGo(); });
   $('lbLeave').addEventListener('click', leaveLobby);
+  // Host: the west's nation, then the east's from the nations the west fought (the server checks the pair again).
+  $('lbWest').addEventListener('click', e => {
+    const button = e.target.closest('[data-lbwest]'); if (!button || !lobbyRoom) return;
+    const west = button.dataset.lbwest, east = Sim.canFight(west, networkNations[1]) ? networkNations[1] : Sim.foesOf(west)[0];
+    Net.setSettings({ nations: [west, east] });
+  });
+  $('lbEast').addEventListener('click', e => { const button = e.target.closest('[data-lbeast]'); if (button && lobbyRoom) Net.setSettings({ nations: [networkNations[0], button.dataset.lbeast] }); });
   $('lbBack').addEventListener('click', leaveLobby);
   $('lbReady').addEventListener('click', () => { const me = lobbyRoom && lobbyRoom.players.find(player => player.id === myPlayerId); Net.setReady(!(me && me.ready)); });
   $('lbSwap').addEventListener('click', swapSides);
