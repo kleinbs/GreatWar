@@ -143,7 +143,7 @@
         }
         return;
       }
-      if (army.formed > 0.8) army.dig += dt / C.DIG_TIME;   // digging starts once the men are in place
+      if (army.formed > 0.8) army.dig += dt / (C.DIG_TIME * (1 + (C.ROCK_DIG - 1) * (army.rock || 0)));   // digging starts once the men are in place; rock is slow (sim/mountains.js)
       if (army.dig >= 1) {
         army.dig = 1; army.digging = false; army.entrenched = true;
         if (army.bend) army.bend = limitBend(sim, army, army.bend);

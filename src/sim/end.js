@@ -10,6 +10,6 @@
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT,
     NATIONS, NATION_ORDER, DEFAULT_NATIONS, FRONTS, FRONT_ORDER, DEFAULT_FRONT, MONTHS, DEFAULT_MONTH, seasonOf, frontFrom, monthFrom, sideOnFront, nationsOnFront, frontNations, battleFrom,
-    canFight, foesOf, frontOf, nationsFrom, marshAt, landOf,
+    canFight, foesOf, frontOf, nationsFrom, marshAt, landOf, onRock, gunGround, supplyReachAt, passMouth,
     metricsTracker, trackMetrics, matchMode, matchSummary, endReason, sideName, HEAT_LAYERS, HEAT_WEIGHTS, encodeHeat, decodeHeat, newHeat };
 })();

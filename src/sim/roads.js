@@ -26,7 +26,7 @@
         // A new road crosses a river only on a bridge that is standing.
         // While the map is being made the side roads may cross a river (it gets a bridge), but as briefly as they can.
         let wade = 0;
-        if (sim.nav.water && sim.makingMap) wade = sim.nav.water[neighbor] === 2 ? 30 : 0;
+        if (sim.nav.water && sim.makingMap) { if (sim.nav.water[neighbor] === WATER_CLIFF) continue; wade = sim.nav.water[neighbor] === 2 ? 30 : 0; }
         else if (sim.nav.water && (navBlocked(sim, neighbor) || (di && dj && (navBlocked(sim, row * cols + nextCol) || navBlocked(sim, nextRow * cols + col))))) continue;
         const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25 + wade);
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
@@ -282,11 +282,12 @@
     // (12-08, playtest 11) The men leave the road at that node and cross country to the army: a road only counts if that
     // last stretch is clear of the enemy too. Before, a main road far off "level with" the army counted as open while
     // every group sent along it walked into the enemy on the way across.
-    const legClear = new Map();
+    const legClear = new Map(), mountainReach = supplyReachAt(sim, x, y);
     const clearLeg = node => {
       if (legClear.has(node)) return legClear.get(node);
       const fromX = net.xs[node], fromY = net.ys[node], length = dist(fromX, fromY, x, y), steps = Math.ceil(length / 40);
-      let clear = !waterBetween(sim, fromX, fromY, x, y);        // and supply does not wade a river
+      // (12-19) Up a mountain the men carry everything up from the road on their backs: only a road close by will do (sim/mountains.js).
+      let clear = length <= mountainReach && !waterBetween(sim, fromX, fromY, x, y);        // and supply does not wade a river
       for (let i = 0; i <= steps && clear; i++) {
         const t = steps ? i / steps : 0, px = fromX + (x - fromX) * t, py = fromY + (y - fromY) * t;
         if (dist(px, py, x, y) < C.OWN_LINE) continue;                       // close to the army its own line covers them

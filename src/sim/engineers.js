@@ -267,7 +267,9 @@
       job.state = 'working';
       if (job.kind === 'road') {
         const lane = jobLane(sim, job), before = Math.floor(lane.built + 1e-6);
-        lane.built = Math.min(lane.pts.length, lane.built + C.ENG_ROAD_RATE * dt / C.LANE_STEP);
+        // (12-19) Up a mountain slope the road is a mule track, cut at a third of the pace (sim/mountains.js).
+        const laying = lane.pts[Math.min(lane.pts.length - 1, Math.floor(lane.built))], mule = laying && sim.heightGrid && heightAt(sim, laying.x, laying.y) > C.MOUNTAIN_GROUND;
+        lane.built = Math.min(lane.pts.length, lane.built + C.ENG_ROAD_RATE * (mule ? C.MULE_TRACK_PACE : 1) * dt / C.LANE_STEP);
         job.progress = lane.built / lane.pts.length;
         if (Math.floor(lane.built + 1e-6) !== before) sim.netDirty = true;
         if (lane.built >= lane.pts.length) { army.job = null; army.order = null; sim.netDirty = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has finished its road', x: site.x, y: site.y }); }

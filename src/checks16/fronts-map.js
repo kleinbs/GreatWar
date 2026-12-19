@@ -1,5 +1,6 @@
 // What each front's maps hold, for a few seeds: roads, towns, hills, forest and marsh. Also checks that a battle made
-// with no front is the standard map, that the Italian Front still uses it, and that the nations and sides rules hold.
+// with no front is the standard map, that the Italian Front grows mountains (12-19; checks17/mountains.js checks them
+// in depth), and that the nations and sides rules hold.
 // node checks16/fronts-map.js [dir] [seeds]
 const fs = require('fs'), vm = require('vm');
 const dir = process.argv[2] || '.', seeds = +process.argv[3] || 8;
@@ -25,8 +26,8 @@ for (const front of [undefined, 'western', 'eastern', 'italian']) {
 }
 for (let seed = 1; seed <= 3; seed++) {
   const plain = Sim.create(seed), italian = Sim.create(seed, { front: 'italian' });
-  const shape = sim => JSON.stringify([sim.hills, sim.roads.map(road => [road.y0, road.y1]), sim.towns.map(town => [town.x, town.y, town.name]), Array.from(sim.forest.d).reduce((a, b) => a + b, 0)]);
-  if (shape(plain) !== shape(italian)) fail('Italian Front map differs from the standard map on seed ' + seed);
+  if (plain.heightGrid || plain.passes) fail('standard map has mountains on seed ' + seed);
+  if (!italian.heightGrid || !italian.passes || !italian.passes.length) fail('Italian Front has no mountains on seed ' + seed);
   if (plain.marsh) fail('standard map has marsh');
 }
 const expect = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(what + ': got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want)); };

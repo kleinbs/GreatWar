@@ -40,7 +40,7 @@ A new battle is set up in order, top to bottom on the new-battle screen:
 1. **Front.** Each front grows its own kind of ground from the seed:
    - **Western Front** (France and Flanders): flat farmland in a patchwork of fields and hedges, low hills, two or three roads, many villages (extra towns in both halves) and a better chance of a city, and few woods.
    - **Eastern Front** (Poland and Galicia): wide, empty country. Big forests, marshes, only one or two roads, few towns, and cities are rare.
-   - **Italian Front**: mountain ground is still being designed, so for now it uses the standard map.
+   - **Italian Front** (the Isonzo): a river valley between two long ridges, crossed only at passes, with bare rock and cliffs up high. See [Mountains](#mountains-the-italian-front) below.
 2. **Time of year.** Pick the month the battle is fought in. It is kept with the battle and shown with the front ("Eastern Front, January"), ready for snow, rain and mud; for now it changes nothing.
 3. **Nations.** Only the nations that fought on that front are offered, and you pick your enemy from those across the line from yours. Each nation starts on the side of the map it held there:
    - **Western Front**: Britain or France in the west, Germany in the east.
@@ -149,6 +149,24 @@ Most battles have water, and no two have the same. Some maps are dry, some have 
 ![A river winding across the front: a blown bridge, a railway bridge, a stream joining the river, and the engineers' Roads and bridges orders](docs/screenshots/23-river-battle.jpg)
 
 ![Close up: a held road bridge with its owner's pennant, the railway bridge by a town, and armies dug in on the far bank](docs/screenshots/24-bridges.jpg)
+
+### Mountains (the Italian Front)
+
+The Italian Front is fought on the Isonzo: a river valley running north to south between two ridges, one on each side's own bank. Neither side starts with the high ground. The fight is for the valley, the bridges, and then the far ridge.
+
+- **Ridges and passes.** Each ridge is a chain of summits, 600 to 1,100 m on the map, joined by a crest that never drops low enough to walk over easily. It is crossed at one to three **passes** (about 320 m), marked on the map with two facing arcs and their height. There is a pass for every road, and the roads come in from each side's edge through them. Spurs run off the ridges into the valley. The river always runs down the valley, with the railway, the towns and the bridges beside it. Woods are fewer and smaller, and grow only below the rock.
+- **Cliffs.** The steepest faces (about a tenth of the mountain ground) are cliffs, drawn as dark hachures. Nothing crosses a cliff: not an army, a battery, a convoy, a trench or a charge. Routes go round, a trench stops at a cliff the way it stops at a river bank, and a cliff guards a flank the way a river does. Every slope and summit can still be reached on foot somewhere.
+- **Climbing.** Slopes slow a march as hills always have, and the high-ground bonus to range and cover is the same, capped at one full hill.
+- **Rock.** Above about 650 m the ground is bare rock, shaded grey. Digging in there takes three times as long (42 seconds, not 14). Once dug, a rock trench is cut into the stone: shells kill half as many men in it and wear it down half as fast. Men out in the open on rock lose half as many again to each shell burst, from flying splinters. An army on rock shows "▲ rock" on its card.
+- **Guns keep to roads.** Off the valley floor a battery moves only along a road, a side road or an engineer's mule track. Send one up a bare slope and it goes as near as the roads allow, and you are told so. A battery hauled up onto a ridge road keeps the high ground's extra range, so getting guns up is worth the engineering.
+- **Mule tracks.** Engineers' roads work in the mountains too, but up a slope or on rock they are mule tracks, cut at a third of the pace (3 paces a second instead of 9). A track can't cross a cliff. It carries supply and guns like any road and can be broken like one.
+- **Ridges block sight.** Troops and batteries can't see past a crest that stands higher than both them and the ground beyond, so the far side of a ridge is hidden until you are up on it. Aircraft see over the ridges, so a scout over the mountains matters more here than anywhere.
+- **Supply thins with height.** On the valley floor an army is supplied as anywhere else. Up a slope it must be within 200 paces of an open road, and on rock within 120. A ridge garrison with no road or mule track near it runs short and wears down. If its valley road is taken, it starves.
+- **The computer** goes for the valley mouth of every pass the way it goes for bridges, and digs in across it (with the bridges, at most half its armies are tied down at choke points). Its engineers cut a mule track up to any army of its own stranded on a slope without supply before any other job. It keeps its batteries on roads, picking the highest road spot with the enemy in reach. It wants up to twice the numbers before it charges uphill, and it doesn't send reserves to fill a stretch of front that a cliff already closes. It plays under the same fog as you, ridges included.
+
+![The Isonzo: two ridges with their passes, cliffs and bare rock, the river, railway and towns down the valley between them](docs/screenshots/47-isonzo-valley.jpg)
+
+![Fighting in the valley below the ridges: batteries on the roads through the passes, trenches dug along the valley floor](docs/screenshots/48-mountain-battle.jpg)
 
 ### Supply: roads, railway and trains
 
@@ -355,7 +373,8 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/checks11/`: engineer roads joining bridges. `road-snap.js . <seeds...>` drags roads to beside road bridges and pontoons and checks they snap on and join the network across, and that a road dragged onto open river stops at the bank; `road-snap-shot.js <abs path to index.html> <out dir> [seed]` takes the phone screenshots.
 - `src/checks12/`: snapping. `trench-snap.js . <seeds...>` digs two armies in with a gap and drags one trench's end near the other's, checking it lands on the other's end, neither trench is cut back and dragging the middle never moves a joined end; `road-cross.js . <seeds...>` checks roads dropped near a road snap onto it and roads laid across a road join it; `empty-contest.js . <seeds...>` checks a contested place that both sides leave goes back to its last holder. `cut-roads.js . <seeds...>` checks no road is cut at the start, a road blocked behind your army is marked cut, and roads behind the enemy's lines are not; `cut-roads-shot.js` takes the red-road screenshot.
 - `src/checks14/front.js <west> <east> <seed> [seconds]`: plays one battle between two computers (each a path to an `ai.js`, or `turtle` for a side that digs in where it starts and never moves) and prints how much of each side's front was left open and how long its armies were hit from the flank or rear.
-- `src/checks16/fronts-map.js . [seeds]`: what each front's maps hold (roads, towns, hills, forest and marsh), that a battle made with no front (and the Italian Front) is the standard map, and that every nation stands on its own side of each front. `test.js` and `cross.js` take a front as their last argument (`node test.js aivai eastern`, `node cross.js western`).
+- `src/checks16/fronts-map.js . [seeds]`: what each front's maps hold (roads, towns, hills, forest and marsh), that a battle made with no front is the standard map and the Italian Front grows mountains, and that every nation stands on its own side of each front. `test.js` and `cross.js` take a front as their last argument (`node test.js aivai eastern`, `node cross.js western`).
+- `src/checks17/mountains.js . [seeds]`: the Italian Front's mountains. For each seed: a river down the valley, a pass for every road, cliffs 7 to 16% of the mountain ground and never on a road, the railway, a town or a depot, roads only over passes, and no open ground walled in by cliffs; then that a battery's route keeps to the roads off the valley floor, supply reach shrinks with height, and a ridge hides the ground behind it. `checks17/mountain-shots.js` takes the screenshots.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh

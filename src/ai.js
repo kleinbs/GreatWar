@@ -34,12 +34,14 @@ const AI = (() => {
     // Attacks behind a barrage now go through a planned offensive (see offensive()), with its countdown and
     // the warning it gives. Outside one, only a wrecked trench or crushing numbers tempt it.
     // (12-17) From beside or behind a trench, its cover is no help: even numbers will do.
-    if (enemy.entrenched && onFlankOf(army, enemy)) return ourMen >= enemyMen * C.AI_FLANK_CHARGE;
-    if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4);
+    // (12-19) A charge uphill, into the mountains, needs much better odds than one on the flat.
+    const uphill = SIM.heightGrid ? 1 + C.AI_UPHILL_CHARGE * Math.max(0, Math.min(1, (enemy.hillHeight || 0) - (army.hillHeight || 0))) : 1;
+    if (enemy.entrenched && onFlankOf(army, enemy)) return ourMen >= enemyMen * C.AI_FLANK_CHARGE * uphill;
+    if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4) * uphill;
     // (12-08) Out of the trenches the whole army charges, so a smaller edge will do.
     const open = !army.entrenched && !army.digging;
-    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * (open ? 1.2 : 1.5);   // an opening, but only with a clear edge
-    return ourMen >= enemyMen * (open ? 1.4 : 2);
+    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * (open ? 1.2 : 1.5) * uphill;   // an opening, but only with a clear edge
+    return ourMen >= enemyMen * (open ? 1.4 : 2) * uphill;
   }
 
   // How close a point is to any enemy formation.
@@ -176,6 +178,31 @@ const AI = (() => {
     }
     return best;
   }
+  // (12-19) The mountains: a pass is a choke point like a bridge. The computer goes for any pass whose valley mouth
+  // none of its armies holds and no enemy it knows of is sitting on, and digs in across the mouth. Together with the
+  // bridges, at most half its armies are tied down at choke points. Returns { pass, spot } or null.
+  function pickPass(ai, army, mine, foes) {
+    const sim = ai.sim; if (!sim.passes || !sim.passes.length) return null;
+    const tied = mine.filter(friend => friend !== army && (friend.ai.bridge != null || friend.ai.pass != null || holdsBridge(ai, friend) || holdsPass(ai, friend))).length;
+    if (tied >= Math.ceil(mine.length / 2)) return null;
+    let best = null, bestScore = Infinity;
+    sim.passes.forEach((pass, passNo) => {
+      const spot = Sim.passMouth(sim, pass);
+      if (army.ai.passTried && army.ai.passTried[passNo] > sim.time) return;
+      if (mine.some(friend => friend !== army && (friend.ai.pass === passNo || ((friend.entrenched || friend.digging) && Sim.dist(friend.x, friend.y, spot.x, spot.y) < 260)))) return;
+      const myDist = Sim.dist(army.x, army.y, spot.x, spot.y); if (myDist > 1400) return;
+      const enemyDist = foeDist(foes, spot.x, spot.y);
+      if (enemyDist < 380 || myDist > enemyDist * 1.2) return;                    // theirs already, or they would be there first
+      const score = myDist;
+      if (score < bestScore) { bestScore = score; best = { pass: passNo, spot }; }
+    });
+    return best;
+  }
+  // Is this army holding the mouth of a pass (dug in at it)?
+  function holdsPass(ai, army) {
+    const sim = ai.sim;
+    return (army.entrenched || army.digging) && !!sim.passes && sim.passes.some(pass => { const spot = Sim.passMouth(sim, pass); return Sim.dist(army.x, army.y, spot.x, spot.y) < 260; });
+  }
   // Where to dig in to hold a bridge: off the end of it on the bank the army is on.
   function bridgeSpot(ai, army, bridge) {
     const sim = ai.sim, ends = bridge.ends.map((end, k) => { const sign = k === 0 ? -1 : 1; return { x: end.x + Math.cos(bridge.angle) * sign * 70, y: end.y + Math.sin(bridge.angle) * sign * 70 }; });
@@ -212,12 +239,29 @@ const AI = (() => {
     for (const range of [want, want + 120, want + 240, want + 360]) for (const side of [0, -260, 260, -520, 520]) {
       const x = Math.max(60, Math.min(C.W - 60, enemyPoint.x + dx * range - dy * side)), y = Math.max(60, Math.min(C.H - 60, enemyPoint.y + dy * range + dx * side));
       if (foeDist(foes, x, y) <= C.GUN_DANGER + 40) continue;
+      if (!Sim.gunGround(sim, x, y)) continue;                     // (12-19) in the mountains only the valley floor, a road or a mule track
       if (Sim.dist(x, y, enemyPoint.x, enemyPoint.y) > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85) continue;
       // Not on top of another of our batteries: one lucky shell should not catch two.
       if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
       if (!first) first = { x, y };
       const height = Sim.heightAt(sim, x, y) - Sim.heightAt(sim, enemyPoint.x, enemyPoint.y);
       if (height > highScore) { highScore = height; high = { x, y }; }
+    }
+    // (12-19) In the mountains also look along our roads and mule tracks for a spot in reach, as high as can be found:
+    // a ridge track with a view over the valley scores highest.
+    if (sim.heightGrid && sim.net) {
+      const perRoad = sim.netSupply && sim.netSupply[ai.side];
+      for (let i = 0; i < sim.net.xs.length; i += 2) {
+        const x = sim.net.xs[i], y = sim.net.ys[i];
+        if (perRoad && !perRoad.some(reach => reach.quality[i] > 0)) continue;
+        const range = Sim.dist(x, y, enemyPoint.x, enemyPoint.y);
+        if (range < want - 150 || range > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85 || foeDist(foes, x, y) <= C.GUN_DANGER + 40) continue;
+        if ((x - enemyPoint.x) * back < 0) continue;                 // never in front of our own line
+        if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
+        if (!first) first = { x, y };
+        const height = Sim.heightAt(sim, x, y) - Sim.heightAt(sim, enemyPoint.x, enemyPoint.y);
+        if (height > highScore) { highScore = height; high = { x, y }; }
+      }
     }
     return high || first;
   }
@@ -539,8 +583,15 @@ const AI = (() => {
       if (company.rout || company.job) continue;
       if (sim.time - (company.ai.jobAt || -99) < 3) continue;
       const notes = company.ai;
-      // 1. A depot we hold with the enemy closing in and nobody of ours left to hold it: wreck it before it goes.
       let done = false;
+      // 0. (12-19) In the mountains: an army up on a slope or on rock and short of supply gets a mule track up to it before
+      // anything else, ending within the reach a road supplies from up there.
+      for (const army of mine) if (!done && sim.heightGrid && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5
+        && Sim.heightAt(sim, army.x, army.y) > C.MOUNTAIN_GROUND && sim.time - (army.ai.roadAsked || -999) > 150) {
+        const way = roadTo(army.x, army.y, Math.max(40, Math.min(140, Sim.supplyReachAt(sim, army.x, army.y) - 60)));
+        if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
+      }
+      // 1. A depot we hold with the enemy closing in and nobody of ours left to hold it: wreck it before it goes.
       for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked) {
         const threat = foeDist(foes, depot.x, depot.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, depot.x, depot.y) < C.DEPOT_HOLD + 60);
         const outnumbered = strengthNear(foes, depot.x, depot.y, 700) > 1.5 * strengthNear(mine, depot.x, depot.y, 700);
@@ -710,6 +761,18 @@ const AI = (() => {
     return { x, y };
   }
 
+  // (12-19) In the mountains a gap the cliffs close is no gap: walking down it level with the line, is there no open
+  // stretch at least AI_GAP_MIN long?
+  function cliffClosed(sim, gap) {
+    if (!sim.water || !sim.water.cliffs) return false;
+    const x = gap.above && gap.below ? (gap.above.x + gap.below.x) / 2 : (gap.above || gap.below).x;
+    let run = 0;
+    for (let y = gap.top; y <= gap.bottom; y += 20) {
+      const blocked = [-80, 0, 80].some(offset => Sim.waterAt(sim, x + offset, y) === 3);
+      run = blocked ? 0 : run + 20; if (run >= C.AI_GAP_MIN) return false;
+    }
+    return true;
+  }
   // Would taking this army out of the line open a gap there with the enemy close by? Then it stays.
   function neededInLine(ai, army, front, foes) {
     if (!front.includes(army)) return false;
@@ -723,7 +786,7 @@ const AI = (() => {
   function reserves(ai, mine, front, foes) {
     const sim = ai.sim;
     return mine.filter(army => !army.parent && !army.engineer && !army.charge && !army.rout && army.leaving <= 0 && !army.withdraw && !army.firing
-      && !army.ai.raid && !army.ai.plug && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army) && !holdsBridge(ai, army) && army.ai.bridge == null
+      && !army.ai.raid && !army.ai.plug && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army) && !holdsBridge(ai, army) && army.ai.bridge == null && !holdsPass(ai, army) && army.ai.pass == null
       && !(army.entrenched && [...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place)))
       && army.dots.length >= 60 && (!front.includes(army) || !neededInLine(ai, army, front, foes)));
   }
@@ -736,6 +799,7 @@ const AI = (() => {
     const gaps = frontGaps(frontSpans(front)).map(gap => ({ gap, danger: gapDanger(foes, gap) }))
       .filter(entry => entry.danger < C.AI_GAP_REACH).sort((first, second) => first.danger - second.danger);
     for (const { gap } of gaps) {
+      if (cliffClosed(sim, gap)) continue;                       // (12-19) a cliff across it is a closed line in itself
       // Already being closed by one on its way?
       if (mine.some(army => army.ai.plug && army.ai.plug.y >= gap.top && army.ai.plug.y <= gap.bottom)) continue;
       const spot = plugSpot(ai, gap, foes);
@@ -930,7 +994,7 @@ const AI = (() => {
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
-        const keepBridge = (holdsBridge(ai, army) && army.intel.nearDist < 1400)          // a bridge is held while the enemy is about
+        const keepBridge = ((holdsBridge(ai, army) || holdsPass(ai, army)) && army.intel.nearDist < 1400)          // a bridge or a pass is held while the enemy is about
           || neededInLine(ai, army, front, foes);                                         // and so is a stretch of line that would leave a gap
         if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { sendOrder('entrench', army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
@@ -978,6 +1042,16 @@ const AI = (() => {
           const spot = bridgeSpot(ai, army, bridge);
           notes.bridge = bridge.id; (notes.bridgeTried = notes.bridgeTried || {})[bridge.id] = sim.time + 150; notes.target = null; notes.plan = null;
           sendOrder('orderMove', army, { x: spot.x, y: spot.y, digIn: true });
+          continue;
+        }
+      }
+      // (12-19) Passes next, in the mountains: the valley mouth of a pass, held like a bridge.
+      if (notes.pass != null) notes.pass = null;
+      if (army.mode === 'column' && !notes.flank && (!army.intel.near || army.intel.nearDist > 420)) {
+        const choice = pickPass(ai, army, mine, foes);
+        if (choice) {
+          notes.pass = choice.pass; (notes.passTried = notes.passTried || {})[choice.pass] = sim.time + 150; notes.target = null; notes.plan = null;
+          sendOrder('orderMove', army, { x: choice.spot.x, y: choice.spot.y, digIn: true });
           continue;
         }
       }
