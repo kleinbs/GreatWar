@@ -57,8 +57,18 @@
     if (inset < 200) { army.entering = true; const x = fromOwnEdge(320); army.order = { x, y: roadY(road, x), entrench: false, path: [{ x, y: roadY(road, x) }] }; }
   }
 
+  // The ground a battle grows: the front's FRONT_LAND (tuning.js), or the standard map for a front with none (the
+  // Italian Front for now) and for a battle made with no front. The standard values are the plain C numbers, so a
+  // battle made without a front is exactly the map it always was.
+  function landOf(front) {
+    const standard = { hills: C.HILLS, hillHeight: 1, forests: C.FORESTS, forestSize: 1, roadsMin: 1, roadsMax: C.ROADS, extraTowns: 0, cityChance: C.CITY_CHANCE, marshes: 0, marshSize: 1 };
+    return Object.assign(standard, front && C.FRONT_LAND[front] || {}, { front: front && C.FRONT_LAND[front] ? front : null });
+  }
+
   // options (all optional): seats, a list of { side } (the default is two seats, one a side; see sim/seats.js);
-  // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own).
+  // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own);
+  // front, 'western' | 'eastern' | 'italian' (sim/nations.js), the ground the map grows (none: the standard map);
+  // month, 1 to 12, the time of year (kept for weather to come; it changes nothing yet).
   function create(seed, options) {
     options = options || {};
     const sim = {
@@ -68,8 +78,10 @@
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
       planes: [], planesBought: [0, 0], armyCount: [0, 0], armiesBought: [0, 0], works: [], nextWork: 1,
       plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: [],
-      lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true
+      lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true,
+      front: frontFrom(options.front), month: monthFrom(options.month)
     };
+    sim.land = landOf(sim.front);
     sim.stats = newStats(sim.points);
     const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
     const rowShares = [0.2, 0.42, 0.62, 0.82];
@@ -81,7 +93,7 @@
     makeHills(sim);
     // One to three supply roads a battle. Each comes on at a random point of the west edge and leaves
     // at a random point of the east edge, kept apart from the other roads at both ends.
-    const roadCount = 1 + Math.floor(sim.rand() * C.ROADS);
+    const roadCount = sim.land.roadsMin + Math.floor(sim.rand() * (sim.land.roadsMax - sim.land.roadsMin + 1));
     const spots = () => { for (;;) { const roadYs = []; for (let i = 0; i < roadCount; i++) roadYs.push(180 + sim.rand() * (C.H - 360)); roadYs.sort((first, second) => first - second); if (roadYs.every((y, i) => !i || y - roadYs[i - 1] >= 320)) return roadYs; } };
     const west = spots(), east = shuffle(spots());
     for (let i = 0; i < roadCount; i++) sim.roads.push({ y0: west[i], y1: east[i], cut: [false, false] });
@@ -95,6 +107,7 @@
     makeWater(sim, seed);                 // rivers and streams (some battles have none), and bridges where the roads cross
     sim.makingMap = true; makeLanes(sim); makeCityRoads(sim); sim.makingMap = false;
     if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
+    makeMarshes(sim);                     // only on fronts that have them (the Eastern Front)
     makeForests(sim);
     makeBuildings(sim);                   // every town's buildings, so shellfire can bring them down and their ruins give cover
     // Every army starts on a road, in column, the first ones furthest forward.

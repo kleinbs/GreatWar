@@ -4,8 +4,8 @@
   // Each hill is a smooth mound. Height is 0 on the plain and about 1 on a full hilltop.
   function makeHills(sim) {
     sim.hills = [];
-    for (let i = 0; i < C.HILLS; i++) {
-      const hill = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: 0.65 + sim.rand() * 0.4 };
+    for (let i = 0; i < sim.land.hills; i++) {
+      const hill = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: (0.65 + sim.rand() * 0.4) * sim.land.hillHeight };
       hill.c = Math.cos(hill.rot); hill.s = Math.sin(hill.rot);
       sim.hills.push(hill, Object.assign({}, hill, { x: C.W - hill.x, y: C.H - hill.y }));
     }

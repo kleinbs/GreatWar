@@ -1,4 +1,4 @@
-  // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood) and the quickest-route search.
+  // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood, marsh) and the quickest-route search.
   /* ---------- pace and routes ---------- */
 
   // On any road, main or side, that is not broken there (see rebuildRoadGrids in roads.js).
@@ -13,7 +13,7 @@
     if (column && onRoad(sim, x, y)) return C.ROAD_SPEED;
     const trackSpeed = trackPace(sim, x, y);
     const rise = (heightAt(sim, x + ux * 24, y + uy * 24) - heightAt(sim, x, y)) / 24;
-    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12)) * (inStream(sim, x + ux * 8, y + uy * 8) ? C.STREAM_SLOW : 1);
+    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12)) / (1 + C.MARSH_SLOW * marshAt(sim, x + ux * 12, y + uy * 12)) * (inStream(sim, x + ux * 8, y + uy * 8) ? C.STREAM_SLOW : 1);
   }
   // How much a dirt track worn in by convoys speeds things up here: 1 where there is none.
   function trackWear(sim, x, y) {
@@ -65,7 +65,7 @@
         // Rivers: no way across but a bridge, and no slipping between two river squares on the diagonal.
         if (water && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
         const onRoadBoth = roadYs[square] >= 0 && roadYs[neighbor] >= 0;
-        const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
+        const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) / (1 + C.MARSH_SLOW * marshAt(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
         const newCost = soFar + stepLength / pace;
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
@@ -93,7 +93,7 @@
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
       if (roadYs[square] >= 0 && onRoad(sim, x, y)) return C.ROAD_PLAN;
-      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y)) * (inStream(sim, x, y) ? C.STREAM_SLOW : 1);
+      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y)) / (1 + C.MARSH_SLOW * marshAt(sim, x, y)) * (inStream(sim, x, y) ? C.STREAM_SLOW : 1);
     };
     const direct = (from, to) => {
       const span = dist(from.x, from.y, to.x, to.y), ux = (to.x - from.x) / span, uy = (to.y - from.y) / span; let time = 0;

@@ -53,7 +53,7 @@
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   seedSource = seedFromAddress ? 'link' : 'random';
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
-  Analytics.capture('game opened', { from_invite: !!Net.roomFromAddress(), seed_in_address: !!seedFromAddress, east_side: addressSide === 1 });
+  Analytics.capture('game opened', { from_invite: !!Net.roomFromAddress(), seed_in_address: !!seedFromAddress, east_side: mySide === 1 });
   Analytics.refreshNotice(); Analytics.sendOnLeaving();
   startFromAddress();     // an invite link (?room=CODE), or a reload in the middle of a network battle (ui/lobby.js)
   requestAnimationFrame(frame);

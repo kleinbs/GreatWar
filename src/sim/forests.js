@@ -6,9 +6,9 @@
   function makeForests(sim) {
     const cellSize = C.FOREST_ST, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
     const thickness = new Float32Array(cols * rows), clumps = [];
-    for (let i = 0; i < C.FORESTS; i++) {
+    for (let i = 0; i < sim.land.forests; i++) {
       // A few overlapping round clumps make one ragged wood.
-      const centerX = 380 + sim.rand() * 1100, centerY = 160 + sim.rand() * (C.H - 320), clumpCount = 3 + Math.floor(sim.rand() * 4), size = 0.7 + sim.rand() * 0.7;
+      const centerX = 380 + sim.rand() * 1100, centerY = 160 + sim.rand() * (C.H - 320), clumpCount = 3 + Math.floor(sim.rand() * 4), size = (0.7 + sim.rand() * 0.7) * sim.land.forestSize;
       for (let k = 0; k < clumpCount; k++) {
         const clump = { x: centerX + (sim.rand() - 0.5) * 380 * size, y: centerY + (sim.rand() - 0.5) * 260 * size, r: (100 + sim.rand() * 80) * size };
         clumps.push(clump, { x: C.W - clump.x, y: C.H - clump.y, r: clump.r });
@@ -16,6 +16,7 @@
     }
     const isCleared = (x, y) => {
       if (waterAt(sim, x, y)) return true;                     // no trees in a river or a stream
+      if (marshAt(sim, x, y) > 0.15) return true;              // nor in a marsh
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;

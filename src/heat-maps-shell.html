@@ -51,9 +51,11 @@
     <section>
       <h2>Matches</h2>
       <label for="seed">Map seed (empty: list the maps played)</label><input id="seed" inputmode="numeric" placeholder="e.g. 482913">
+      <label for="front">Front (a seed makes a different map on each)</label>
+      <select id="front"><option value="none">None (standard map, matches before 0.17.0)</option><option value="western">Western Front</option><option value="eastern">Eastern Front</option><option value="italian">Italian Front</option></select>
       <label for="mode">Mode</label>
       <select id="mode"><option value="">Any</option><option>single player</option><option>vs computer</option><option>co-op vs computer</option><option>1v1</option><option>2v2</option><option>2v1</option><option>1v2</option><option>3v3</option></select>
-      <label for="winner">Winner</label><select id="winner"><option value="">Any</option><option value="west">West (blue)</option><option value="east">East (red)</option><option value="none">Nobody</option></select>
+      <label for="winner">Winner</label><select id="winner"><option value="">Any</option><option value="west">West</option><option value="east">East</option><option value="none">Nobody</option></select>
       <label for="version">Game version (empty: any)</label><input id="version" placeholder="e.g. 0.11.0-alpha">
       <label for="from">From</label><input id="from" type="date">
       <label for="to">To</label><input id="to" type="date">
@@ -106,6 +108,7 @@
     const where = ["event = 'match ended'", 'properties.heat_columns IS NOT NULL'];
     const seed = parseInt($('seed').value, 10);
     if (seed > 0) where.push('toInt64OrNull(toString(properties.seed)) = ' + seed);
+    where.push($('front').value === 'none' ? 'properties.front IS NULL' : 'properties.front = ' + quote($('front').value));
     if ($('mode').value) where.push('properties.mode = ' + quote($('mode').value));
     if ($('winner').value) where.push('properties.winner = ' + quote($('winner').value));
     if ($('version').value.trim()) where.push('properties.game_version = ' + quote($('version').value.trim()));
@@ -175,6 +178,7 @@
       let band = 0; const h = Sim.heightAt(sim, x, y); for (const level of LEVELS) if (h >= level) band++;
       let colour = low.map((c, k) => c + (high[k] - c) * band / LEVELS.length * 0.9);
       if (Sim.forestAt(sim, x, y) > 0.3) colour = [70, 104, 56];
+      else if (Sim.marshAt(sim, x, y) > 0.3) colour = [100, 132, 126];       // marsh (Eastern Front)
       if (Sim.waterAt(sim, x, y)) colour = [92, 132, 168];
       pixels.data[at] = colour[0]; pixels.data[at + 1] = colour[1]; pixels.data[at + 2] = colour[2]; pixels.data[at + 3] = 255;
     }
@@ -217,7 +221,8 @@
     if (!matches.length) { status('No matches with a heat map on map ' + seed + ' for these filters.', true); return; }
     status('Making map ' + seed + '…');
     setTimeout(() => {
-      const sim = Sim.create(seed);
+      const front = $('front').value === 'none' ? undefined : $('front').value;
+      const sim = Sim.create(seed, { front });
       drawMap(sim);
       const first = matches[0], columns = Number(first.heat_columns), rowCount = Number(first.heat_rows), cell = Number(first.heat_cell) || 50;
       const total = new Array(columns * rowCount).fill(0);

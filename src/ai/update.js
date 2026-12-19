@@ -215,7 +215,7 @@
           else {
             // Take up the line on the best ground on offer: a height within reach of them beats the flat.
             const enemyDist = Sim.dist(army.x, army.y, p.x, p.y) || 1, baseAngle = Math.atan2(army.y - p.y, army.x - p.x);
-            const ground = (x, y) => Sim.heightAt(sim, x, y) + 0.8 * Sim.forestAt(sim, x, y);   // a wood to dig into is worth nearly a hill
+            const ground = (x, y) => Sim.heightAt(sim, x, y) + 0.8 * Sim.forestAt(sim, x, y) - 0.8 * Sim.marshAt(sim, x, y);   // a wood to dig into is worth nearly a hill; a marsh floods a trench
             let bestX = p.x + (army.x - p.x) / enemyDist * (want + 30), bestY = p.y + (army.y - p.y) / enemyDist * (want + 30), bestHeight = ground(bestX, bestY) + 0.15;
             for (const angleOffset of [-0.7, -0.35, 0.35, 0.7]) for (const range of [want - 60, want + 30]) {
               const x = p.x + Math.cos(baseAngle + angleOffset) * range, y = p.y + Math.sin(baseAngle + angleOffset) * range;

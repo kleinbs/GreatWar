@@ -4,6 +4,12 @@
   // One railway runs from the north edge to the south edge down the middle of the map, in a slow curve.
   // Towns stand where it crosses each road, and one more on a road in each side's half.
   const TOWN_NAMES = ['Vaucourt', 'Saint-Aubry', 'Kesselhof', 'Morlaix', 'Brunnweiler', 'Les Ormes', 'Altmuhl'];
+  // (12-19) Each front names its towns and cities after its own country; the standard map keeps the names above.
+  const FRONT_TOWN_NAMES = {
+    western: ['Vaucourt', 'Saint-Aubry', 'Morlaix', 'Les Ormes', 'Hamel', 'Bécourt', 'Fricourt', 'Mametz', 'Courcelette', 'Festubert', 'Givenchy', 'Zonnebeke', 'Passendale', 'Wytschaete'],
+    eastern: ['Gorlice', 'Tarnów', 'Bolimów', 'Łowicz', 'Kraśnik', 'Zamość', 'Kowel', 'Stryj', 'Brzeziny', 'Rawa', 'Sochaczew', 'Baranowicze'],
+  };
+  const FRONT_CITY_NAMES = { western: ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'], eastern: ['Przemyśl', 'Lemberg', 'Brest-Litovsk', 'Łódź'] };
   function makeRail(sim) {
     const centerX = C.W * (0.46 + sim.rand() * 0.08), swing = 60 + sim.rand() * 90, phase = sim.rand() * 6.28, points = [];
     sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
@@ -11,7 +17,7 @@
     for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
     sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
     sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
-    const names = TOWN_NAMES.slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
+    const names = (FRONT_TOWN_NAMES[sim.land.front] || TOWN_NAMES).slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
     const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
     for (const road of sim.roads) {
       // Where this road crosses the track.
@@ -21,7 +27,13 @@
     // A town well inside each side's half, on the road with the most room.
     const road = sim.roads[Math.floor(sim.rand() * sim.roads.length)], offset = C.W * (0.2 + sim.rand() * 0.05);
     addTown(centerX - offset - 250, roadY(road, centerX - offset - 250)); addTown(centerX + offset + 250, roadY(road, centerX + offset + 250));
-    if (sim.cityRoll < C.CITY_CHANCE) makeCity(sim);
+    // (12-19) A front of many villages (the Western Front) adds towns on the roads in pairs, one in each half, at
+    // mirrored distances from the middle so neither side gets more.
+    for (let pair = 0; pair < sim.land.extraTowns; pair++) {
+      const reach = C.W * (0.08 + sim.rand() * 0.3), westRoad = sim.roads[Math.floor(sim.rand() * sim.roads.length)], eastRoad = sim.roads[Math.floor(sim.rand() * sim.roads.length)];
+      addTown(centerX - reach, roadY(westRoad, centerX - reach)); addTown(centerX + reach, roadY(eastRoad, centerX + reach));
+    }
+    if (sim.cityRoll < sim.land.cityChance) makeCity(sim);
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
     const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
     for (let k = 0; k < C.DEPOTS; k++) {
@@ -41,7 +53,8 @@
     const site = sim.towns.filter(town => town.junction && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
     if (!site) return;
     sim.towns = sim.towns.filter(town => town === site || dist(town.x, town.y, site.x, site.y) > C.CITY_RADIUS + 320);
-    site.city = true; site.name = CITY_NAMES[Math.floor(sim.rand() * CITY_NAMES.length)];
+    const cityNames = FRONT_CITY_NAMES[sim.land.front] || CITY_NAMES;
+    site.city = true; site.name = cityNames[Math.floor(sim.rand() * cityNames.length)];
   }
   // (Brian 12-10) "More roads leading in and out": side roads fan out from the square in every direction but along the
   // main road (which already runs through), each to a main road, side road or town out in the country where one is
