@@ -67,7 +67,7 @@
     planeTo: unit => (unit ? unit.name : 'That aircraft') + ' cannot fly there now.',
     engineerJob: unit => (unit ? unit.name : 'The engineers') + ' cannot do that job there.',
     queueJob: unit => (unit ? unit.name : 'The engineers') + ' cannot queue that job there.',
-    fortify: () => 'That trench cannot be fortified now.',
+    fortify: () => 'Those machine gun crews cannot be taken on now.',
   };
   function refusedOrder(order, unit, why) {
     if (order.type === 'planOffensive' || order.type === 'buy') { if (order.type === 'buy' && why) toast(sentence(why)); return; }   // their own callers say why

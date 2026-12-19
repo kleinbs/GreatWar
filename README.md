@@ -131,7 +131,11 @@ Trenches join up into one line that can run the width of the map. You can drag a
 
 ![Dragging 1st Army's trench end down to 2nd Army's: the gold line shows the new trench and a green ring with "Joins 2nd Army's trench" marks where the end will snap on](docs/screenshots/32-trench-snaps-to-trench.jpg)
 
-Trenches stay on the map after an army leaves. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
+**Trenches improve themselves.** Nothing is bought for a trench: the men work on the one they hold, in four stages. First the **trench** itself. After a minute dug in they string **barbed wire** along the front. After two and a half minutes the trench is **reinforced**: sandbags along its lip, a fifth less rifle fire on the men, and shells and charges wreck it more slowly. After four and a half minutes they build **bunkers** against shells. While the trench is being shelled or charged the work goes on at a quarter of the pace, and wire that shells and charges cut is restrung at the same pace. Select a dug-in army and its panel says what its trench has and how long until the next stage. The computer's trenches improve the same way.
+
+![A trench held for five minutes: sandbags along the lip, wire in front, bunkers along it, and the panel reading "reinforced trench with bunkers"](docs/screenshots/49-trench-works.jpg)
+
+Trenches stay on the map after an army leaves, with everything built in them. An army that moves into an old trench keeps its wire, reinforcement and bunkers; one that takes an enemy trench keeps all but the wire, which faced the other way, and strings its own. Reshaping a trench or turning it round leaves its wire behind. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 
 ![Hovering an old trench with an army selected: the trench lights up and the cursor changes](docs/screenshots/13-occupy-old-trench.jpg)
 
@@ -250,7 +254,6 @@ An engineering company is 500 men. It fights and can hold a short trench, but ne
 - build roads, which wind round hills and can supply an army out on a wide flank. While you drag, the map shows the road's route; let go near a bridge, a pontoon or another road and the new road snaps onto it, with a green ring and "Joins the pontoon bridge" (or the bridge's name, or "Joins the road") so you know it will connect. A road laid straight across another road meets it where they cross. A road dragged onto open river with no bridge near stops at the bank;
 - break enemy roads, and repair broken ones. Supply that has to come over a broken stretch arrives at half until engineers of either side repair it;
 - dig empty reserve trenches;
-- wire trenches against charges and build bunkers against shells, working in the trench's cover: under fire they keep at it at a quarter of the pace and lose very few men;
 - wreck a rail depot before the enemy takes it, or repair one;
 - blow a bridge (30 seconds) before the enemy can cross it, or repair a blown one (60 seconds). A bridge repair goes on under fire, at a quarter of the pace;
 - float a pontoon bridge anywhere along a river (150 seconds), with a track from each bank to the nearest road, so troops and supply can cross where there was no bridge.
@@ -273,7 +276,7 @@ Losing ground does not have to lose the battle. Set a fall-back line (`Z`) or or
 
 ### Points and the store
 
-Every 10 enemy men killed earns a point, and towns and armoured trains earn more (a supply train is worth nothing, so shooting them up stops the enemy's supply but cannot be farmed for points). Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on wire, bunkers and machine gun crews.
+Every 10 enemy men killed earns a point, and towns and armoured trains earn more (a supply train is worth nothing, so shooting them up stops the enemy's supply but cannot be farmed for points). Spend points in the store (`B`) on batteries, scout and fighter planes, replacement armies and engineering companies, and on machine gun crews. Wire and bunkers are not bought: trenches build their own over time.
 
 ![The store with the engineering company](docs/screenshots/12-store.jpg)
 
@@ -406,7 +409,6 @@ node src/checks6/flank.js
 | `J`, then click | Engineers: break a road or repair a broken stretch, blow a bridge or repair a blown one, or (on open river) float a pontoon bridge |
 | `U`, then click or drag | Engineers: dig a reserve trench |
 | `C` | Machine gun crews for the selected army (120 points; they fire from its trench) |
-| `W` / `K`, then click a trench | Engineers: wire it / build bunkers (without engineers selected: instant wire / bunkers for a dug-in army) |
 | `Y`, then click a depot | Engineers: wreck it, or repair it if wrecked |
 | `V` | General retreat (wrecks a depot the army was holding alone; so does being driven out) |
 | `Z`, then click | Set a fall-back line |

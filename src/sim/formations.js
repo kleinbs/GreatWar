@@ -56,9 +56,10 @@
   function leaveTrench(sim, army) {
     if (!(army.width > 20)) return;
     sim.works.push({ id: sim.nextWork++, x: army.x, y: army.y, facing: army.facing, width: army.width, bend: army.bend ? army.bend.slice() : null,
-      depth: C.TRENCH_DEPTH, trench: army.trench, wire: army.wire || 0, bunker: !!army.bunker, side: army.side, t: sim.time, from: army.id });
+      depth: C.TRENCH_DEPTH, trench: army.trench, wire: army.wire || 0, bunker: !!army.bunker,
+      reinforced: !!army.reinforced, trenchAge: army.trenchAge || 0, side: army.side, t: sim.time, from: army.id });
     if (sim.works.length > C.WORKS_MAX) sim.works.shift();
-    army.wire = 0; army.bunker = false;
+    army.wire = 0; army.bunker = false; army.reinforced = false; army.trenchAge = 0;
   }
   // The old trench nearest a point, if one is close enough to move into.
   function workAt(sim, x, y, reach) {
@@ -80,7 +81,7 @@
       if (halfWidth - to > 80) sim.works.push(Object.assign({}, work, piece(to, halfWidth), { id: sim.nextWork++ }));
     }
     army.x = taken.x; army.y = taken.y; army.facing = taken.facing; army.width = taken.width; army.bend = taken.bend ? taken.bend.slice() : null; army.pin = null;
-    army.trench = work.trench; army.wire = work.wire; army.bunker = work.bunker;
+    army.trench = work.trench; army.wire = work.wire; army.bunker = work.bunker; army.reinforced = !!work.reinforced; army.trenchAge = work.trenchAge || 0;
     if (Math.cos(wantFacing - army.facing) < 0) { army.facing += Math.PI; if (army.bend) army.bend = army.bend.map(offset => -offset).reverse(); army.wire = 0; }
   }
 

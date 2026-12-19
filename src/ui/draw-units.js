@@ -31,6 +31,16 @@
   // Green, yellow or red for how well a trench is manned for its length.
   const holdColour = manning => manning >= C.THIN_OK ? '#58d06a' : manning >= C.THIN_WEAK ? '#f2c230' : '#ef4b3a';
   const holdWord = manning => manning >= C.THIN_OK ? 'well manned' : manning >= C.THIN_WEAK ? 'stretched' : 'very thin';
+  // (Brian 12-19) How far the men have got improving their trench: what it has, and how long until the next stage.
+  const STAGE_NAME = { 1: 'bare trench', 2: 'trench with wire', 3: 'reinforced trench', 4: 'reinforced trench with bunkers' };
+  const NEXT_NAME = { 1: 'wire', 2: 'reinforcing', 3: 'bunkers' };
+  function worksText(army) {
+    const stage = Sim.trenchStage(army), wait = Sim.nextStageIn(army);
+    const underFire = sim.time - (army.hitAt || -999) <= C.TRENCH_REST;
+    const minutes = seconds => seconds >= 60 ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0') : Math.ceil(seconds) + ' s';
+    return STAGE_NAME[stage] + (stage >= 2 && army.wire < 0.97 ? ' (wire ' + Math.round(army.wire * 100) + '%)' : '') +
+      (wait > 0 ? ', ' + NEXT_NAME[stage] + ' in ' + minutes(underFire ? wait / C.WORKS_UNDER_FIRE : wait) + (underFire ? ' <span class="warn">(slowed by fire)</span>' : '') : '');
+  }
   function holdTag(line, manning) {
     const onePixel = 1 / cam.scale, text = 'trench ' + Math.round(manning * 100) + '% · ' + holdWord(manning);
     ctx.font = '600 ' + 11 * onePixel + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -45,11 +55,22 @@
     trenchPoints(line, progress).forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.stroke(); ctx.globalAlpha = 1;
   }
-  // Barbed wire in front of a trench (a belt of crosses, thinner as it is cut) and bunkers along it.
-  function drawFort(line, wire, bunker, alpha) {
-    if (!(wire > 0.03) && !bunker) return;
+  // The works of a trench: a sandbag parapet along its front lip once it is reinforced, barbed wire in front
+  // (a belt of crosses, thinner as it is cut) and bunkers along it.
+  function drawFort(line, alpha) {
+    const wire = line.wire || 0, bunker = !!line.bunker;
+    if (!(wire > 0.03) && !bunker && !line.reinforced) return;
     const faceX = Math.cos(line.facing), faceY = Math.sin(line.facing), acrossX = -faceY, acrossY = faceX, front = (line.depth || C.TRENCH_DEPTH) / 2 + 7, halfWidth = line.width / 2;
     ctx.globalAlpha = alpha;
+    if (line.reinforced) {
+      ctx.fillStyle = '#c9b88c'; ctx.strokeStyle = 'rgba(70,56,34,0.8)'; ctx.lineWidth = Math.max(0.6, 0.6 / cam.scale);
+      for (let along = -halfWidth + 4; along <= halfWidth - 4; along += 9) {
+        const forward = Sim.bendAt(line, along) + front - 4, x = line.x + acrossX * along + faceX * forward, y = line.y + acrossY * along + faceY * forward;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(line.facing);
+        ctx.fillRect(-2.5, -4, 5, 8); ctx.strokeRect(-2.5, -4, 5, 8);
+        ctx.restore();
+      }
+    }
     if (wire > 0.03) {
       ctx.strokeStyle = 'rgba(28,28,30,0.9)'; ctx.lineWidth = Math.max(1, 0.9 / cam.scale); ctx.beginPath();
       let k = 0;
@@ -80,7 +101,7 @@
   function drawWorks() {
     for (const work of sim.works) {
       ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
-      drawFort(work, work.wire, work.bunker, 0.8);
+      drawFort(work, 0.8);
     }
   }
   // Closest point on an army's line (or its column head) to a world point.

@@ -1,29 +1,49 @@
-  // FILE sim/trench-works.js : wire and bunkers, old trenches left behind, re-occupying them, turning to face rear fire, joining a trench line.
-  // Barbed wire and bunkers for the trench an army is dug into, and machine gun crews for the army itself.
-  const FORTIFY_COST = { wire: 'COST_WIRE', bunker: 'COST_BUNKER', mg: 'COST_MG' };
+  // FILE sim/trench-works.js : trenches that improve themselves, old trenches left behind, re-occupying them, turning to face rear fire, joining a trench line.
+  // (Brian 12-19) Trench works are not bought: the men improve the trench they hold, in four stages, the longer they hold it:
+  // 1 the trench itself, 2 barbed wire in front, 3 a reinforced trench (shelters better, wrecks slower), 4 bunkers against shells.
+  // Shells and charges slow the work to a quarter. Wire cut by shells and charges is restrung at the same pace.
+  // The works stay with the trench (sim.works keeps `trenchAge`), so whoever moves in later keeps them, all but wire strung the other way.
+  function trenchStage(trench) {
+    if (trench.trenchAge == null) return trench.bunker ? 4 : trench.reinforced ? 3 : trench.wire > 0.03 ? 2 : 1;   // an enemy trench: only what can be seen of it
+    return trench.trenchAge >= C.WORKS_BUNKER_AT ? 4 : trench.trenchAge >= C.WORKS_REINFORCED_AT ? 3 : trench.trenchAge >= C.WORKS_WIRE_AT ? 2 : 1;
+  }
+  // Seconds of quiet work until the next stage, or 0 when the trench has its bunkers.
+  function nextStageIn(trench) {
+    const age = trench.trenchAge || 0;
+    for (const at of [C.WORKS_WIRE_AT, C.WORKS_REINFORCED_AT, C.WORKS_BUNKER_AT]) if (age < at) return at - age;
+    return 0;
+  }
+  const STAGE_NEWS = { 2: ' has strung barbed wire in front of its trench', 3: ' has reinforced its trench', 4: ' has built bunkers in its trench' };
+  function improveTrench(sim, army, dt) {
+    if (!army.alive || !army.entrenched || army.parent || army.engineer || army.leaving > 0 || army.rout) return;
+    const before = trenchStage(army), pace = sim.time - (army.hitAt || -999) > C.TRENCH_REST ? 1 : C.WORKS_UNDER_FIRE;
+    army.trenchAge = (army.trenchAge || 0) + dt * pace;
+    const stage = trenchStage(army);
+    if (stage >= 2 && (army.wire || 0) < 1) army.wire = Math.min(1, (army.wire || 0) + dt * pace / C.WIRE_STRING);
+    army.reinforced = stage >= 3;
+    if (stage >= 4) army.bunker = true;
+    if (stage > before) sim.events.push({ t: sim.time, side: army.side, text: army.name + STAGE_NEWS[stage], x: army.x, y: army.y });
+  }
+  // Shells and charges wear a reinforced trench more slowly.
+  const trenchWear = (army, amount) => amount * (army.reinforced ? C.REINFORCED_WEAR : 1);
+
+  // Machine gun crews for an army: the one thing still bought for it.
+  const FORTIFY_COST = { mg: 'COST_MG' };
   function cantFortify(sim, army, what) {
     const cost = C[FORTIFY_COST[what]];
-    if (cost === undefined) return 'Nothing to build';
-    if (what === 'mg') {
-      // (Brian 12-17) The crew belongs to the army and goes where it goes, but only fires from a trench.
-      if (!army.alive || army.parent || army.engineer) return 'Only an army can take on machine gun crews';
-      if (army.machineGuns) return 'This army has its machine guns';
-      if (army.rout) return 'Not while it is running';
-    } else {
-      if (!army.alive || army.parent || !army.entrenched || army.leaving > 0) return 'Only an army dug into its trench can build ' + (what === 'wire' ? 'wire' : 'bunkers');
-      if (what === 'wire' && army.wire >= 0.95) return 'The wire here is whole';
-      if (what === 'bunker' && army.bunker) return 'This trench has its bunkers';
-      if (army.storm && sim.time - army.storm.last < 8) return 'Not while the trench is being stormed';
-    }
+    if (cost === undefined) return 'Trenches build their own wire and bunkers now';
+    // (Brian 12-17) The crew belongs to the army and goes where it goes, but only fires from a trench.
+    if (!army.alive || army.parent || army.engineer) return 'Only an army can take on machine gun crews';
+    if (army.machineGuns) return 'This army has its machine guns';
+    if (army.rout) return 'Not while it is running';
     if (pointsFor(sim, army.side, seatOf(sim, army)) < cost) return 'Needs ' + cost + ' points';
     return '';
   }
   function fortify(sim, army, what) {
     if (cantFortify(sim, army, what)) return false;
     pay(sim, army.side, seatOf(sim, army), C[FORTIFY_COST[what]]);
-    if (what === 'wire') army.wire = 1; else if (what === 'bunker') army.bunker = true; else army.machineGuns = true;
-    sim.events.push({ t: sim.time, side: army.side, text: army.name + (what === 'wire' ? ' has wired the front of its trench' : what === 'bunker' ? ' has built bunkers in its trench'
-      : army.entrenched ? ' has its machine gun crews in the trench' : ' has taken on machine gun crews: they open fire once it digs in') });
+    army.machineGuns = true;
+    sim.events.push({ t: sim.time, side: army.side, text: army.name + (army.entrenched ? ' has its machine gun crews in the trench' : ' has taken on machine gun crews: they open fire once it digs in') });
     return true;
   }
   // Machine guns fire only from a trench the army is in (not while digging, leaving or charging; the half left behind keeps them).
@@ -51,7 +71,7 @@
     for (const other of sim.armies) if (other.alive && other.side !== army.side) { const point = other.mode === 'line' ? closestOnLine(other, trench.x, trench.y) : other; const distance = dist(point.x, point.y, trench.x, trench.y); if (distance < bestDist) { bestDist = distance; enemy = other; enemyPoint = point; } }
     const oldX = army.x, oldY = army.y;
     if (army.entrenched) leaveTrench(sim, army);
-    // The works of the trench just taken come with it: its bunkers, not its wire, which faced the other way.
+    // The works of the trench just taken come with it: its reinforcement and bunkers, not its wire, which faced the other way.
     let oldWork = null;
     for (let i = sim.works.length - 1; i >= 0; i--) if (sim.works[i].from === trench.from || (trench.id != null && sim.works[i].from === trench.id)) { oldWork = sim.works[i]; sim.works.splice(i, 1); break; }
     army.x = trench.x; army.y = trench.y; army.mode = 'line';
@@ -80,7 +100,8 @@
     autoBend(sim, army);
     trimFriendly(sim, army); trimEnemy(sim, army);
     // The trench is there already, but it only protects them once the men are in it.
-    army.entrenched = false; army.digging = true; army.dig = 0.85; army.redug = true; army.trench = C.TRENCH_FLOOR; army.wire = 0; army.bunker = !!(oldWork && oldWork.bunker);
+    army.entrenched = false; army.digging = true; army.dig = 0.85; army.redug = true; army.trench = C.TRENCH_FLOOR; army.wire = 0;
+    army.trenchAge = oldWork ? oldWork.trenchAge || 0 : 0; army.bunker = !!(oldWork && oldWork.bunker); army.reinforced = !!(oldWork && oldWork.reinforced);
     computeBody(army); army.laidBody = army.body.slice(); army.body = [];
     army.digAt = { x: army.x, y: army.y }; army.x = oldX; army.y = oldY; computeBody(army);
   }

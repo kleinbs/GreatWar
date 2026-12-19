@@ -563,6 +563,16 @@
   // Green, yellow or red for how well a trench is manned for its length.
   const holdColour = manning => manning >= C.THIN_OK ? '#58d06a' : manning >= C.THIN_WEAK ? '#f2c230' : '#ef4b3a';
   const holdWord = manning => manning >= C.THIN_OK ? 'well manned' : manning >= C.THIN_WEAK ? 'stretched' : 'very thin';
+  // (Brian 12-19) How far the men have got improving their trench: what it has, and how long until the next stage.
+  const STAGE_NAME = { 1: 'bare trench', 2: 'trench with wire', 3: 'reinforced trench', 4: 'reinforced trench with bunkers' };
+  const NEXT_NAME = { 1: 'wire', 2: 'reinforcing', 3: 'bunkers' };
+  function worksText(army) {
+    const stage = Sim.trenchStage(army), wait = Sim.nextStageIn(army);
+    const underFire = sim.time - (army.hitAt || -999) <= C.TRENCH_REST;
+    const minutes = seconds => seconds >= 60 ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0') : Math.ceil(seconds) + ' s';
+    return STAGE_NAME[stage] + (stage >= 2 && army.wire < 0.97 ? ' (wire ' + Math.round(army.wire * 100) + '%)' : '') +
+      (wait > 0 ? ', ' + NEXT_NAME[stage] + ' in ' + minutes(underFire ? wait / C.WORKS_UNDER_FIRE : wait) + (underFire ? ' <span class="warn">(slowed by fire)</span>' : '') : '');
+  }
   function holdTag(line, manning) {
     const onePixel = 1 / cam.scale, text = 'trench ' + Math.round(manning * 100) + '% · ' + holdWord(manning);
     ctx.font = '600 ' + 11 * onePixel + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -577,11 +587,22 @@
     trenchPoints(line, progress).forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.stroke(); ctx.globalAlpha = 1;
   }
-  // Barbed wire in front of a trench (a belt of crosses, thinner as it is cut) and bunkers along it.
-  function drawFort(line, wire, bunker, alpha) {
-    if (!(wire > 0.03) && !bunker) return;
+  // The works of a trench: a sandbag parapet along its front lip once it is reinforced, barbed wire in front
+  // (a belt of crosses, thinner as it is cut) and bunkers along it.
+  function drawFort(line, alpha) {
+    const wire = line.wire || 0, bunker = !!line.bunker;
+    if (!(wire > 0.03) && !bunker && !line.reinforced) return;
     const faceX = Math.cos(line.facing), faceY = Math.sin(line.facing), acrossX = -faceY, acrossY = faceX, front = (line.depth || C.TRENCH_DEPTH) / 2 + 7, halfWidth = line.width / 2;
     ctx.globalAlpha = alpha;
+    if (line.reinforced) {
+      ctx.fillStyle = '#c9b88c'; ctx.strokeStyle = 'rgba(70,56,34,0.8)'; ctx.lineWidth = Math.max(0.6, 0.6 / cam.scale);
+      for (let along = -halfWidth + 4; along <= halfWidth - 4; along += 9) {
+        const forward = Sim.bendAt(line, along) + front - 4, x = line.x + acrossX * along + faceX * forward, y = line.y + acrossY * along + faceY * forward;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(line.facing);
+        ctx.fillRect(-2.5, -4, 5, 8); ctx.strokeRect(-2.5, -4, 5, 8);
+        ctx.restore();
+      }
+    }
     if (wire > 0.03) {
       ctx.strokeStyle = 'rgba(28,28,30,0.9)'; ctx.lineWidth = Math.max(1, 0.9 / cam.scale); ctx.beginPath();
       let k = 0;
@@ -612,7 +633,7 @@
   function drawWorks() {
     for (const work of sim.works) {
       ctx.setLineDash([10, 5]); drawTrench(work, 1, 0.9, 'rgba(46,32,16,0.95)'); ctx.setLineDash([]);
-      drawFort(work, work.wire, work.bunker, 0.8);
+      drawFort(work, 0.8);
     }
   }
   // Closest point on an army's line (or its column head) to a world point.
@@ -1330,7 +1351,7 @@
         if (isSelected && previous) { ctx.strokeStyle = 'rgba(242,194,48,0.75)'; ctx.lineWidth = 1.5 * size; ctx.setLineDash([3 * size, 5 * size]); ctx.beginPath(); ctx.moveTo(previous.x, previous.y); ctx.lineTo(site.x, site.y); ctx.stroke(); ctx.setLineDash([]); }
         const r = 10 * size;
         ctx.fillStyle = 'rgba(22,27,23,0.8)'; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.fill();
-        ctx.strokeStyle = i === 0 && army.jobWait ? '#e0453a' : 'rgba(242,194,48,0.9)'; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.stroke();
+        ctx.strokeStyle = 'rgba(242,194,48,0.9)'; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(site.x, site.y, r, 0, 7); ctx.stroke();
         ctx.fillStyle = '#f2e6c0'; ctx.font = '700 ' + 11 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(i + (army.job ? 2 : 1)), site.x, site.y + 0.5 * size); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
         ctx.globalAlpha = 1;
@@ -1342,7 +1363,7 @@
       ctx.fillStyle = '#ffb0a6'; ctx.font = '700 ' + 13 / cam.scale + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillText('⛏', army.x, army.y - 18 / cam.scale); ctx.textAlign = 'start';
     }
   }
-  const JOB_ICON = { blowBridge: '✖', fixBridge: '⚒', pontoon: '≈', road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wire: '✳', bunker: '▣', wreck: '✖', fixDepot: '⚒' };
+  const JOB_ICON = { blowBridge: '✖', fixBridge: '⚒', pontoon: '≈', road: '⛏', break: '✖', repair: '⚒', trench: '⛏', wreck: '✖', fixDepot: '⚒' };
   // While picking a job: what would happen at the spot under the mouse.
   // The road a drag would lay, worked out again only when the drag moves to another spot (laying it routes round hills).
   let roadPreview = null;
@@ -1407,7 +1428,7 @@
   }
 
   // The engineer orders. Each mode is a job kind: the next click (or drag) on the map gives it.
-  const ENG_MODES = { road: 'road', roadwork: 'roadwork', trench: 'trench', engwire: 'wire', engbunker: 'bunker', depot: 'depot' };
+  const ENG_MODES = { road: 'road', roadwork: 'roadwork', trench: 'trench', depot: 'depot' };
   const selectedEngineers = () => selectedArmies().filter(army => army.engineer);
   // The company that takes a job: the one selected (the first, if more are).
   const jobEngineer = () => selectedEngineers()[0] || null;
@@ -1448,24 +1469,20 @@
     road: 'Drag from a road to where the new road should go · it bends round hills · Shift adds to the queue · Esc cancels',
     roadwork: 'Click a road to break it, a broken stretch to repair it, a bridge to blow or repair it, or open river to float a pontoon bridge · Shift adds to the queue · Esc cancels',
     trench: 'Click where the reserve trench goes, or drag along its line · it faces the enemy’s side · Shift adds to the queue · Esc cancels',
-    engwire: 'Click one of your trenches (dug-in army, or an empty old or reserve trench) to wire it · ' + C.ENG_WIRE_COST + ' points · Shift adds to the queue · Esc cancels',
-    engbunker: 'Click one of your trenches to build bunkers in it · ' + C.ENG_BUNKER_COST + ' points · Shift adds to the queue · Esc cancels',
     depot: 'Click a rail depot: wreck it if it stands, repair it if it is wrecked · Shift adds to the queue · Esc cancels'
   };
-  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'ROADS AND BRIDGES', trench: 'RESERVE TRENCH', engwire: 'WIRE A TRENCH', engbunker: 'BUILD BUNKERS', depot: 'WRECK OR REPAIR A DEPOT' };
+  const ENG_TITLE = { road: 'BUILD A ROAD', roadwork: 'ROADS AND BRIDGES', trench: 'RESERVE TRENCH', depot: 'WRECK OR REPAIR A DEPOT' };
   // What a company is doing, for its card and the panel.
   function jobText(army) {
     const job = army.job, waiting = army.jobQueue ? army.jobQueue.length : 0, more = waiting ? ' · ' + waiting + ' queued' : '';
-    if (!job) return waiting ? 'next job ' + (army.jobWait ? 'waiting: ' + army.jobWait : 'starting') + more : 'no job';
-    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : job.state === 'working under fire' ? ' ' + Math.round(job.progress * 100) + '% (under fire, a quarter pace)' : ' (' + job.state + ')') + more;
+    if (!job) return waiting ? 'next job starting' + more : 'no job';
+    return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' ('  + job.state + ')') + more;
   }
   function refreshEngineerButtons(armies) {
     const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
     $('eActions').hidden = !only;
     if (!only) return;
-    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engWire', 'engwire'], ['engBunker', 'engbunker'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
-    disableIf($('engWire'), myPoints() < C.ENG_WIRE_COST ? 'Needs ' + C.ENG_WIRE_COST + ' points.' : '');
-    disableIf($('engBunker'), myPoints() < C.ENG_BUNKER_COST ? 'Needs ' + C.ENG_BUNKER_COST + ' points.' : '');
+    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
     $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
@@ -1656,7 +1673,7 @@
           drawTrench(army.charge.home, army.charge.home.entrenched ? 1 : 0, 0.55);        // the trench it left, waiting for it
         } else if (army.entrenched || army.digging || army.leaving > 0) {
           drawTrench(army, army.entrenched ? 1 : army.digging ? army.dig : 1, army.leaving > 0 ? 0.45 : 1);
-          if (!army.digAt) drawFort(army, army.wire, army.bunker, army.entrenched ? 1 : 0.5);
+          if (!army.digAt) drawFort(army, army.entrenched ? 1 : 0.5);
           if (!army.digAt && army.machineGuns) drawGunPits(army, army.entrenched ? 1 : 0.5);
           // Your own trench shows its strength when it is selected or stretched thin.
           if (army.side === mySide && !army.digAt) { const h = Sim.trenchHold(army); if (h < C.THIN_OK || selected.has(army.id)) { drawTrench(army, army.entrenched ? 1 : army.dig, 0.95, holdColour(h)); } }
@@ -2336,7 +2353,7 @@
         (Sim.detOf(sim, army) ? ' · half the army is out on a charge (morale <b>' + Math.round(Sim.detOf(sim, army).charge.morale * 100) + '%</b>)' : '') +
         (army.rout ? ' · <span class="warn">running for ' + (army.rout.line ? 'its fall-back line' : 'its road end') + '</span>' : Sim.disordered(sim, army) ? ' · <span class="warn">disordered: fires badly' + (army.entrenched ? '' : ' and is easy to hurt') + '</span>' : '') +
         (army.entrenched && Sim.trenchHold(army) < 0.995 ? ' · <span class="warn">trench ' + holdWord(Sim.trenchHold(army)) + ': ' + Math.round(Sim.trenchHold(army) * 100) + '% strength</span>' : '') +
-        (army.entrenched && army.wire > 0.03 ? ' · wire ' + Math.round(army.wire * 100) + '%' : '') + (army.entrenched && army.bunker ? ' · bunkers' : '') + (army.machineGuns ? ' · machine guns' + (Sim.gunsInTrench(army) ? '' : ' (silent until dug in)') : '') + (army.fallback ? ' · fall-back line set' : '') +
+        (army.entrenched && !army.engineer ? ' · ' + worksText(army) : '') + (army.machineGuns ? ' · machine guns' + (Sim.gunsInTrench(army) ? '' : ' (silent until dug in)') : '') + (army.fallback ? ' · fall-back line set' : '') +
         (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
         (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
         (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
@@ -2365,13 +2382,9 @@
       : !canGo ? 'No enemy within reach (' + (inOpen ? C.OPEN_CHARGE_RANGE : C.CHARGE_RANGE) + '). Get closer first.' : wait > 0 ? 'Still reorganising after the last charge: ready in ' + Math.ceil(wait) + ' s.' : '');
     $('charge').dataset.tip = charging ? 'Call the chargers back to their own line.' : inOpen ? 'The whole army rushes the nearest enemy, troops or guns. Troops caught in the open that lose too many men break and run; guns reached are overrun. It falls back if it loses a quarter of its men.' : 'Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench.';
     $('entrench').hidden = $('halt').hidden = armies.every(army => army.charge);
-    $('wire').hidden = $('bunker').hidden = !armies.some(army => army.entrenched);
-    const dug = armies.filter(army => army.entrenched);
-    disableIf($('wire'), dug.length && dug.every(army => Sim.cantFortify(sim, army, 'wire')) ? Sim.cantFortify(sim, dug[0], 'wire') + '.' : '');
     const crewless = armies.filter(army => !army.engineer && !army.parent && !army.machineGuns);
     $('mg').hidden = !crewless.length;
     disableIf($('mg'), crewless.length && crewless.every(army => Sim.cantFortify(sim, army, 'mg')) ? Sim.cantFortify(sim, crewless[0], 'mg') + '.' : '');
-    disableIf($('bunker'), dug.length && dug.every(army => Sim.cantFortify(sim, army, 'bunker')) ? Sim.cantFortify(sim, dug[0], 'bunker') + '.' : '');
     $('retreat').hidden = $('fallback').hidden = armies.every(army => army.parent);
     disableIf($('retreat'), armies.every(army => army.rout) ? 'Already running: it takes orders again when it has rallied.' : armies.every(army => army.charge) ? 'Call the charge off first.' : '');
     $('entrench').textContent = allIn ? 'Leave trench (E)' : anyDig && armies.length === 1 ? 'Stop digging (E)' : 'Entrench (E)';
@@ -2625,7 +2638,7 @@
     { item: 'scout', name: 'Scout plane', text: 'Sees a wide circle through the fog. Takes pot shots at other aircraft.' },
     { item: 'fighter', name: 'Fighter plane', text: 'Sees half as far. Hunts and shoots down enemy aircraft.' },
     { item: 'army', name: 'Replacement army', text: '3,000 fresh troops, marching on from your supply base.' },
-    { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, wire, bunkers, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
+    { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
   ];
   function toggleStore(open) {
     const el = $('store'); el.hidden = open === undefined ? !el.hidden : !open;
@@ -3712,14 +3725,10 @@
   $('charge').addEventListener('click', cmdCharge);
   $('retreat').addEventListener('click', cmdRetreat);
   $('fallback').addEventListener('click', () => arm('fallback'));
-  $('wire').addEventListener('click', () => cmdFortify('wire'));
-  $('bunker').addEventListener('click', () => cmdFortify('bunker'));
   $('mg').addEventListener('click', () => cmdFortify('mg'));
   $('engRoad').addEventListener('click', () => arm('road'));
   $('engRoadwork').addEventListener('click', () => arm('roadwork'));
   $('engTrench').addEventListener('click', () => arm('trench'));
-  $('engWire').addEventListener('click', () => arm('engwire'));
-  $('engBunker').addEventListener('click', () => arm('engbunker'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
   $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
@@ -3805,10 +3814,6 @@
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
     else if (k === 'z') arm('fallback');
-    else if (k === 'w' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engwire');
-    else if (k === 'k' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engbunker');
-    else if (k === 'w') cmdFortify('wire');
-    else if (k === 'k') cmdFortify('bunker');
     else if (k === 'c') cmdFortify('mg');
     else if (k === 'n') arm('road');
     else if (k === 'j') arm('roadwork');
@@ -4254,7 +4259,7 @@
     planeTo: unit => (unit ? unit.name : 'That aircraft') + ' cannot fly there now.',
     engineerJob: unit => (unit ? unit.name : 'The engineers') + ' cannot do that job there.',
     queueJob: unit => (unit ? unit.name : 'The engineers') + ' cannot queue that job there.',
-    fortify: () => 'That trench cannot be fortified now.',
+    fortify: () => 'Those machine gun crews cannot be taken on now.',
   };
   function refusedOrder(order, unit, why) {
     if (order.type === 'planOffensive' || order.type === 'buy') { if (order.type === 'buy' && why) toast(sentence(why)); return; }   // their own callers say why

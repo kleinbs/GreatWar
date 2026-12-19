@@ -238,7 +238,7 @@
       if (!attack.reached) {                                                    // once per charge
         attack.reached = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has reached the enemy line' });
         // Parties that go in together are one charge: the trench is knocked about once, not once for each.
-        if (target.entrenched || target.digging) { if (sim.time - (target.bitAt || -999) > C.TRENCH_WAVE) { target.trench = Math.max(C.TRENCH_FLOOR, target.trench - C.TRENCH_BITE); target.wire = Math.max(0, (target.wire || 0) - C.WIRE_CHARGE); target.bitAt = sim.time; } target.hitAt = sim.time; }
+        if (target.entrenched || target.digging) { if (sim.time - (target.bitAt || -999) > C.TRENCH_WAVE) { target.trench = Math.max(C.TRENCH_FLOOR, target.trench - trenchWear(target, C.TRENCH_BITE)); target.wire = Math.max(0, (target.wire || 0) - C.WIRE_CHARGE); target.bitAt = sim.time; } target.hitAt = sim.time; }
       }
     }
   }

@@ -79,7 +79,7 @@
       // The weakest stretch: thinly held, worn, no bunkers.
       // A trench holding a bridge is worth more than any other: taking it opens the crossing.
       const onBridge = Sim.crossings(sim).some(bridge => bridge.owner === foe.side && Sim.dist(bridge.x, bridge.y, foe.x, foe.y) < C.BRIDGE_HOLD + 120);
-      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (foe.reinforced ? 0.85 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
       if (!best || score > best.score) best = { score: score, spec, foe };
     }
     if (!best) return;
@@ -101,7 +101,6 @@
     for (const army of mine) {
       if (!army.concWarn || sim.time - army.concWarn > 5 || army.ai.concDone === army.concWarn) continue;
       army.ai.concDone = army.concWarn;
-      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) sendOrder('fortify', army, { what: 'bunker' });
       const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
       let assigned = 0;
       for (const gun of sim.guns) if (gun.alive && ownedBy(ai, gun) && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {

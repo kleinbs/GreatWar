@@ -147,7 +147,7 @@
         (Sim.detOf(sim, army) ? ' · half the army is out on a charge (morale <b>' + Math.round(Sim.detOf(sim, army).charge.morale * 100) + '%</b>)' : '') +
         (army.rout ? ' · <span class="warn">running for ' + (army.rout.line ? 'its fall-back line' : 'its road end') + '</span>' : Sim.disordered(sim, army) ? ' · <span class="warn">disordered: fires badly' + (army.entrenched ? '' : ' and is easy to hurt') + '</span>' : '') +
         (army.entrenched && Sim.trenchHold(army) < 0.995 ? ' · <span class="warn">trench ' + holdWord(Sim.trenchHold(army)) + ': ' + Math.round(Sim.trenchHold(army) * 100) + '% strength</span>' : '') +
-        (army.entrenched && army.wire > 0.03 ? ' · wire ' + Math.round(army.wire * 100) + '%' : '') + (army.entrenched && army.bunker ? ' · bunkers' : '') + (army.machineGuns ? ' · machine guns' + (Sim.gunsInTrench(army) ? '' : ' (silent until dug in)') : '') + (army.fallback ? ' · fall-back line set' : '') +
+        (army.entrenched && !army.engineer ? ' · ' + worksText(army) : '') + (army.machineGuns ? ' · machine guns' + (Sim.gunsInTrench(army) ? '' : ' (silent until dug in)') : '') + (army.fallback ? ' · fall-back line set' : '') +
         (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
         (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
         (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
@@ -176,13 +176,9 @@
       : !canGo ? 'No enemy within reach (' + (inOpen ? C.OPEN_CHARGE_RANGE : C.CHARGE_RANGE) + '). Get closer first.' : wait > 0 ? 'Still reorganising after the last charge: ready in ' + Math.ceil(wait) + ' s.' : '');
     $('charge').dataset.tip = charging ? 'Call the chargers back to their own line.' : inOpen ? 'The whole army rushes the nearest enemy, troops or guns. Troops caught in the open that lose too many men break and run; guns reached are overrun. It falls back if it loses a quarter of its men.' : 'Half the army leaves the line and charges the nearest enemy. Heavy losses crossing open ground; the other half holds the trench.';
     $('entrench').hidden = $('halt').hidden = armies.every(army => army.charge);
-    $('wire').hidden = $('bunker').hidden = !armies.some(army => army.entrenched);
-    const dug = armies.filter(army => army.entrenched);
-    disableIf($('wire'), dug.length && dug.every(army => Sim.cantFortify(sim, army, 'wire')) ? Sim.cantFortify(sim, dug[0], 'wire') + '.' : '');
     const crewless = armies.filter(army => !army.engineer && !army.parent && !army.machineGuns);
     $('mg').hidden = !crewless.length;
     disableIf($('mg'), crewless.length && crewless.every(army => Sim.cantFortify(sim, army, 'mg')) ? Sim.cantFortify(sim, crewless[0], 'mg') + '.' : '');
-    disableIf($('bunker'), dug.length && dug.every(army => Sim.cantFortify(sim, army, 'bunker')) ? Sim.cantFortify(sim, dug[0], 'bunker') + '.' : '');
     $('retreat').hidden = $('fallback').hidden = armies.every(army => army.parent);
     disableIf($('retreat'), armies.every(army => army.rout) ? 'Already running: it takes orders again when it has rallied.' : armies.every(army => army.charge) ? 'Call the charge off first.' : '');
     $('entrench').textContent = allIn ? 'Leave trench (E)' : anyDig && armies.length === 1 ? 'Stop digging (E)' : 'Entrench (E)';

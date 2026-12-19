@@ -154,7 +154,7 @@
     'lostFacing', 'lostWidth', 'rerouteAt', 'trainTarget', 'trainAt', 'widenUntil', 'reoccupied', 'concSince', 'concWarn']);
   // What can be seen of an enemy army in sight: where it stands, its formation and trench, firing and charging.
   const SEEN_ARMY_KEYS = ['id', 'side', 'seat', 'name', 'x', 'y', 'heading', 'facing', 'mode', 'width', 'depth', 'bend', 'alive', 'entrenched', 'digging', 'dig', 'digAt', 'leaving',
-    'trench', 'wire', 'bunker', 'firing', 'formed', 'suppression', 'hillHeight', 'wood', 'rubble', 'stream', 'rear', 'flanked', 'engineer', 'parent', 'near', 'targets', 'gunShots', 'shelled', 'machineGuns', 'mgHeavy'];
+    'trench', 'wire', 'bunker', 'reinforced', 'firing', 'formed', 'suppression', 'hillHeight', 'wood', 'rubble', 'stream', 'rear', 'flanked', 'engineer', 'parent', 'near', 'targets', 'gunShots', 'shelled', 'machineGuns', 'mgHeavy'];
   const SEEN_GUN_KEYS = ['id', 'gun', 'side', 'seat', 'name', 'x', 'y', 'heading', 'hp', 'state', 't', 'alive', 'firing', 'shotAt', 'underFire', 'shelled'];
   const SEEN_PLANE_KEYS = ['id', 'plane', 'side', 'seat', 'name', 'kind', 'x', 'y', 'heading', 'hp', 'state', 'alive', 'firing', 'firingAt', 'strafeAt', 'hit', 'target'];
   const SEEN_TRAIN_KEYS = ['id', 'kind', 'side', 'alive', 'x', 'y', 'dir', 'hp', 'state', 'arrived', 't1', 'aimAt', 'shotAt', 'target'];
@@ -429,7 +429,7 @@
     }
     // Old trenches: your own as they are; the enemy's once seen, as last seen (one you saw go stays gone).
     const seesWork = work => canSee(work.x, work.y) || [-0.4, 0.4].some(fraction => { const point = closestOnLine(work, work.x - Math.sin(work.facing) * work.width * fraction, work.y + Math.cos(work.facing) * work.width * fraction); return canSee(point.x, point.y); });
-    const WORK_KEYS = ['id', 'x', 'y', 'facing', 'width', 'bend', 'depth', 'trench', 'wire', 'bunker', 'side', 't', 'from', 'reserve'];
+    const WORK_KEYS = ['id', 'x', 'y', 'facing', 'width', 'bend', 'depth', 'trench', 'wire', 'bunker', 'reinforced', 'side', 't', 'from', 'reserve'];
     const remembered = (store, list, ownTest, seesIt, keys) => {
       const ids = new Set();
       for (const item of list) { ids.add(item.id); if (over || ownTest(item) || seesIt(item)) store.set(item.id, copyKeys(item, keys)); }
