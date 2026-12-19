@@ -269,6 +269,15 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 /* New-battle screen: the card sits to one side and the shade is light, so the map it will make shows behind it. */
 #newgame { background: rgba(15,19,16,0.28); justify-content: flex-start; align-items: flex-start; padding: 24px; }
 #newgame .card { width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.55); }
+.flag { width: 24px; height: 16px; vertical-align: middle; border-radius: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,0.25); flex: none; }
+.sideHead .flag { width: 18px; height: 12px; margin-right: 4px; vertical-align: -1px; }
+.endHead .flag { width: 36px; height: 24px; margin-right: 6px; vertical-align: -3px; }
+.flags { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.flagBtn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; font-size: 11px; line-height: 1.15; text-align: center; }
+.flagBtn .flag { width: 33px; height: 22px; }
+.flagBtn[aria-pressed="true"] { outline: 2px solid var(--brass); outline-offset: -2px; }
+.lobbyNations { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.lobbyNations .flags { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .seedNow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .seedNow span { color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
 .seedNow b { font: 400 30px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--brass); }
@@ -334,9 +343,11 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 <header>
   <h1>Empire of the Infantry</h1>
   <div class="tally" aria-label="Men remaining on each side">
+    <img id="myFlag" class="flag" alt="" width="30" height="20">
     <span class="b" id="blueMen">0</span>
     <div id="balance" role="img" aria-label="Balance of strength"></div>
     <span class="r" id="redMen">0</span>
+    <img id="enemyFlag" class="flag" alt="" width="30" height="20">
   </div>
   <div class="controls">
     <span class="points" title="Points to spend in the store. You earn a point for every 10 enemy troops killed."><b id="points">0</b><span>points</span></span>
@@ -367,7 +378,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 </header>
 <main>
   <aside id="side" aria-label="Your forces and battle log">
-    <div class="sideHead"><b id="rosterTitle">Your forces</b> <span>double click to find</span></div>
+    <div class="sideHead"><b><img id="rosterFlag" class="flag" alt="" width="30" height="20"> <span id="rosterTitle">Your forces</span></b> <span>double click to find</span></div>
     <div id="roster"></div>
     <div class="sideHead">Battle log <span>click to find</span></div>
     <ol id="log" aria-live="polite"></ol>
@@ -589,6 +600,11 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <h2 id="ngTitle">New battle</h2>
       <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
       <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
+      <h3>Your nation</h3>
+      <div id="ngMine" class="flags" role="group" aria-label="Your nation"></div>
+      <h3>Your enemy</h3>
+      <div id="ngFoe" class="flags" role="group" aria-label="Your enemy"></div>
+      <p class="small" id="ngFront"></p>
       <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button><button id="ngFriend" type="button" data-tip="Fight a friend on another computer: make a room and send them the invite link.">Play a friend</button></div>
       <h3>Type a seed</h3>
       <form id="ngForm" class="row seedForm"><input id="ngInput" type="text" inputmode="numeric" maxlength="11" placeholder="e.g. 482913" autocomplete="off" aria-label="Map seed"><button type="submit">Show map</button></form>
@@ -616,6 +632,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <div class="row" id="lbWatch"><span class="small">Or watch</span><div class="grp" role="group" aria-label="Watch a side"><button type="button" id="lbWatch0" data-tip="Give up your seat and watch the west: you see what its commanders see, and everything after the battle.">West</button><button type="button" id="lbWatch1" data-tip="Give up your seat and watch the east: you see what its commanders see, and everything after the battle.">East</button></div></div>
         <div id="lbHost" class="lobbyHost" hidden>
           <form id="lbSeedForm" class="row seedForm"><span class="small">Map <b id="lbSeed"></b></span><input id="lbSeedInput" type="text" inputmode="numeric" maxlength="11" placeholder="Seed" autocomplete="off" aria-label="Map seed"><button type="submit" data-tip="Fight on the map with this seed.">Use</button><button id="lbNewMap" type="button" data-tip="Roll a new random map for this battle.">Random</button></form>
+          <div class="lobbyNations"><span class="small">West fights for</span><div id="lbWest" class="flags" role="group" aria-label="The west's nation"></div>
+          <span class="small">East fights for</span><div id="lbEast" class="flags" role="group" aria-label="The east's nation"></div><p class="small" id="lbFront"></p></div>
           <div class="row"><span class="small">Speed</span><div class="grp" role="group" aria-label="Battle speed"><button type="button" data-lbspeed="0.5">½×</button><button type="button" data-lbspeed="1">1×</button><button type="button" data-lbspeed="2">2×</button><button type="button" data-lbspeed="4">4×</button></div></div>
           <div class="row"><span class="small">Points</span><div class="grp" role="group" aria-label="Points between teammates"><button type="button" data-lbpoints="shared" data-tip="Teammates share one purse: anyone on the side spends it.">Shared</button><button type="button" data-lbpoints="separate" data-tip="Each commander gets an even share of what the side earns and spends only their own.">Separate</button></div><span class="small" id="lbPointsNote"></span></div>
           <div id="lbTwoSeats" class="lobbyTwo"><div class="row"><button id="lbSwap" type="button" data-tip="Swap who fights for the west and the east.">Swap sides</button></div>
@@ -640,7 +658,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
   </div>
   <div class="overlay" id="end" hidden>
     <div class="card">
-      <h2 id="endTitle">Victory</h2>
+      <h2 class="endHead"><img id="endFlag" class="flag" alt="" width="30" height="20" hidden> <span id="endTitle">Victory</span></h2>
       <p id="endBody"></p>
       <figure id="endHeat" class="endHeat" hidden><img id="endHeatImg" alt="The battlefield as the battle ended, glowing red where men fell, shells burst and charges went in"><figcaption class="small">Where the fighting was: men killed, shell bursts and charges, brighter where there was more. <a id="endHeatDownload" href="#" download>Download image</a></figcaption></figure>
       <div id="endStats"></div>

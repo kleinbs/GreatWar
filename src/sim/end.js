@@ -9,5 +9,6 @@
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT,
+    NATIONS, NATION_ORDER, DEFAULT_NATIONS, FRONTS, canFight, foesOf, frontOf, nationsFrom,
     metricsTracker, trackMetrics, matchMode, matchSummary, endReason, sideName, HEAT_LAYERS, HEAT_WEIGHTS, encodeHeat, decodeHeat, newHeat };
 })();

@@ -3,7 +3,7 @@
 // the speed and who sits where and everyone says they are ready; then a short countdown; then the battle; then the
 // end, after which it closes. This file handles every message a client sends once it has said hello.
 const settings = require('./settings');
-const { VERSION } = require('./game-code');
+const { VERSION, loadRules } = require('./game-code');
 const { newRoomCode, cleanCode, newToken, newSeed, sameToken } = require('./codes');
 const { cleanName, orderProblem, isId, encode } = require('./protocol');
 const { createBattle } = require('./battle');
@@ -19,6 +19,10 @@ const DEFAULT_SEAT_SIDES = [0, 1];
 const POINTS_MODES = new Set(['shared', 'separate']);
 const sideFrom = value => value === 1 ? 1 : value === 0 ? 0 : null;
 const SEAT_KINDS = new Set(['person', 'computer', 'empty']);
+// The game's list of nations and which may meet (src/sim/nations.js), loaded once: [west, east] or null if not a real pair.
+let rules = null;
+const nationsFrom = list => (rules || (rules = loadRules().Sim)).nationsFrom(list);
+const defaultNations = () => (rules || (rules = loadRules().Sim)).DEFAULT_NATIONS.slice();
 
 /* ---------- sending ---------- */
 function sendTo(player, message) {
@@ -32,7 +36,7 @@ const sendError = (connection, code, text) => connection.send(encode({ type: 'er
 function lobbyState(room) {
   return {
     type: 'lobby', code: room.code, state: room.state, host: room.hostId, seed: room.seed, speed: room.speed, version: VERSION,
-    points: room.points, maxSeats: settings.maxSeats, maxSpectators: settings.maxSpectators,
+    points: room.points, nations: room.nations, maxSeats: settings.maxSeats, maxSpectators: settings.maxSpectators,
     seats: room.seats.map((seat, index) => {
       const player = seat.playerId != null ? room.players.get(seat.playerId) : null;
       return { seat: index, side: seat.side, kind: seat.kind, player: player ? player.id : null, name: player ? player.name : seat.kind === 'computer' ? 'Computer' : null,
@@ -60,6 +64,7 @@ function createRoom(connection, message) {
     code, state: 'lobby', seed: seedFrom(wanted.seed, newSeed()), speed: speedFrom(wanted.speed, 1),
     seats: seatsFrom(wanted.seats) || DEFAULT_SEAT_SIDES.map(side => ({ side, kind: 'empty', playerId: null })),
     points: POINTS_MODES.has(wanted.points) ? wanted.points : 'shared',
+    nations: nationsFrom(wanted.nations) || defaultNations(),
     players: new Map(), hostId: null, battle: null, countdownTimer: null, closeTimer: null, endMessage: null,
     createdAt: Date.now(), lastActivity: Date.now(), emptySince: null,
     // The match rules (battle only): the pause running now, pauses each seat has left, the seats whose player has
@@ -161,6 +166,7 @@ function changeSettings(room, player, message) {
   if (message.seed !== undefined) room.seed = message.seed === null ? newSeed() : seedFrom(message.seed, room.seed);
   if (message.speed !== undefined) room.speed = speedFrom(message.speed, room.speed);
   if (POINTS_MODES.has(message.points)) room.points = message.points;
+  if (message.nations !== undefined) { const nations = nationsFrom(message.nations); if (nations) room.nations = nations; }
   unreadyAll(room); sendLobby(room);
 }
 
@@ -318,7 +324,7 @@ function startBattle(room) {
 function startMessage(room, player, rejoined) {
   const seat = commanding(room, player) ? player.seat : null;
   return { type: 'start', seed: room.seed, seat, side: seat != null ? room.seats[seat].side : null, watch: seat != null ? null : player.watch === 1 ? 1 : 0,
-    points: room.points, speed: room.speed,
+    points: room.points, nations: room.nations, speed: room.speed,
     seats: lobbyState(room).seats, ticksPerSecond: settings.ticksPerSecond, viewsPerSecond: room.battle.viewsPerSecond, version: VERSION,
     rules: matchRules(), match: matchState(room), rejoined: !!rejoined, over: room.state === 'ended' };
 }
