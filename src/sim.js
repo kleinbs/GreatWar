@@ -72,6 +72,8 @@ const Sim = (() => {
     CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
+    RIVER_GIVE_UP: 8,          // (12-19) seconds a column keeps walking into water it cannot cross before it ends its march there
+    CHARGE_NARROW: 0.33,       // (12-19) chargers bunch up to this share of their natural width to keep off a neighbouring trench
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
     MASH_DEPTH: 60,            // (Brian 12-17) in an open-field hand-to-hand fight both sides' men mix over this depth of ground (guess)
     MASH_SPREAD: 14,           // ... and this far either way along it from their place in the line (guess)
@@ -323,6 +325,11 @@ const Sim = (() => {
     WIRE_STRING: 40,           // seconds to string the wire from nothing to whole, and to restring what is cut (at the same pace as other work)
     REINFORCED_COVER: 0.8,     // men in a reinforced trench take this share of the rifle fire they would otherwise take
     REINFORCED_WEAR: 0.6,      // shells and charges wreck a reinforced trench at this share of the usual rate
+    // (Brian 12-19, playtest of the fronts) Upgrades make a trench a bit harder to charge, not only to shell. Guesses.
+    WIRE_EXPOSED: 0.6,         // chargers caught in whole wire take this much more fire (less as the wire is cut)
+    REINFORCED_MELEE: 0.75,    // defenders' losses hand to hand in a reinforced trench (stage 3) ...
+    BUNKER_MELEE: 0.8,         // ... and again once it has bunkers (stage 4): 0.6 in all
+    BUNKER_HOLD: 1.25,         // defenders with bunkers are driven out only after this many times the usual losses (TRENCH_BREAK)
     WIRE_DEPTH: 200,           // chargers are in the wire for this far in front of the trench (Brian 12-17: wire badly slows them in no man's land; was 130, guess)
     WIRE_SLOW: 0.85,           // whole wire slows them by this share of their speed (Brian 12-17: "massively"; was 0.6, guess)
     WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
@@ -481,15 +488,14 @@ const Sim = (() => {
   // held there: on the Western Front Britain and France hold the west and Germany the east; on the Eastern Front
   // Germany and Austria-Hungary hold the west and Russia the east; on the Italian Front Italy (with the British and
   // French divisions sent in 1917-18) holds the west, Austria-Hungary and Germany the east. Each front grows its own
-  // ground (FRONT_LAND in tuning.js); the Italian Front's mountains are still being designed, so for now it uses the
-  // standard map (no FRONT_LAND entry).
+  // ground (FRONT_LAND in tuning.js); the Italian Front's is the Isonzo valley between two ridges (sim/mountains.js).
   const FRONTS = {
     western: { id: 'western', name: 'Western Front', west: ['britain', 'france'], east: ['germany'],
       about: 'France and Flanders: flat farmland, many villages and roads, few woods.' },
     eastern: { id: 'eastern', name: 'Eastern Front', west: ['germany', 'austria'], east: ['russia'],
       about: 'Poland and Galicia: wide, empty country with big forests, marshes and few roads.' },
     italian: { id: 'italian', name: 'Italian Front', west: ['italy', 'britain', 'france'], east: ['austria', 'germany'],
-      about: 'The Alps and the Isonzo. Mountain ground is still being designed: for now this front uses the standard map.' },
+      about: 'The Isonzo: a river valley between two mountain ridges, crossed by passes, with cliffs and bare rock up high.' },
   };
   const FRONT_ORDER = ['western', 'eastern', 'italian'];
   const DEFAULT_FRONT = 'western';
@@ -1927,9 +1933,16 @@ const Sim = (() => {
       return;
     }
     army.x = oldX; army.y = oldY;
-    if (army.mode === 'column' && army.order && sim.time - (army.rerouteAt || -99) > 2) {
-      army.rerouteAt = sim.time;
-      army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y);
+    if (army.mode === 'column' && army.order) {
+      // (Playtest of the fronts, 12-19) A column that keeps walking into the same water (its way across went, or the
+      // route and the bank disagree) gives up after a few seconds rather than stand at the edge for good: it ends its
+      // march where it is, and digs in there if it was told to.
+      if (!army.bounce || sim.time - army.bounce.last > 1) army.bounce = { since: sim.time, last: sim.time }; else army.bounce.last = sim.time;
+      if (sim.time - army.bounce.since > C.RIVER_GIVE_UP) { const dig = army.order.entrench && !army.rout; army.order = null; army.withdraw = false; army.bounce = null; if (dig) entrench(sim, army, true); return; }
+      if (sim.time - (army.rerouteAt || -99) > 2) {
+        army.rerouteAt = sim.time;
+        army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y); marchEnd(army.order);
+      }
     }
   }
   function nearestDry(sim, x, y) {
@@ -2071,10 +2084,10 @@ const Sim = (() => {
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const start = cell(x0, y0); let goal = cell(x1, y1);
-    if (start === goal) return [{ x: x1, y: y1 }];
     const water = sim.nav.water, wet = square => (water && navBlocked(sim, square)) || (roadBound && heights[square] > C.MOUNTAIN_GROUND && roadYs[square] < 0);
-    // A destination out in a river: go to the bank instead.
-    if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
+    // A destination out in a river or on a cliff: go to the bank or the cliff's foot instead.
+    if (wet(goal) || (water && waterBlocked(sim, x1, y1))) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
+    if (start === goal) return [{ x: x1, y: y1 }];
     // Forest thickness of a route square: the mean of the forest squares inside it.
     const forest = sim.forest, woodCell = (i, j) => {
       if (!forest) return 0;
@@ -2837,12 +2850,20 @@ const Sim = (() => {
   /* ---------- commands (used by both the player and the computer) ---------- */
 
   // digIn: entrench on arrival. Meeting the enemy on the way cancels it.
+  // (Playtest of the fronts, 12-19) Where a march really ends: the last point of its route. A spot on a cliff or out in a
+  // river can never be reached, and a column sent there stood at the edge for good; the route stops at the bank or the
+  // cliff's foot (or where the army stands, if there is no way at all), so the march ends there and digs in if told to.
+  function marchEnd(order) {
+    const end = order.path && order.path.length ? order.path[order.path.length - 1] : null;
+    if (end) { order.x = end.x; order.y = end.y; }
+  }
   function orderMove(sim, army, x, y, digIn) {
     if (army.rout) return false;                                     // running: it takes no orders
     if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null; army.occupyShare = null;
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false;
+    marchEnd(army.order); army.chase = null; army.occupyShare = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {
@@ -3414,10 +3435,26 @@ const Sim = (() => {
     }
     army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
   }
+  // (Playtest of the fronts, 12-19) A charge is aimed at one trench. Where that trench meets the next one along the line
+  // at an angle, chargers spread as wide as their own line lay across the neighbour's trench, which no line may cross.
+  // They bunch up instead: the line narrows (to a third of its natural width at most) until it clears every other trench.
+  function chargeClear(sim, army, attack) {
+    const others = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.id !== attack.target && enemy.mode === 'line' && (enemy.entrenched || enemy.digging) && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 100);
+    if (!others.length) return;
+    const minWidth = naturalWidth(army.dots.length) * C.CHARGE_NARROW;
+    computeBody(army);
+    while (army.width > minWidth && others.some(enemy => linesCross(army.body, enemy.body))) { army.width = Math.max(minWidth, army.width * 0.85); computeBody(army); }
+    // Bunched as tight as they can be and still across another trench: they have run into the wrong trench, a wall, and fall back.
+    if (attack.phase !== 'retreat' && others.some(enemy => linesCross(army.body, enemy.body))) {
+      attack.phase = 'retreat';
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has run into another trench and is falling back', x: army.x, y: army.y });
+    }
+  }
   function updateCharge(sim, army, dt, speed) {
     const attack = army.charge, home = attack.home;
     const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
     attack.morale = clamp(1 - (army.lost - attack.lost0) / ((attack.breakShare || C.CHARGE_BREAK) * attack.startDots), 0, 1);
+    if (sim.time - (attack.clearAt || -99) >= 0.5) { attack.clearAt = sim.time; chargeClear(sim, army, attack); }
     if (attack.phase !== 'retreat' && attack.morale <= 0) {
       attack.phase = 'retreat';
       sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has broken off its charge and is falling back' });
@@ -3537,9 +3574,11 @@ const Sim = (() => {
         // (Brian 12-17) Who holds the trench, for the bar over the fight: each side's fight left before it breaks (the
         // defenders are thrown out at TRENCH_BREAK of their men lost, the chargers fall back when their morale is gone),
         // as the chargers' share. It fills to 1 as the defenders are driven out and empties to 0 as the chargers break.
-        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, C.TRENCH_BREAK * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
+        // (Brian 12-19) Men with bunkers to hold out in take more to throw out.
+        const breakShare = C.TRENCH_BREAK * (target.bunker ? C.BUNKER_HOLD : 1);
+        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, breakShare * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
         attack.fight.control = chargersLeft + defendersLeft > 0 ? chargersLeft / (chargersLeft + defendersLeft) : 0.5;
-        if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+        if (target.lost - target.storm.lost0 >= breakShare * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
           tallyLoss(sim, army.side, 'chargesWon');
           sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
           // Every party in that trench stops fighting; this one holds it until the army can move up.
@@ -3620,7 +3659,7 @@ const Sim = (() => {
     const fallback = army.fallback, goal = fallback || roadEnd(sim, army);
     army.fallback = null;
     army.rout = { until: sim.time + C.ROUT_CONTROL, x: goal.x, y: goal.y, line: !!fallback };
-    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; army.withdraw = true;
+    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; marchEnd(army.order); army.withdraw = true;
     toColumn(army);
     return true;
   }
@@ -4177,12 +4216,17 @@ const Sim = (() => {
       if (enemy.onDeck) exposure *= C.BRIDGE_ASSAULT_EXPOSED;                 // crowded onto a bridge deck: every shot finds someone
       // A wrecked trench has lost its wire and firing steps: the men storming it cross more cheaply.
       if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched) exposure -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
+      // (Brian 12-19) Caught in the wire in front of it, the chargers are cut down as well as slowed.
+      if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched && enemyCharge.inWire) exposure *= 1 + C.WIRE_EXPOSED * (army.wire || 0);
     }
     else if (ownCharge && ownCharge.phase === 'melee') {
       // Hand to hand the trench gives no cover from fire, only an edge that shrinks as it is wrecked.
       // The state of the trench matters to the chargers alone: everyone else still shoots at full cover.
       const intact = enemy.entrenched ? clamp((enemy.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
       exposure = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * intact;
+      // (Brian 12-19) The later works help hand to hand too: a reinforced trench, and bunkers the men hold out in.
+      if (enemy.entrenched && enemy.reinforced) exposure *= C.REINFORCED_MELEE;
+      if (enemy.entrenched && enemy.bunker) exposure *= C.BUNKER_MELEE;
       if (ownCharge.open && !enemy.entrenched && !enemy.digging) exposure = C.OPEN_MELEE;   // caught in the open hand to hand
       if (enemy.entrenched || enemy.digging) {
         // A trench has only so much frontage, shared between every party storming it.
@@ -4286,7 +4330,7 @@ const Sim = (() => {
       if (gun.state !== 'limbered') { gun.next = { x, y, deploy: !!deploy }; return true; }
     }
     x = clamp(x, 30, C.W - 30); y = clamp(y, 30, C.H - 30);
-    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) };
+    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) }; marchEnd(gun.order);
     return true;
   }
   function gunDeploy(sim, gun) {

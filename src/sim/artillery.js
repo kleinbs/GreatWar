@@ -27,7 +27,7 @@
       if (gun.state !== 'limbered') { gun.next = { x, y, deploy: !!deploy }; return true; }
     }
     x = clamp(x, 30, C.W - 30); y = clamp(y, 30, C.H - 30);
-    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) };
+    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) }; marchEnd(gun.order);
     return true;
   }
   function gunDeploy(sim, gun) {
