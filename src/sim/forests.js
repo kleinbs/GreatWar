@@ -17,6 +17,7 @@
     const isCleared = (x, y) => {
       if (waterAt(sim, x, y)) return true;                     // no trees in a river or a stream
       if (marshAt(sim, x, y) > 0.15) return true;              // nor in a marsh
+      if (onRock(sim, x, y)) return true;                      // nor on the bare rock of a mountain (sim/mountains.js)
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;

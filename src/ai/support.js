@@ -23,12 +23,29 @@
     for (const range of [want, want + 120, want + 240, want + 360]) for (const side of [0, -260, 260, -520, 520]) {
       const x = Math.max(60, Math.min(C.W - 60, enemyPoint.x + dx * range - dy * side)), y = Math.max(60, Math.min(C.H - 60, enemyPoint.y + dy * range + dx * side));
       if (foeDist(foes, x, y) <= C.GUN_DANGER + 40) continue;
+      if (!Sim.gunGround(sim, x, y)) continue;                     // (12-19) in the mountains only the valley floor, a road or a mule track
       if (Sim.dist(x, y, enemyPoint.x, enemyPoint.y) > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85) continue;
       // Not on top of another of our batteries: one lucky shell should not catch two.
       if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
       if (!first) first = { x, y };
       const height = Sim.heightAt(sim, x, y) - Sim.heightAt(sim, enemyPoint.x, enemyPoint.y);
       if (height > highScore) { highScore = height; high = { x, y }; }
+    }
+    // (12-19) In the mountains also look along our roads and mule tracks for a spot in reach, as high as can be found:
+    // a ridge track with a view over the valley scores highest.
+    if (sim.heightGrid && sim.net) {
+      const perRoad = sim.netSupply && sim.netSupply[ai.side];
+      for (let i = 0; i < sim.net.xs.length; i += 2) {
+        const x = sim.net.xs[i], y = sim.net.ys[i];
+        if (perRoad && !perRoad.some(reach => reach.quality[i] > 0)) continue;
+        const range = Sim.dist(x, y, enemyPoint.x, enemyPoint.y);
+        if (range < want - 150 || range > Sim.gunRange(sim, { x, y }, enemyPoint.x, enemyPoint.y) * 0.85 || foeDist(foes, x, y) <= C.GUN_DANGER + 40) continue;
+        if ((x - enemyPoint.x) * back < 0) continue;                 // never in front of our own line
+        if (sim.guns.some(otherGun => otherGun.alive && otherGun !== gun && otherGun.side === ai.side && Sim.dist(otherGun.x, otherGun.y, x, y) < 130)) continue;
+        if (!first) first = { x, y };
+        const height = Sim.heightAt(sim, x, y) - Sim.heightAt(sim, enemyPoint.x, enemyPoint.y);
+        if (height > highScore) { highScore = height; high = { x, y }; }
+      }
     }
     return high || first;
   }

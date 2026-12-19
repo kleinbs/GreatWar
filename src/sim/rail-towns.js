@@ -8,8 +8,9 @@
   const FRONT_TOWN_NAMES = {
     western: ['Vaucourt', 'Saint-Aubry', 'Morlaix', 'Les Ormes', 'Hamel', 'Bécourt', 'Fricourt', 'Mametz', 'Courcelette', 'Festubert', 'Givenchy', 'Zonnebeke', 'Passendale', 'Wytschaete'],
     eastern: ['Gorlice', 'Tarnów', 'Bolimów', 'Łowicz', 'Kraśnik', 'Zamość', 'Kowel', 'Stryj', 'Brzeziny', 'Rawa', 'Sochaczew', 'Baranowicze'],
+    italian: ['Caporetto', 'Tolmino', 'Plava', 'Canale', 'Plezzo', 'Sagrado', 'Gradisca', 'Cormons', 'Doberdò', 'Monfalcone', 'Salcano', 'Selo', 'Ternova', 'Aidussina'],
   };
-  const FRONT_CITY_NAMES = { western: ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'], eastern: ['Przemyśl', 'Lemberg', 'Brest-Litovsk', 'Łódź'] };
+  const FRONT_CITY_NAMES = { western: ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'], eastern: ['Przemyśl', 'Lemberg', 'Brest-Litovsk', 'Łódź'], italian: ['Gorizia', 'Udine', 'Cividale'] };
   function makeRail(sim) {
     const centerX = C.W * (0.46 + sim.rand() * 0.08), swing = 60 + sim.rand() * 90, phase = sim.rand() * 6.28, points = [];
     sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };

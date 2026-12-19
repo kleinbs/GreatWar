@@ -14,12 +14,19 @@
       const j0 = Math.max(0, Math.floor((y - radius) / cellSize)), j1 = Math.min(rows - 1, Math.floor((y + radius) / cellSize));
       for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * cellSize - y; for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * cellSize - x; if (cx * cx + cy * cy <= radius * radius && grid[j * cols + i] < level) grid[j * cols + i] = level; } }
     };
+    // (12-19) In the mountains a unit on the ground does not see past a crest (sim/mountains.js); it looks out from fewer
+    // points of its line, as each look is dearer there.
+    const look = (x, y, radius) => {
+      if (!sim.heightGrid) { stamp(x, y, radius); stamp(x, y, C.VIS_WOOD_ARMY, 2); return; }
+      const list = viewshed(sim, x, y, radius, cellSize, cols, rows);
+      for (let k = 0; k < list.length; k++) { const entry = list[k], cell = entry >> 1, level = (entry & 1) + 1; if (grid[cell] < level) grid[cell] = level; }
+    };
     for (const army of sim.armies) if (army.alive && army.side === side) {
-      const body = army.body.length ? army.body : [{ x: army.x, y: army.y }];
-      for (let k = 0; k < body.length; k += body.length > 4 ? 2 : 1) { stamp(body[k].x, body[k].y, C.VIS_ARMY); stamp(body[k].x, body[k].y, C.VIS_WOOD_ARMY, 2); }
-      stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_ARMY); stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_WOOD_ARMY, 2);
+      const body = army.body.length ? army.body : [{ x: army.x, y: army.y }], every = sim.heightGrid ? Math.max(1, Math.ceil(body.length / 2)) : body.length > 4 ? 2 : 1;
+      for (let k = 0; k < body.length; k += every) look(body[k].x, body[k].y, C.VIS_ARMY);
+      look(body[body.length - 1].x, body[body.length - 1].y, C.VIS_ARMY);
     }
-    for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
+    for (const gun of sim.guns) if (gun.alive && gun.side === side) look(gun.x, gun.y, C.VIS_GUN);
     for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
     for (const place of sim.towns || []) if (holderOf(place) === side) stamp(place.x, place.y, townSight(place));
     for (const place of sim.depots || []) if (holderOf(place) === side) stamp(place.x, place.y, C.VIS_TOWN);

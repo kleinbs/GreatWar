@@ -8,6 +8,7 @@
   "sim/rail-towns.js",
   "sim/buildings.js",
   "sim/hills.js",
+  "sim/mountains.js",
   "sim/forests.js",
   "sim/marshes.js",
   "sim/rivers.js",

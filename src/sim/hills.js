@@ -11,6 +11,7 @@
     }
   }
   function heightAt(sim, x, y) {
+    if (sim.heightGrid) return gridHeight(sim.heightGrid, x, y);       // the mountains (sim/mountains.js) keep their heights on a grid
     let height = 0;
     for (const hill of sim.hills) {
       const dx = x - hill.x, dy = y - hill.y, along = (dx * hill.c + dy * hill.s) / hill.rx, across = (-dx * hill.s + dy * hill.c) / hill.ry, distSq = along * along + across * across;

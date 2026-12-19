@@ -87,7 +87,7 @@
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
-        const keepBridge = (holdsBridge(ai, army) && army.intel.nearDist < 1400)          // a bridge is held while the enemy is about
+        const keepBridge = ((holdsBridge(ai, army) || holdsPass(ai, army)) && army.intel.nearDist < 1400)          // a bridge or a pass is held while the enemy is about
           || neededInLine(ai, army, front, foes);                                         // and so is a stretch of line that would leave a gap
         if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { sendOrder('entrench', army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
@@ -135,6 +135,16 @@
           const spot = bridgeSpot(ai, army, bridge);
           notes.bridge = bridge.id; (notes.bridgeTried = notes.bridgeTried || {})[bridge.id] = sim.time + 150; notes.target = null; notes.plan = null;
           sendOrder('orderMove', army, { x: spot.x, y: spot.y, digIn: true });
+          continue;
+        }
+      }
+      // (12-19) Passes next, in the mountains: the valley mouth of a pass, held like a bridge.
+      if (notes.pass != null) notes.pass = null;
+      if (army.mode === 'column' && !notes.flank && (!army.intel.near || army.intel.nearDist > 420)) {
+        const choice = pickPass(ai, army, mine, foes);
+        if (choice) {
+          notes.pass = choice.pass; (notes.passTried = notes.passTried || {})[choice.pass] = sim.time + 150; notes.target = null; notes.plan = null;
+          sendOrder('orderMove', army, { x: choice.spot.x, y: choice.spot.y, digIn: true });
           continue;
         }
       }

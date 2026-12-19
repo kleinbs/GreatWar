@@ -9,7 +9,9 @@
   // The water is kept as a grid of WATER_CELL squares: 0 dry, 1 stream, 2 river. Bridge decks are marked on the
   // grid too, so a square of river under a whole bridge can be crossed.
 
-  const WATER_DRY = 0, WATER_STREAM = 1, WATER_RIVER = 2;
+  const WATER_DRY = 0, WATER_STREAM = 1, WATER_RIVER = 2, WATER_CLIFF = 3;     // a cliff (sim/mountains.js) blocks like a river with no bridge
+  // Is there any ground on this map that men cannot stand on (a river, or a cliff in the mountains)?
+  const anyBlocked = sim => !!sim.water && !!(sim.water.rivers || sim.water.cliffs);
 
   // Lay out the water for a battle. It has its own random numbers, so a battle with no water is laid out
   // exactly as it was before rivers existed.
@@ -20,7 +22,8 @@
     sim.waterways = []; sim.bridges = []; sim.nextBridge = 1;
     // Some maps are dry, some have only streams, some only rivers, some both.
     const roll = random();
-    const withRivers = roll >= C.WATER_DRY_SHARE && roll < 1 - C.WATER_STREAMS_ONLY_SHARE;
+    // (12-19) The mountains always have their river down the valley between the ridges: the Isonzo.
+    const withRivers = sim.land.mountains || (roll >= C.WATER_DRY_SHARE && roll < 1 - C.WATER_STREAMS_ONLY_SHARE);
     const withStreams = roll >= C.WATER_DRY_SHARE + C.WATER_RIVERS_ONLY_SHARE;
     if (withRivers) layRivers(sim, random);
     for (const waterway of sim.waterways) paintWaterway(sim, waterway);       // rivers first, so streams can find them
@@ -28,7 +31,9 @@
     sim.water.rivers = sim.waterways.filter(waterway => waterway.kind === 'river').length;
     sim.water.streams = sim.waterways.length - sim.water.rivers;
     if (sim.water.rivers) { placeBridges(sim); nameBridges(sim); }
+    if (sim.land.mountains) makeCliffs(sim);
     markNavWater(sim);
+    if (sim.land.mountains) openCliffPockets(sim);
   }
   const mirrorPoint = point => ({ x: C.W - point.x, y: C.H - point.y });
 
@@ -115,7 +120,7 @@
   // stays fair: the second half is the first turned round.
   function layRivers(sim, random) {
     const meander = { size: 38, rate: 0.01 };
-    if (random() < C.RIVER_MIDDLE_SHARE) {
+    if (sim.land.mountains || random() < C.RIVER_MIDDLE_SHARE) {
       const startX = C.W * (0.39 + random() * 0.06), middle = { x: C.W / 2, y: C.H / 2 };
       const half = waterCourse(sim, random, startX, -40, (x, y) => dist(x, y, middle.x, middle.y) < C.WATER_PLAN, riverCost(sim, random), meander);
       if (!half) return;
@@ -272,15 +277,16 @@
   const waterAt = (sim, x, y) => waterKindRaw(sim, x, y);
   // Can men not stand here? True on a river, except on the deck of a whole bridge.
   function waterBlocked(sim, x, y) {
-    const water = sim.water; if (!water || !water.rivers) return false;
+    const water = sim.water; if (!anyBlocked(sim)) return false;
     const i = Math.floor(x / water.st), j = Math.floor(y / water.st);
     if (i < 0 || j < 0 || i >= water.nx || j >= water.ny) return false;
-    const cell = j * water.nx + i; if (water.kind[cell] !== WATER_RIVER) return false;
+    const cell = j * water.nx + i; if (water.kind[cell] === WATER_CLIFF) return true;
+    if (water.kind[cell] !== WATER_RIVER) return false;
     return !(water.bridge[cell] && bridgeOpen(bridgeById(sim, water.bridge[cell])));
   }
   // Does the straight way between two points cross open river?
   function waterBetween(sim, x0, y0, x1, y1) {
-    const water = sim.water; if (!water || !water.rivers) return false;
+    if (!anyBlocked(sim)) return false;
     const span = dist(x0, y0, x1, y1), steps = Math.ceil(span / 8);
     for (let k = 0; k <= steps; k++) { const t = steps ? k / steps : 0; if (waterBlocked(sim, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return true; }
     return false;
@@ -298,11 +304,11 @@
     nav.water = new Uint8Array(nav.nx * nav.ny); nav.bridgeOf = new Int16Array(nav.nx * nav.ny);
     const perSide = Math.round(nav.st / water.st);
     for (let j = 0; j < nav.ny; j++) for (let i = 0; i < nav.nx; i++) {
-      let river = 0, stream = 0, bridge = 0;
+      let river = 0, stream = 0, bridge = 0, cliff = 0;
       for (let row = 0; row < perSide; row++) for (let col = 0; col < perSide; col++) {
         const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
         const cell = waterRow * water.nx + waterCol, kind = water.kind[cell];
-        if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++;
+        if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++; else if (kind === WATER_CLIFF) cliff++;
       }
       // A square at the end of a bridge with a scrap of bank water in it: the bridge serves it too, so the deck can be reached.
       if (river && !bridge) for (const candidate of sim.bridges || []) {
@@ -314,13 +320,15 @@
         if (all) { bridge = candidate.id; break; }
       }
       const square = j * nav.nx + i;
-      nav.water[square] = river ? WATER_RIVER : stream >= 2 ? WATER_STREAM : 0;
+      nav.water[square] = river ? WATER_RIVER : cliff ? WATER_CLIFF : stream >= 2 ? WATER_STREAM : 0;
       nav.bridgeOf[square] = bridge;
     }
   }
   // Is a route square shut by a river?
   function navBlocked(sim, square) {
-    const nav = sim.nav; if (!nav.water || nav.water[square] !== WATER_RIVER) return false;
+    const nav = sim.nav; if (!nav.water) return false;
+    if (nav.water[square] === WATER_CLIFF) return true;
+    if (nav.water[square] !== WATER_RIVER) return false;
     return !(nav.bridgeOf[square] && bridgeOpen(bridgeById(sim, nav.bridgeOf[square])));
   }
   // Keep a deployed line or a trench out of a river: it stops at the bank (Brian: trenches cannot span rivers).
@@ -331,7 +339,7 @@
   // The trench was fitted to the banks where it will be dug (entrench), and is fitted again the tick it gets there.
   // anchor (optional): where the army really stands, when the line was laid off-centre from it (entrench) and its middle may be wet.
   function fitToBanks(sim, army, anchor) {
-    if (army.mode !== 'line' || army.digAt || !sim.water || !sim.water.rivers) return;
+    if (army.mode !== 'line' || army.digAt || !anyBlocked(sim)) return;
     const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
     const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
     // Wet if the point is in the river, or the line reaches it from the last point over water (a steep bend can jump a river).
@@ -390,7 +398,7 @@
   }
   // Undo a move into a river. A marching column looks for another way round.
   function keepOutOfRivers(sim, army, oldX, oldY) {
-    if (!sim.water || !sim.water.rivers) return;
+    if (!anyBlocked(sim)) return;
     if (!waterBlocked(sim, army.x, army.y)) return;
     if (waterBlocked(sim, oldX, oldY)) {
       // Stranded (a bridge went from under it): step to the nearest dry ground.

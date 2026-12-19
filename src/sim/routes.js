@@ -34,12 +34,14 @@
     sim.nav = { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs };
   }
   // Quickest way from (x0, y0) to (x1, y1) over that grid, as a short list of points to march through.
-  function route(sim, x0, y0, x1, y1) {
+  // roadBound (12-19): a battery in the mountains, which keeps to roads and mule tracks off the valley floor (sim/mountains.js).
+  function route(sim, x0, y0, x1, y1, roadBound) {
+    roadBound = !!roadBound && !!sim.heightGrid;
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const start = cell(x0, y0); let goal = cell(x1, y1);
     if (start === goal) return [{ x: x1, y: y1 }];
-    const water = sim.nav.water, wet = square => water && navBlocked(sim, square);
+    const water = sim.nav.water, wet = square => (water && navBlocked(sim, square)) || (roadBound && heights[square] > C.MOUNTAIN_GROUND && roadYs[square] < 0);
     // A destination out in a river: go to the bank instead.
     if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
     // Forest thickness of a route square: the mean of the forest squares inside it.
@@ -63,14 +65,14 @@
         const nextCol = squareCol + di, nextRow = squareRow + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
         const neighbor = nextRow * cols + nextCol, stepLength = cellSize * (di && dj ? 1.414 : 1);
         // Rivers: no way across but a bridge, and no slipping between two river squares on the diagonal.
-        if (water && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
+        if ((water || roadBound) && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
         const onRoadBoth = roadYs[square] >= 0 && roadYs[neighbor] >= 0;
         const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) / (1 + C.MARSH_SLOW * marshAt(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
         const newCost = soFar + stepLength / pace;
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
-    if (prev[goal] < 0 && water && sim.water.rivers) {
+    if (prev[goal] < 0 && ((water && anyBlocked(sim)) || roadBound)) {
       // No way over (every bridge on that river is down): go as near as the river lets us.
       let nearest = -1, nearestDist = Infinity;
       for (let square = 0; square < cellCount; square++) if (cost[square] < Infinity) { const d = Math.hypot((square % cols + 0.5) * cellSize - x1, (((square / cols) | 0) + 0.5) * cellSize - y1); if (d < nearestDist) { nearestDist = d; nearest = square; } }
@@ -98,7 +100,7 @@
     const direct = (from, to) => {
       const span = dist(from.x, from.y, to.x, to.y), ux = (to.x - from.x) / span, uy = (to.y - from.y) / span; let time = 0;
       if (water && waterBetween(sim, from.x, from.y, to.x, to.y)) return Infinity;
-      for (let along = 0; along < span; along += 30) time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy);
+      for (let along = 0; along < span; along += 30) { if (roadBound && !gunGround(sim, from.x + ux * along, from.y + uy * along)) return Infinity; time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy); }
       return time;
     };
     const path = []; let i = 0;

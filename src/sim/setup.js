@@ -57,11 +57,10 @@
     if (inset < 200) { army.entering = true; const x = fromOwnEdge(320); army.order = { x, y: roadY(road, x), entrench: false, path: [{ x, y: roadY(road, x) }] }; }
   }
 
-  // The ground a battle grows: the front's FRONT_LAND (tuning.js), or the standard map for a front with none (the
-  // Italian Front for now) and for a battle made with no front. The standard values are the plain C numbers, so a
+  // The ground a battle grows: the front's FRONT_LAND (tuning.js), or the standard map for a battle made with no front. The standard values are the plain C numbers, so a
   // battle made without a front is exactly the map it always was.
   function landOf(front) {
-    const standard = { hills: C.HILLS, hillHeight: 1, forests: C.FORESTS, forestSize: 1, roadsMin: 1, roadsMax: C.ROADS, extraTowns: 0, cityChance: C.CITY_CHANCE, marshes: 0, marshSize: 1 };
+    const standard = { hills: C.HILLS, hillHeight: 1, forests: C.FORESTS, forestSize: 1, roadsMin: 1, roadsMax: C.ROADS, extraTowns: 0, cityChance: C.CITY_CHANCE, marshes: 0, marshSize: 1, mountains: false };
     return Object.assign(standard, front && C.FRONT_LAND[front] || {}, { front: front && C.FRONT_LAND[front] ? front : null });
   }
 
@@ -90,12 +89,16 @@
     const ourRows = shuffle(order.slice()), theirRows = shuffle(order.slice());
     armySizes.forEach((size, i) => makeArmy(sim, 0, size, 620 + sim.rand() * 120, C.H * rowShares[ourRows[i]], 0));
     armySizes.forEach((size, i) => makeArmy(sim, 1, size, C.W - 620 - sim.rand() * 120, C.H * rowShares[theirRows[i]], Math.PI));
-    makeHills(sim);
     // One to three supply roads a battle. Each comes on at a random point of the west edge and leaves
     // at a random point of the east edge, kept apart from the other roads at both ends.
-    const roadCount = sim.land.roadsMin + Math.floor(sim.rand() * (sim.land.roadsMax - sim.land.roadsMin + 1));
+    const rollRoads = () => sim.land.roadsMin + Math.floor(sim.rand() * (sim.land.roadsMax - sim.land.roadsMin + 1));
+    let roadCount;
+    if (sim.land.mountains) { roadCount = rollRoads(); makeRidges(sim, roadCount); }      // the Isonzo: ridges with a pass for every road
+    else { makeHills(sim); roadCount = rollRoads(); }
     const spots = () => { for (;;) { const roadYs = []; for (let i = 0; i < roadCount; i++) roadYs.push(180 + sim.rand() * (C.H - 360)); roadYs.sort((first, second) => first - second); if (roadYs.every((y, i) => !i || y - roadYs[i - 1] >= 320)) return roadYs; } };
-    const west = spots(), east = shuffle(spots());
+    // In the mountains each road comes on level with a pass on its own ridge, so the road search takes it through.
+    const passSpots = side => shuffle(sim.passes.filter(pass => pass.side === side)).slice(0, roadCount).map(pass => clamp(pass.y + (sim.rand() - 0.5) * 80, 180, C.H - 180));
+    const west = sim.land.mountains ? passSpots(0).sort((first, second) => first - second) : spots(), east = sim.land.mountains ? shuffle(passSpots(1)) : shuffle(spots());
     for (let i = 0; i < roadCount; i++) sim.roads.push({ y0: west[i], y1: east[i], cut: [false, false] });
     sim.roadsOpen = [roadCount, roadCount];
     for (const road of sim.roads) layRoad(sim, road);                // each one keeps clear of those laid before it

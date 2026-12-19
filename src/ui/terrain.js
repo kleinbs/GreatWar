@@ -1,10 +1,15 @@
   // FILE ui/terrain.js : the topographic map sheet, drawn once per battle.
   /* ---------- terrain: drawn once per battle as a topographic sheet ---------- */
-  const LEVELS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15];          // contour heights; roads keep below the lowest
+  const HILL_LEVELS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15];          // contour heights; roads keep below the lowest
+  const MOUNTAIN_LEVELS = HILL_LEVELS.concat([1.3, 1.45, 1.6, 1.75]);     // (12-19) the Italian Front's ridges stand higher
   let terrain = null;
+  const ROCK_COLOUR = [156, 150, 140], CLIFF_COLOUR = [88, 80, 72];
+  // (12-19) Heights on a staff map of the mountains read in hundreds of metres: a valley about 100 m up, a ridge of 1.8 near 1,100 m.
+  const metresOf = height => Math.round(((sim.land && sim.land.mountains) ? 100 + height * 550 : height * 120) / 5) * 5;
   function buildTerrain() {
+    const mountains = !!(sim.land && sim.land.mountains), LEVELS = mountains ? MOUNTAIN_LEVELS : HILL_LEVELS;
     // Height tint: each band a shade warmer, on a small canvas that is stretched over the map.
-    const fine = sim.land && sim.land.front === 'western';                  // farm fields need a finer sheet to show their hedges
+    const fine = sim.land && (sim.land.front === 'western' || mountains);   // farm fields need a finer sheet to show their hedges, and cliffs their faces
     const tintWidth = fine ? 1000 : 400, tintHeight = fine ? 625 : 250, tintCanvas = document.createElement('canvas'); tintCanvas.width = tintWidth; tintCanvas.height = tintHeight;
     const tint = tintCanvas.getContext('2d'), pixels = tint.createImageData(tintWidth, tintHeight);
     // (12-19) Each front its own country: the Western Front a patchwork of farm fields, the Eastern Front a paler,
@@ -27,7 +32,15 @@
       const t = band / LEVELS.length * 0.9, pixelIndex = (j * tintWidth + i) * 4;
       let noise = Math.imul(i * 374761393 + j * 668265263, 1274126177); noise ^= noise >>> 13; noise = Math.imul(noise, 1103515245); const mottle = ((noise >>> 8) & 255) / 255 * 10 - 5;     // fixed grass mottling
       const crop = front === 'western' ? fieldTint((i + 0.5) * C.W / tintWidth, (j + 0.5) * C.H / tintHeight) : null;
-      for (let c = 0; c < 3; c++) pixels.data[pixelIndex + c] = lowColour[c] + (highColour[c] - lowColour[c]) * t + mottle * (c === 1 ? 1 : 0.6) + (crop ? crop[c] * (1 - t) : 0);
+      // (12-19) Bare rock above the rock line in the mountains: grey stone, paler the higher it goes; cliffs dark.
+      const x = (i + 0.5) * C.W / tintWidth, y = (j + 0.5) * C.H / tintHeight, rock = mountains ? Math.min(1, Math.max(0, (h - C.ROCK_LINE) / 0.25)) * (0.75 + 0.25 * Math.min(1, Math.max(0, (h - C.ROCK_LINE) / 0.8))) : 0;
+      const cliff = mountains && Sim.waterAt(sim, x, y) === 3;
+      for (let c = 0; c < 3; c++) {
+        let value = lowColour[c] + (highColour[c] - lowColour[c]) * t + mottle * (c === 1 ? 1 : 0.6) + (crop ? crop[c] * (1 - t) : 0);
+        if (rock) value = value * (1 - rock) + ROCK_COLOUR[c] * rock + mottle * 0.8;
+        if (cliff) value = value * 0.45 + CLIFF_COLOUR[c] * 0.55;
+        pixels.data[pixelIndex + c] = value;
+      }
       pixels.data[pixelIndex + 3] = 255;
     }
     tint.putImageData(pixels, 0, 0);
@@ -50,8 +63,19 @@
     });
     // Spot heights at the summits, in metres, as on a staff map.
     const tops = [];
-    for (const h of sim.hills) { const summitHeight = Sim.heightAt(sim, h.x, h.y); if (!tops.some(t => Math.hypot(t.x - h.x, t.y - h.y) < 150)) tops.push({ x: h.x, y: h.y, m: Math.round(summitHeight * 120 / 5) * 5 }); }
-    terrain = { cv: tintCanvas, lines, tops };
+    for (const h of sim.hills) { const summitHeight = Sim.heightAt(sim, h.x, h.y); if (h.x < 0 || h.y < 0 || h.x > C.W || h.y > C.H || (mountains && summitHeight < 0.6)) continue; if (!tops.some(t => Math.hypot(t.x - h.x, t.y - h.y) < (mountains ? 320 : 150))) tops.push({ x: h.x, y: h.y, m: metresOf(summitHeight) }); }
+    // (12-19) Cliff faces: short hachures down the slope from each cliff square, as a staff map draws a rock face.
+    const cliffs = new Path2D();
+    if (mountains && sim.water) {
+      const water = sim.water;
+      for (let j = 0; j < water.ny; j++) for (let i = 0; i < water.nx; i++) if (water.kind[j * water.nx + i] === 3) {
+        const x = (i + 0.5) * water.st, y = (j + 0.5) * water.st, gx = Sim.heightAt(sim, x + 10, y) - Sim.heightAt(sim, x - 10, y), gy = Sim.heightAt(sim, x, y + 10) - Sim.heightAt(sim, x, y - 10), length = Math.hypot(gx, gy) || 1;
+        for (const offset of [-5, 5]) { const sx = x - gy / length * offset, sy = y + gx / length * offset; cliffs.moveTo(sx + gx / length * 6, sy + gy / length * 6); cliffs.lineTo(sx - gx / length * 9, sy - gy / length * 9); }
+      }
+    }
+    // (12-19) Passes, named on the map: "Pass, 320 m".
+    const passes = mountains ? (sim.passes || []).map(pass => ({ x: pass.x, y: pass.y, m: metresOf(Sim.heightAt(sim, pass.x, pass.y)) })) : [];
+    terrain = { cv: tintCanvas, lines, tops, cliffs, passes };
     resetMarks();
   }
 

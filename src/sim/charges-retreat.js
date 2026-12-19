@@ -323,7 +323,7 @@
   // (12-08) A river between an army and the spot it would charge: men cannot charge across it (true). If a standing
   // bridge carries the charge over (playtest 14), the crossing to use instead: { bridge id, near end, far end }.
   function riverInTheWay(sim, army, point) {
-    if (!point || !sim.water || !sim.water.rivers) return false;
+    if (!point || !anyBlocked(sim)) return false;
     const from = { x: army.x + Math.cos(army.facing) * bendAt(army, 0), y: army.y + Math.sin(army.facing) * bendAt(army, 0) };
     if (!waterBetween(sim, from.x, from.y, point.x, point.y)) return false;
     const crossing = bridgeAssault(sim, from, point);
