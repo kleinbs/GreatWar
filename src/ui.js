@@ -24,13 +24,11 @@
   // is seat 0 on side 0 (west, blue); the computer plays side 1. What is seen (fog, points, the side's plans) goes
   // by mySide; what may be ordered goes by mySeat (mine()): in a network game a side can have several commanders,
   // each with their own units, and a teammate's units are seen (shared sight) but not ordered (allied()).
-  // ?side=1 in the address plays the east (red) side instead, against the computer in the west: a test of
-  // everything that goes by mySide, ahead of network play.
+  // In single player the side follows the nation picked (ui/nations.js, pickedSide): Germany on the Western Front
+  // fights from the east, against the computer in the west.
   let mySeat = 0, mySide = 0;
   // A spectator (network game only): mySeat is null, mySide is the side watched, and nothing can be ordered.
   let watching = false;
-  const addressSide = new URLSearchParams(location.search).get('side') === '1' ? 1 : 0;
-  if (addressSide === 1) { mySeat = 1; mySide = 1; }
   const enemySide = () => 1 - mySide;
   // A unit this screen commands: its own seat's. A teammate's is on our side but not ours to order.
   const mine = unit => !!unit && !watching && unit.side === mySide && Sim.seatOf(sim, unit) === mySeat;
@@ -122,7 +120,7 @@
   const logItems = [];           // the battle log, newest last
   const alerts = new Map();      // 'id:kind' -> time the warning was last logged
 
-  // network: { seat, side, seats, points } for a network game (the server runs it), else a battle against the computer
+  // network: { seat, side, seats, points, front, month } for a network game (the server runs it), else a battle against the computer
   // here. seat null: watching side `side`.
   function newGame(seed, network) {
     if (networkGame && !network) leaveNetworkGame();
@@ -133,13 +131,14 @@
       // view will be), so nothing of the enemy shows before the server's views come in.
       networkGame = true; mySeat = network.seat; mySide = network.side; watching = network.seat == null;
       battle = null; ai = null; viewMemory = {}; viewAt = -1;
-      sim = Sim.create(mapSeed, { seats: network.seats, points: network.points });
+      sim = Sim.create(mapSeed, { seats: network.seats, points: network.points, front: network.front, month: network.month });
       Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
     } else {
       watching = false;
-      battle = Sim.create(mapSeed);
+      const setup = battleSetup();       // the front and month picked (or the room's, behind the Play a friend card)
+      battle = Sim.create(mapSeed, setup);
       ai = AI.create(battle, enemySide());
-      sim = Sim.create(mapSeed); viewMemory = {}; viewAt = -1;
+      sim = Sim.create(mapSeed, setup); viewMemory = {}; viewAt = -1;
       refreshShown(true);
     }
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
@@ -153,19 +152,47 @@
 
   // FILE ui/terrain.js : the topographic map sheet, drawn once per battle.
   /* ---------- terrain: drawn once per battle as a topographic sheet ---------- */
-  const LEVELS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15];          // contour heights; roads keep below the lowest
+  const HILL_LEVELS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15];          // contour heights; roads keep below the lowest
+  const MOUNTAIN_LEVELS = HILL_LEVELS.concat([1.3, 1.45, 1.6, 1.75]);     // (12-19) the Italian Front's ridges stand higher
   let terrain = null;
+  const ROCK_COLOUR = [156, 150, 140], CLIFF_COLOUR = [88, 80, 72];
+  // (12-19) Heights on a staff map of the mountains read in hundreds of metres: a valley about 100 m up, a ridge of 1.8 near 1,100 m.
+  const metresOf = height => Math.round(((sim.land && sim.land.mountains) ? 100 + height * 550 : height * 120) / 5) * 5;
   function buildTerrain() {
+    const mountains = !!(sim.land && sim.land.mountains), LEVELS = mountains ? MOUNTAIN_LEVELS : HILL_LEVELS;
     // Height tint: each band a shade warmer, on a small canvas that is stretched over the map.
-    const tintWidth = 400, tintHeight = 250, tintCanvas = document.createElement('canvas'); tintCanvas.width = tintWidth; tintCanvas.height = tintHeight;
+    const fine = sim.land && (sim.land.front === 'western' || mountains);   // farm fields need a finer sheet to show their hedges, and cliffs their faces
+    const tintWidth = fine ? 1000 : 400, tintHeight = fine ? 625 : 250, tintCanvas = document.createElement('canvas'); tintCanvas.width = tintWidth; tintCanvas.height = tintHeight;
     const tint = tintCanvas.getContext('2d'), pixels = tint.createImageData(tintWidth, tintHeight);
-    const lowColour = [143, 174, 102], highColour = [150, 128, 78];          // meadow green, rising to olive-brown uplands
+    // (12-19) Each front its own country: the Western Front a patchwork of farm fields, the Eastern Front a paler,
+    // drier plain; the standard map plain meadow.
+    const front = sim.land && sim.land.front;
+    const lowColour = front === 'eastern' ? [158, 172, 108] : [143, 174, 102], highColour = [150, 128, 78];   // meadow green, rising to olive-brown uplands
+    const FIELD_TINTS = [[0, 0, 0], [10, 6, -6], [-8, -4, -6], [18, 10, -14], [6, -8, -10], [-4, 6, 2]];       // grass, stubble, dark crop, wheat, ploughland, young crop
+    const fieldTint = (x, y) => {
+      // Fields on a grid turned a little off true, each square split in two, each half its own crop.
+      const along = x * 0.97 + y * 0.24, across = -x * 0.24 + y * 0.97, col = Math.floor(along / 170), row = Math.floor(across / 120);
+      const alongShare = along / 170 - col, acrossShare = across / 120 - row, half = alongShare > 0.5 ? 1 : 0;
+      // Hedgerows along the field edges: a darker line.
+      if (alongShare < 0.035 || acrossShare < 0.05 || Math.abs(alongShare - 0.5) < 0.018) return [-18, -12, -16];
+      let bits = Math.imul(col * 73856093 ^ row * 19349663 ^ half * 83492791, 2654435761); bits ^= bits >>> 15;
+      return FIELD_TINTS[(bits >>> 0) % FIELD_TINTS.length];
+    };
     for (let j = 0; j < tintHeight; j++) for (let i = 0; i < tintWidth; i++) {
       const h = Sim.heightAt(sim, (i + 0.5) * C.W / tintWidth, (j + 0.5) * C.H / tintHeight);
       let band = 0; for (const level of LEVELS) if (h >= level) band++;
       const t = band / LEVELS.length * 0.9, pixelIndex = (j * tintWidth + i) * 4;
       let noise = Math.imul(i * 374761393 + j * 668265263, 1274126177); noise ^= noise >>> 13; noise = Math.imul(noise, 1103515245); const mottle = ((noise >>> 8) & 255) / 255 * 10 - 5;     // fixed grass mottling
-      for (let c = 0; c < 3; c++) pixels.data[pixelIndex + c] = lowColour[c] + (highColour[c] - lowColour[c]) * t + mottle * (c === 1 ? 1 : 0.6);
+      const crop = front === 'western' ? fieldTint((i + 0.5) * C.W / tintWidth, (j + 0.5) * C.H / tintHeight) : null;
+      // (12-19) Bare rock above the rock line in the mountains: grey stone, paler the higher it goes; cliffs dark.
+      const x = (i + 0.5) * C.W / tintWidth, y = (j + 0.5) * C.H / tintHeight, rock = mountains ? Math.min(1, Math.max(0, (h - C.ROCK_LINE) / 0.25)) * (0.75 + 0.25 * Math.min(1, Math.max(0, (h - C.ROCK_LINE) / 0.8))) : 0;
+      const cliff = mountains && Sim.waterAt(sim, x, y) === 3;
+      for (let c = 0; c < 3; c++) {
+        let value = lowColour[c] + (highColour[c] - lowColour[c]) * t + mottle * (c === 1 ? 1 : 0.6) + (crop ? crop[c] * (1 - t) : 0);
+        if (rock) value = value * (1 - rock) + ROCK_COLOUR[c] * rock + mottle * 0.8;
+        if (cliff) value = value * 0.45 + CLIFF_COLOUR[c] * 0.55;
+        pixels.data[pixelIndex + c] = value;
+      }
       pixels.data[pixelIndex + 3] = 255;
     }
     tint.putImageData(pixels, 0, 0);
@@ -188,8 +215,19 @@
     });
     // Spot heights at the summits, in metres, as on a staff map.
     const tops = [];
-    for (const h of sim.hills) { const summitHeight = Sim.heightAt(sim, h.x, h.y); if (!tops.some(t => Math.hypot(t.x - h.x, t.y - h.y) < 150)) tops.push({ x: h.x, y: h.y, m: Math.round(summitHeight * 120 / 5) * 5 }); }
-    terrain = { cv: tintCanvas, lines, tops };
+    for (const h of sim.hills) { const summitHeight = Sim.heightAt(sim, h.x, h.y); if (h.x < 0 || h.y < 0 || h.x > C.W || h.y > C.H || (mountains && summitHeight < 0.6)) continue; if (!tops.some(t => Math.hypot(t.x - h.x, t.y - h.y) < (mountains ? 320 : 150))) tops.push({ x: h.x, y: h.y, m: metresOf(summitHeight) }); }
+    // (12-19) Cliff faces: short hachures down the slope from each cliff square, as a staff map draws a rock face.
+    const cliffs = new Path2D();
+    if (mountains && sim.water) {
+      const water = sim.water;
+      for (let j = 0; j < water.ny; j++) for (let i = 0; i < water.nx; i++) if (water.kind[j * water.nx + i] === 3) {
+        const x = (i + 0.5) * water.st, y = (j + 0.5) * water.st, gx = Sim.heightAt(sim, x + 10, y) - Sim.heightAt(sim, x - 10, y), gy = Sim.heightAt(sim, x, y + 10) - Sim.heightAt(sim, x, y - 10), length = Math.hypot(gx, gy) || 1;
+        for (const offset of [-5, 5]) { const sx = x - gy / length * offset, sy = y + gx / length * offset; cliffs.moveTo(sx + gx / length * 6, sy + gy / length * 6); cliffs.lineTo(sx - gx / length * 9, sy - gy / length * 9); }
+      }
+    }
+    // (12-19) Passes, named on the map: "Pass, 320 m".
+    const passes = mountains ? (sim.passes || []).map(pass => ({ x: pass.x, y: pass.y, m: metresOf(Sim.heightAt(sim, pass.x, pass.y)) })) : [];
+    terrain = { cv: tintCanvas, lines, tops, cliffs, passes };
     resetMarks();
   }
 
@@ -314,6 +352,7 @@
     ctx.drawImage(terrain.cv, 0, 0, C.W, C.H);
     noteMarks();
     if (marks) ctx.drawImage(marks.cv, 0, 0, C.W, C.H);               // craters sit under the contours so hill heights stay readable
+    drawMarsh();                                                    // marshes (Eastern Front) under the woods
     drawForest();                                                   // woods too: contours run over the trees, as on a staff map
     drawWater();                                                    // rivers and streams
     ctx.lineCap = 'round';
@@ -323,8 +362,18 @@
       ctx.lineWidth = Math.max(heavy ? 2.2 : 1.3, (heavy ? 1.4 : 0.8) / cam.scale);
       ctx.stroke(path);
     });
+    if (terrain.cliffs) { ctx.strokeStyle = 'rgba(40,32,26,0.85)'; ctx.lineWidth = Math.max(1.4, 0.9 / cam.scale); ctx.stroke(terrain.cliffs); }   // (12-19) cliff faces in the mountains
     ctx.fillStyle = 'rgba(62,42,18,0.92)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const textScale = Math.max(1, 1 / cam.scale);
+    for (const pass of terrain.passes || []) {
+      // A pass: two little arcs facing each other, as a staff map marks a saddle, and its height.
+      ctx.strokeStyle = 'rgba(62,42,18,0.92)'; ctx.lineWidth = 2.2 * textScale;
+      ctx.beginPath(); ctx.arc(pass.x - 13 * textScale, pass.y, 9 * textScale, -0.9, 0.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(pass.x + 13 * textScale, pass.y, 9 * textScale, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+      ctx.font = 'italic ' + (15 * textScale) + 'px Georgia, serif';
+      ctx.strokeStyle = 'rgba(214,226,186,0.8)'; ctx.lineWidth = 3.5 * textScale; ctx.lineJoin = 'round';
+      ctx.strokeText('Pass, ' + pass.m + ' m', pass.x, pass.y + 22 * textScale); ctx.fillText('Pass, ' + pass.m + ' m', pass.x, pass.y + 22 * textScale);
+    }
     ctx.font = 'italic ' + (17 * textScale) + 'px Georgia, serif';
     for (const top of terrain.tops) {
       ctx.beginPath(); ctx.moveTo(top.x, top.y - 7 * textScale); ctx.lineTo(top.x + 6 * textScale, top.y + 4 * textScale); ctx.lineTo(top.x - 6 * textScale, top.y + 4 * textScale); ctx.closePath(); ctx.fill();
@@ -335,6 +384,48 @@
     ctx.lineCap = 'butt';
   }
 
+  // FILE ui/marshes.js : drawing the marshes (Eastern Front): wet ground, standing pools and reeds, drawn once a battle.
+  /* ---------- marshes: their own sheet, made once (the marsh never changes) ---------- */
+  const MARSH_SCALE = 0.5;                                     // pixels per world unit on the marsh sheet
+  let marshSheet = null;
+  function drawMarsh() {
+    const marsh = sim.marsh; if (!marsh) return;
+    if (!marshSheet || marshSheet.marsh !== marsh) marshSheet = { marsh, cv: paintMarsh(marsh) };
+    ctx.drawImage(marshSheet.cv, 0, 0, C.W, C.H);
+  }
+  function paintMarsh(marsh) {
+    const sheetCanvas = document.createElement('canvas'); sheetCanvas.width = Math.round(C.W * MARSH_SCALE); sheetCanvas.height = Math.round(C.H * MARSH_SCALE);
+    const sheet = sheetCanvas.getContext('2d'), cellSize = marsh.st;
+    sheet.setTransform(MARSH_SCALE, 0, 0, MARSH_SCALE, 0, 0);
+    const hash = (i, j, salt) => { let bits = Math.imul(i * 374761393 + j * 668265263 + salt * 2246822519, 1274126177); bits ^= bits >>> 13; bits = Math.imul(bits, 1103515245); return ((bits >>> 8) & 65535) / 65535; };
+    // Wet ground: a grey-green wash, deeper where it is wetter.
+    for (let j = 0; j < marsh.ny; j++) for (let i = 0; i < marsh.nx; i++) {
+      const wet = marsh.d[j * marsh.nx + i]; if (!wet) continue;
+      sheet.fillStyle = 'rgba(70,108,104,' + (0.62 * wet).toFixed(3) + ')'; sheet.fillRect(i * cellSize, j * cellSize, cellSize + 0.5, cellSize + 0.5);
+    }
+    // Standing water in the wettest parts.
+    sheet.fillStyle = 'rgba(96,136,156,0.78)';
+    sheet.beginPath();
+    for (let j = 0; j < marsh.ny; j++) for (let i = 0; i < marsh.nx; i++) {
+      const wet = marsh.d[j * marsh.nx + i]; if (wet < 0.45 || hash(i, j, 1) > 0.42) continue;
+      const x = (i + hash(i, j, 2)) * cellSize, y = (j + hash(i, j, 3)) * cellSize, rx = 7 + hash(i, j, 4) * 10 * wet, ry = rx * (0.45 + hash(i, j, 5) * 0.3);
+      sheet.moveTo(x + rx, y); sheet.ellipse(x, y, rx, ry, 0, 0, 6.2832);
+    }
+    sheet.fill();
+    // Reeds: little tufts of three strokes, the marsh sign of a staff map.
+    sheet.strokeStyle = 'rgba(42,70,46,0.8)'; sheet.lineWidth = 1.6; sheet.lineCap = 'round';
+    sheet.beginPath();
+    for (let j = 0; j < marsh.ny; j++) for (let i = 0; i < marsh.nx; i++) {
+      const wet = marsh.d[j * marsh.nx + i]; if (!wet || hash(i, j, 6) > 0.22 + 0.25 * wet) continue;
+      const x = (i + hash(i, j, 7)) * cellSize, y = (j + hash(i, j, 8)) * cellSize;
+      sheet.moveTo(x - 5, y); sheet.lineTo(x + 5, y);
+      sheet.moveTo(x, y); sheet.lineTo(x, y - 7);
+      sheet.moveTo(x - 2.5, y); sheet.lineTo(x - 4.5, y - 5);
+      sheet.moveTo(x + 2.5, y); sheet.lineTo(x + 4.5, y - 5);
+    }
+    sheet.stroke();
+    return sheetCanvas;
+  }
 // FILE ui/rivers.js : drawing rivers, streams and bridges (stone road bridges, railway bridges, blown bridges, pontoons).
   // Water is drawn with the ground, under the contours; bridges go over the roads. A side draws each bridge as it
   // last saw it (Sim keeps bridge.known per side), so a bridge blown out of sight still looks whole.
@@ -1593,7 +1684,7 @@
         }
       }
       // A teammate's army is drawn a shade lighter than your own, so you can tell whose men are whose.
-      ctx.fillStyle = army.side === mySide && !watching && allied(army) ? COLOURS.ally[army.side] : COLOURS.side[army.side];
+      ctx.fillStyle = armyColour(army);   // the nation's colour; a second commander's units in its alternate
       const dots = army.dots;
       if (army.side === mySide) for (let i = 0; i < dots.length; i++) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
       else for (let i = 0; i < dots.length; i++) if (canSee(dots[i].x, dots[i].y)) ctx.fillRect(dots[i].x - dot / 2, dots[i].y - dot / 2, dot, dot);
@@ -2096,7 +2187,7 @@
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
         amount = men(total); fraction = total / Sim.capOf(unit);
-        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '') + (unit.rubble > 0.25 && unit.mode === 'line' ? ' · in ruins' : '');
+        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.rock > 0.5 ? ' · ▲ rock' : unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '') + (unit.rubble > 0.25 && unit.mode === 'line' ? ' · in ruins' : '');
         const stops = queue.get(unit.id); if (stops && stops.length) status += ' · ' + stops.length + (stops.length === 1 ? ' stop' : ' stops') + ' to go';
       }
       const warnings = warningsOf(unit), warningHtml = warnings.map(warning => '<span class="' + (warning[2] === 'bad' ? '' : 'mild') + '">' + warning[1] + '</span>').join('');
@@ -2248,7 +2339,7 @@
     }
     if (!armies.length) {
       $('pTitle').textContent = 'No army selected';
-      $('pBody').textContent = watching ? 'You are watching the ' + sideWord(mySide) + ': ' + tapWord() + ' a unit to see what it is doing.' : matchMedia('(pointer: coarse)').matches ? 'Tap one of your blue armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your blue armies, or drag a box around several.';
+      $('pBody').textContent = watching ? 'You are watching the ' + sideWord(mySide) + ': ' + tapWord() + ' a unit to see what it is doing.' : matchMedia('(pointer: coarse)').matches ? 'Tap one of your ' + nationAdjective(nationOf(mySide)) + ' armies, or open Units. With units selected, a tap on the map is an order.' : 'Click one of your ' + nationAdjective(nationOf(mySide)) + ' armies, or drag a box around several.';
       $('pActions').hidden = true; $('pTip').hidden = true; $('hint').hidden = false; if (armed && armed !== 'plan') arm(null); return;
     }
     $('pActions').hidden = false;
@@ -2330,6 +2421,8 @@
     let centreX = 0, centreY = 0; guns.forEach(gun => { centreX += gun.x; centreY += gun.y; }); centreX /= guns.length; centreY /= guns.length;
     const packing = guns.filter(gun => gun.state !== 'limbered').length;
     for (const gun of guns) sendOrder('gunMove', gun, { x: wx + (gun.x - centreX) * 0.6, y: wy + (gun.y - centreY) * 0.6, deploy });
+    // (12-19) In the mountains batteries keep to the valley floor, roads and mule tracks: say so when sent up a bare slope.
+    if (sim.heightGrid && !Sim.gunGround(sim, wx, wy)) toast('Guns keep to roads and mule tracks in the mountains: ' + (guns.length === 1 ? guns[0].name + ' goes' : 'the batteries go') + ' as near as the roads allow. Engineers can cut a mule track up.');
     if (packing) toast((packing === 1 && guns.length === 1 ? guns[0].name + ' limbers up' : packing + ' batteries limber up') + ' first. That takes ' + C.GUN_TEARDOWN + ' seconds.');
   }
   // foe: the enemy unit that was right clicked, if any; the march becomes an attack on it.
@@ -3258,35 +3351,113 @@
     return flagImages[nation].complete && flagImages[nation].naturalWidth ? flagImages[nation] : null;
   }
 
-  // The player's own pick for single player: their nation and the enemy's. A foe they never fought is put right.
+  // (Brian 12-19) Each nation's colours on the map: the primary colour, and an alternate so that two commanders of
+  // the same nation (teammates in a network battle) can be told apart. Picked so that any two nations that face each
+  // other on some front differ at a glance on the green map: Britain red, France and Italy blue, Russia teal against
+  // Germany's field grey and Austria-Hungary's Habsburg black and gold.
+  const NATION_COLOURS = {
+    britain: { primary: '#b52a25', alt: '#e8873a' },
+    france: { primary: '#2552b0', alt: '#7fb2ea' },
+    russia: { primary: '#2a6f88', alt: '#7fd0c8' },
+    italy: { primary: '#2f86d6', alt: '#8fd6f0' },
+    germany: { primary: '#3c434d', alt: '#9aa3ae' },
+    austria: { primary: '#1f1d1a', alt: '#e0b030' },
+  };
+  const nationColours = nation => NATION_COLOURS[nation] || NATION_COLOURS.britain;
+  // A colour faded toward grey, for the fallen.
+  function fadedColour(hex) {
+    const value = parseInt(hex.slice(1), 16), grey = 120, mix = channel => Math.round(channel * 0.45 + grey * 0.55);
+    return 'rgb(' + mix(value >> 16 & 255) + ',' + mix(value >> 8 & 255) + ',' + mix(value & 255) + ')';
+  }
+  // The colours every drawing reads (COLOURS in ui/begin.js) follow the nations of this battle.
+  function applyNationColours() {
+    for (const side of [0, 1]) {
+      const colours = nationColours(nationOf(side));
+      COLOURS.side[side] = colours.primary; COLOURS.ally[side] = colours.alt; COLOURS.dead[side] = fadedColour(colours.primary);
+    }
+    const root = document.documentElement.style;
+    root.setProperty('--blue', nationColours(nationOf(mySide)).alt);
+    root.setProperty('--mineBar', nationColours(nationOf(mySide)).alt); root.setProperty('--foeBar', nationColours(nationOf(enemySide())).alt);
+  }
+  // An army's colour: your own in your nation's primary colour, a teammate's in its alternate. On a side you do not
+  // command (or watch), its first commander's units are primary and any other commander's alternate.
+  function armyColour(army) {
+    if (army.side === mySide && !watching) return mine(army) ? COLOURS.side[army.side] : COLOURS.ally[army.side];
+    return army.seat == null || army.seat === Sim.firstSeat(sim, army.side) ? COLOURS.side[army.side] : COLOURS.ally[army.side];
+  }
+
+  // (Brian 12-19) A new battle is set up in order: the front, then the time of year, then the nations (only those
+  // that fought on that front; each stands on the side of the map it held there), then the map. The player's pick
+  // for single player is kept in this browser.
   function loadPickedNations() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(NATIONS_KEY) || 'null'); } catch (err) { saved = null; }
-    const mine = saved && Sim.NATIONS[saved.mine] ? saved.mine : Sim.DEFAULT_NATIONS[0];
-    const foe = saved && Sim.canFight(mine, saved.foe) ? saved.foe : Sim.foesOf(mine)[0];
-    return { mine, foe };
+    saved = saved || {};
+    const front = Sim.frontFrom(saved.front) || (Sim.NATIONS[saved.mine] && Sim.canFight(saved.mine, saved.foe) ? Sim.frontOf(saved.mine, saved.foe) : null) || Sim.DEFAULT_FRONT;
+    const mine = Sim.sideOnFront(front, saved.mine) >= 0 ? saved.mine : Sim.FRONTS[front].west[0];
+    const foe = Sim.foesOf(mine, front).includes(saved.foe) ? saved.foe : Sim.foesOf(mine, front)[0];
+    return { front, mine, foe, month: Sim.monthFrom(saved.month) || Sim.DEFAULT_MONTH };
   }
   let pickedNations = loadPickedNations();
   let networkNations = null;    // [west, east] of the room or network battle this page is in, as the server sent them
   function storePickedNations() { try { localStorage.setItem(NATIONS_KEY, JSON.stringify(pickedNations)); } catch (err) { /* private browsing: the pick lasts until the page closes */ } }
+  // The side of the map the player's own nation holds on the picked front: 0 west, 1 east.
+  const pickedSide = () => Sim.sideOnFront(pickedNations.front, pickedNations.mine) === 1 ? 1 : 0;
+  mySeat = mySide = pickedSide();
+
+  // The front and month the battle on this page is made with (Sim.create): the room's in Play a friend, else the pick.
+  function battleSetup() {
+    const room = networkSetup || lobbyRoom;
+    if (room) return { front: Sim.frontFrom(room.front), month: Sim.monthFrom(room.month) };
+    return { front: pickedNations.front, month: pickedNations.month };
+  }
 
   // The nation a side fights for, in this page's battle.
   function nationOf(side) {
     if (networkNations) return networkNations[side === 1 ? 1 : 0];
     return side === mySide ? pickedNations.mine : pickedNations.foe;
   }
-  const frontName = (nation, other) => Sim.FRONTS[Sim.frontOf(nation, other)] || '';
-  const battleFront = () => frontName(nationOf(0), nationOf(1));
+  const frontName = front => Sim.FRONTS[front] ? Sim.FRONTS[front].name : '';
+  const monthName = month => Sim.MONTHS[month - 1] || '';
+  // "Western Front, July 1916"-style text for the battle on this page (no year: only the month is chosen).
+  function battleFront() {
+    const front = sim && sim.front || Sim.frontOf(nationOf(0), nationOf(1));
+    return frontName(front) + (sim && sim.month ? ', ' + monthName(sim.month) : '');
+  }
 
-  function pickNation(which, nation) {
-    if (which === 'mine') {
-      if (!Sim.NATIONS[nation]) return;
-      pickedNations.mine = nation;
-      if (!Sim.canFight(nation, pickedNations.foe)) pickedNations.foe = Sim.foesOf(nation)[0];
-    } else if (Sim.canFight(pickedNations.mine, nation)) pickedNations.foe = nation;
+  // Changing the front or a nation can change the ground or the side the player fights from: the map behind the card
+  // is made again (same seed). The month changes nothing on the map.
+  // Puts the front right in the pick, keeping the player's nations where they fought there.
+  function setPickedFront(front) {
+    if (!Sim.FRONTS[front]) return false;
+    pickedNations.front = front;
+    if (Sim.sideOnFront(front, pickedNations.mine) < 0) pickedNations.mine = Sim.FRONTS[front].west[0];
+    if (!Sim.foesOf(pickedNations.mine, front).includes(pickedNations.foe)) pickedNations.foe = Sim.foesOf(pickedNations.mine, front)[0];
+    mySeat = mySide = pickedSide();
+    storePickedNations();
+    return true;
+  }
+  function pickNation(which, value) {
+    const before = { front: pickedNations.front, side: pickedSide() };
+    if (which === 'front') {
+      if (!setPickedFront(value)) return;
+    } else if (which === 'month') {
+      const month = Sim.monthFrom(value); if (!month) return;
+      pickedNations.month = month;
+      if (battle) battle.month = month;
+      if (sim) sim.month = month;
+    } else if (which === 'mine') {
+      if (Sim.sideOnFront(pickedNations.front, value) < 0) return;
+      pickedNations.mine = value;
+      if (!Sim.foesOf(value, pickedNations.front).includes(pickedNations.foe)) pickedNations.foe = Sim.foesOf(value, pickedNations.front)[0];
+    } else if (Sim.foesOf(pickedNations.mine, pickedNations.front).includes(value)) pickedNations.foe = value;
     else return;
     storePickedNations();
-    Analytics.capture('nation picked', { which, nation, mine: pickedNations.mine, foe: pickedNations.foe, front: Sim.frontOf(pickedNations.mine, pickedNations.foe) });
+    Analytics.capture(which === 'front' ? 'front picked' : which === 'month' ? 'month picked' : 'nation picked', { which, value, mine: pickedNations.mine, foe: pickedNations.foe, front: pickedNations.front, month: pickedNations.month });
+    if (!networkGame && !lobbyRoom && (before.front !== pickedNations.front || before.side !== pickedSide())) {
+      mySeat = mySide = pickedSide();
+      newGame(mapSeed); setPaused(true);
+    }
     refreshNations();
   }
 
@@ -3295,13 +3466,25 @@
     return choices.map(nation => '<button type="button" class="flagBtn" data-' + dataName + '="' + nation + '" aria-pressed="' + (nation === chosen) + '" data-tip="' + nationName(nation) + '">' +
       flagTag(nation) + '<span>' + nationName(nation) + '</span></button>').join('');
   }
+  // The fronts as a row of buttons, the chosen one pressed.
+  function frontButtons(chosen, dataName) {
+    return Sim.FRONT_ORDER.map(front => '<button type="button" class="frontBtn" data-' + dataName + '="' + front + '" aria-pressed="' + (front === chosen) + '" data-tip="' + escapeText(Sim.FRONTS[front].about) + '">' +
+      '<b>' + frontName(front) + '</b><span>' + Sim.nationsOnFront(front).map(nationName).join(', ') + '</span></button>').join('');
+  }
+  const monthOptions = chosen => Sim.MONTHS.map((name, i) => '<option value="' + (i + 1) + '"' + (i + 1 === chosen ? ' selected' : '') + '>' + name + '</option>').join('');
+  const seasonText = month => month ? 'Season: ' + Sim.seasonOf(month) + '. Snow, rain and mud are coming; for now the time of year changes nothing.' : '';
 
-  // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster.
+  // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster, and the colours.
   function refreshNations() {
-    const ours = nationOf(mySide), theirs = nationOf(enemySide());
-    if ($('ngMine')) $('ngMine').innerHTML = nationButtons(Sim.NATION_ORDER, pickedNations.mine, 'mine');
-    if ($('ngFoe')) $('ngFoe').innerHTML = nationButtons(Sim.foesOf(pickedNations.mine), pickedNations.foe, 'foe');
-    if ($('ngFront')) $('ngFront').textContent = frontName(pickedNations.mine, pickedNations.foe) + ': ' + nationName(pickedNations.mine) + ' against ' + nationName(pickedNations.foe) + '. Only nations that fought each other in the Great War can meet.';
+    applyNationColours();
+    const ours = nationOf(mySide), theirs = nationOf(enemySide()), picked = pickedNations, side = pickedSide();
+    if ($('ngFronts')) $('ngFronts').innerHTML = frontButtons(picked.front, 'front');
+    if ($('ngFrontAbout')) $('ngFrontAbout').textContent = Sim.FRONTS[picked.front].about;
+    if ($('ngMonth') && document.activeElement !== $('ngMonth')) $('ngMonth').innerHTML = monthOptions(picked.month);
+    if ($('ngSeason')) $('ngSeason').textContent = seasonText(picked.month);
+    if ($('ngMine')) $('ngMine').innerHTML = nationButtons(Sim.nationsOnFront(picked.front), picked.mine, 'mine');
+    if ($('ngFoe')) $('ngFoe').innerHTML = nationButtons(Sim.foesOf(picked.mine, picked.front), picked.foe, 'foe');
+    if ($('ngFront')) $('ngFront').textContent = nationName(picked.mine) + ' against ' + nationName(picked.foe) + '. ' + nationName(picked.mine) + ' held the ' + (side ? 'east' : 'west') + ' of the ' + frontName(picked.front) + ', so you fight from the ' + (side ? 'east' : 'west') + ' edge of the map.';
     for (const [id, nation] of [['myFlag', ours], ['enemyFlag', theirs]]) {
       const el = $(id); if (!el) continue;
       const url = flagUrl(nation);
@@ -3310,8 +3493,11 @@
     }
     if ($('rosterFlag')) { const url = flagUrl(ours); if ($('rosterFlag').getAttribute('src') !== url) $('rosterFlag').setAttribute('src', url); $('rosterFlag').alt = 'Flag of ' + nationName(ours); }
     document.querySelectorAll('.frontText').forEach(el => { el.textContent = battleFront(); });
+    if ($('introHead')) $('introHead').textContent = 'You command the ' + nationAdjective(ours) + ' armies. Destroy the ' + nationAdjective(theirs) + ' ones.';
   }
 
+  $('ngFronts').addEventListener('click', e => { const button = e.target.closest('[data-front]'); if (button) pickNation('front', button.dataset.front); });
+  $('ngMonth').addEventListener('change', e => pickNation('month', e.target.value));
   $('ngMine').addEventListener('click', e => { const button = e.target.closest('[data-mine]'); if (button) pickNation('mine', button.dataset.mine); });
   $('ngFoe').addEventListener('click', e => { const button = e.target.closest('[data-foe]'); if (button) pickNation('foe', button.dataset.foe); });
   // The winner's flag beside the end card's title (none for mutual ruin or a battle that was lost to the network).
@@ -3336,26 +3522,30 @@
     return number >= 1 && number <= MAX_SEED ? number : null;
   }
   const seedFromAddress = readSeed(new URLSearchParams(location.search).get('seed'));
+  // ?front=eastern in the address (a shared map link) picks that front, since a seed makes a different map on each front.
+  const frontFromAddress = Sim.frontFrom(new URLSearchParams(location.search).get('front'));
+  if (frontFromAddress && frontFromAddress !== pickedNations.front) setPickedFront(frontFromAddress);
 
   function loadSavedMaps() {
     try {
       const list = JSON.parse(localStorage.getItem(SAVED_MAPS_KEY) || '[]');
-      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0 })) : [];
+      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0, front: Sim.frontFrom(entry.front) })) : [];
     } catch (err) { return []; }
   }
   function storeSavedMaps(list) {
     try { localStorage.setItem(SAVED_MAPS_KEY, JSON.stringify(list.slice(0, MAX_SAVED_MAPS))); return true; } catch (err) { return false; }
   }
-  // Saving a map that is already saved renames it and moves it to the top.
+  // Saving a map that is already saved renames it and moves it to the top. A map is its seed on its front: the front
+  // is kept with it (maps saved before fronts existed have none and open on the front picked).
   function saveMap(seed, name) {
     const list = loadSavedMaps().filter(entry => entry.seed !== seed);
-    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now() });
+    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now(), front: sim && sim.front || null });
     return storeSavedMaps(list);
   }
   function forgetMap(seed) { return storeSavedMaps(loadSavedMaps().filter(entry => entry.seed !== seed)); }
   function savedMap(seed) { return loadSavedMaps().find(entry => entry.seed === seed) || null; }
   function mapName(seed) { const saved = savedMap(seed); return saved && saved.name ? saved.name : ''; }
-  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); url.hash = ''; return url.href; }
+  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); if (sim && sim.front) url.searchParams.set('front', sim.front); else url.searchParams.delete('front'); url.hash = ''; return url.href; }
 
   // Everywhere the current map's seed is shown: the map's version tag, the More menu, the quick start and the end card.
   function refreshMapSeed() {
@@ -3376,7 +3566,7 @@
     $('ngSavedNone').hidden = list.length > 0;
     el.innerHTML = list.map(entry => '<li data-seed="' + entry.seed + '"' + (entry.seed === mapSeed ? ' class="on"' : '') + '>' +
       '<button type="button" class="pick" data-tip="Show this map behind the card. Fight on this map starts it.">' +
-      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + '</span></button>' +
+      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + (entry.front ? ' · ' + frontName(entry.front) : '') + '</span></button>' +
       '<button type="button" class="forget" aria-label="Delete saved map ' + entry.seed + '" data-tip="Delete this saved map. The map itself is not lost: its seed still makes it.">✕</button></li>').join('');
   }
 
@@ -3442,7 +3632,12 @@
     const row = e.target.closest('li[data-seed]'); if (!row) return;
     const seed = Number(row.dataset.seed);
     if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
-    if (e.target.closest('.pick')) { seedSource = 'saved'; Analytics.capture('saved map picked', { seed }); showMap(seed); }
+    if (e.target.closest('.pick')) {
+      seedSource = 'saved'; Analytics.capture('saved map picked', { seed });
+      const saved = savedMap(seed);
+      if (saved && saved.front && saved.front !== pickedNations.front) { setPickedFront(saved.front); $('ngError').textContent = ''; newGame(seed); setPaused(true); }
+      else showMap(seed);
+    }
   });
   $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
   $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });
@@ -4078,9 +4273,10 @@
   const saveName = name => { try { localStorage.setItem(PLAYER_NAME_KEY, name); } catch (err) { /* private browsing: the name is just not kept */ } };
   const lobbyError = text => { $('lbError').textContent = text || ''; };
   const lobbyStatus = text => { $('lbStatus').textContent = text || ''; };
-  const SIDE_NAME = ['West (blue)', 'East (red)'];
+  const SIDE_NAME = ['West', 'East'];
   // The room's nations, [west, east]: the host's pick, or the usual pair from a server that does not know nations yet.
-  const roomNations = message => Sim.nationsFrom(message && message.nations) || Sim.DEFAULT_NATIONS.slice();
+  const roomNations = message => Sim.nationsFrom(message && message.nations, message && message.front) || Sim.frontNations(Sim.frontFrom(message && message.front)) || Sim.DEFAULT_NATIONS.slice();
+  const roomFront = room => Sim.frontFrom(room && room.front) || Sim.frontOf(networkNations[0], networkNations[1]) || Sim.DEFAULT_FRONT;
 
   // inviteCode: the room code from an invite link, or null to make a new room.
   // noRejoin: do not try to take back a seat this browser had in that room (it was just tried).
@@ -4114,7 +4310,7 @@
     $('lbGo').disabled = true;
     if (!await connectFromLobby()) { $('lbGo').disabled = false; return; }
     lobbyStatus(joiningCode ? 'Joining…' : 'Making the room…');
-    if (joiningCode) Net.joinRoom(joiningCode, name); else Net.createRoom(name, { seed: mapSeed, speed: 1 });
+    if (joiningCode) Net.joinRoom(joiningCode, name); else Net.createRoom(name, { seed: mapSeed, speed: 1, front: pickedNations.front, month: pickedNations.month, nations: pickedSide() ? [pickedNations.foe, pickedNations.mine] : [pickedNations.mine, pickedNations.foe] });
   }
   // Connects for the lobby card, waking a sleeping server on the way. Says what went wrong and returns false if it could not.
   async function connectFromLobby() {
@@ -4190,7 +4386,7 @@
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     $('lobby').hidden = true; showRoom(false);
     dropRoomFromAddress();
-    if (mySide !== addressSide) { mySeat = addressSide; mySide = addressSide; newGame(mapSeed); }
+    if (mySide !== pickedSide() || sim.front !== pickedNations.front) { mySeat = pickedSide(); mySide = mySeat; newGame(mapSeed); }
     openNewGame();
   }
   // Once in a room (or out of it), a reload should not join it again: ?room= leaves the address (?server= stays).
@@ -4234,10 +4430,13 @@
     $('lbPointsNote').textContent = room.seats.length > 2 ? (room.points === 'separate' ? 'Each commander earns an even share of the side\'s points and spends only their own.' : 'Teammates share one purse of points.') : 'Points matter when a side has more than one commander.';
     $('lbTwoSeats').hidden = room.seats.length !== 2;
     $('lbHost').hidden = !host;
-    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · ' + nationName(networkNations[0]) + ' against ' + nationName(networkNations[1]) + ' (' + battleFront() + ') · the host picks the map, the speed, the nations and the sides';
-    $('lbWest').innerHTML = nationButtons(Sim.NATION_ORDER, networkNations[0], 'lbwest');
-    $('lbEast').innerHTML = nationButtons(Sim.foesOf(networkNations[0]), networkNations[1], 'lbeast');
-    $('lbFront').textContent = battleFront() + ': ' + nationName(networkNations[0]) + ' (west) against ' + nationName(networkNations[1]) + ' (east).';
+    const front = roomFront(room), when = Sim.monthFrom(room.month) ? ', ' + monthName(Sim.monthFrom(room.month)) : '';
+    $('lbSettings').textContent = host ? '' : 'Map ' + room.seed + ' · speed ' + speedLabel(room.speed) + ' · ' + frontName(front) + when + ' · ' + nationName(networkNations[0]) + ' against ' + nationName(networkNations[1]) + ' · the host picks the front, the month, the map, the speed, the nations and the sides';
+    $('lbFronts').innerHTML = frontButtons(front, 'lbfront');
+    if (document.activeElement !== $('lbMonth')) $('lbMonth').innerHTML = monthOptions(Sim.monthFrom(room.month) || Sim.DEFAULT_MONTH);
+    $('lbWest').innerHTML = nationButtons(Sim.FRONTS[front].west, networkNations[0], 'lbwest');
+    $('lbEast').innerHTML = nationButtons(Sim.foesOf(networkNations[0], front), networkNations[1], 'lbeast');
+    $('lbFront').textContent = frontName(front) + when + ': ' + nationName(networkNations[0]) + ' (west) against ' + nationName(networkNations[1]) + ' (east). ' + Sim.FRONTS[front].about;
     refreshNations();
     $('lbSeed').textContent = room.seed;
     document.querySelectorAll('[data-lbspeed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.lbspeed) === room.speed));
@@ -4255,8 +4454,8 @@
       : room.seats.some(seat => seat.kind === 'person' && !seat.ready) ? 'The battle starts when everyone is ready.' : '';
     if (room.state === 'lobby') lobbyStatus(seated ? waiting : 'You will watch the ' + (me && me.watch === 1 ? 'east' : 'west') + ' side. Sit in an empty seat to fight instead.');
     // Everyone looks at the room's map behind the card, from the side each will fight for (or watch).
-    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : me && me.watch === 1 ? 1 : me ? 0 : addressSide;
-    if (room.seed !== mapSeed || side !== mySide) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
+    const mySeatNow = room.seats.find(seat => seat.kind === 'person' && seat.player === myPlayerId), side = mySeatNow ? mySeatNow.side : me && me.watch === 1 ? 1 : me ? 0 : pickedSide();
+    if (room.seed !== mapSeed || side !== mySide || (sim && sim.front) !== Sim.frontFrom(room.front)) { mySeat = side; mySide = side; newGame(room.seed); setPaused(true); }
   }
   const speedLabel = speed => (speed === 0.5 ? '½' : speed) + '×';
 
@@ -4296,20 +4495,20 @@
     const wasReconnecting = !!reconnecting;
     networkEnded = false; reconnecting = null; rejoining = null; claimLater = false;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear();
-    networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points };
+    networkSetup = { seats: (message.seats || []).map(entry => ({ side: entry.side })), points: message.points, front: Sim.frontFrom(message.front), month: Sim.monthFrom(message.month) };
     networkNations = roomNations(message);
-    newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points });
+    newGame(seed, { seat, side, seats: networkSetup.seats, points: networkSetup.points, front: networkSetup.front, month: networkSetup.month });
     easeReset();
     started = true; introSeen = true;
     matchRules = message.rules || null;
     takeMatch(message.match || { speed: message.speed, paused: false, pausesLeft: [], missing: [] });
     clearInterval(matchTicker); matchTicker = setInterval(tickMatch, 500);
-    if (watching) toast('You are watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side: you see what its commanders see. After the battle you see everything.', side === 0 ? 'blue' : 'red');
+    if (watching) toast('You are watching the ' + (side === 0 ? 'west' : 'east') + ' side: you see what its commanders see. After the battle you see everything.', side === 0 ? 'blue' : 'red');
     else if (message.rejoined) toast(wasReconnecting ? 'Connected again: you have your army back.' : 'You are back in the battle.', side === 0 ? 'blue' : 'red');
     else {
       const opponents = (message.seats || []).filter(other => other.side !== side).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
       const teammates = (message.seats || []).filter(other => other.side === side && other.seat !== seat).map(other => other.kind === 'computer' ? 'the computer' : other.name).filter(Boolean);
-      toast('The battle has begun. You command the ' + (side === 0 ? 'west (blue)' : 'east (red)') + (teammates.length ? ' with ' + escapeText(teammates.join(' and ')) : '') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.' +
+      toast('The battle has begun. You command the ' + (side === 0 ? 'west' : 'east') + (teammates.length ? ' with ' + escapeText(teammates.join(' and ')) : '') + (opponents.length ? ' against ' + escapeText(opponents.join(' and ')) : '') + '.' +
         (teammates.length ? ' You order only your own units; your allies\' are shown a shade lighter, with their names.' : ''), side === 0 ? 'blue' : 'red');
     }
     refreshBar(); refreshBanner(); canvas.focus();
@@ -4402,7 +4601,7 @@
     if (lobbyRoom) forgetRoom(lobbyRoom.code);
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* nothing kept */ }
     networkGame = false; networkEnded = false; reconnecting = null; matchState = null; clearInterval(matchTicker); hidePrompt();
-    mySeat = addressSide; mySide = addressSide; watching = false; networkSetup = null; networkNations = null;
+    mySeat = pickedSide(); mySide = mySeat; watching = false; networkSetup = null; networkNations = null;
     lobbyRoom = null; myPlayerId = null;
     ordersWaiting.clear(); answeredSince.clear(); attackWanted.clear(); easeReset();
     paused = true; $('endSame').hidden = false;
@@ -4562,9 +4761,9 @@
   Net.on.watching = side => {
     if (!networkGame || !watching || networkEnded || !networkSetup) return;
     mySide = side;
-    newGame(mapSeed, { seat: null, side, seats: networkSetup.seats, points: networkSetup.points });
+    newGame(mapSeed, { seat: null, side, seats: networkSetup.seats, points: networkSetup.points, front: networkSetup.front, month: networkSetup.month });
     easeReset(); hidePrompt(); refreshPrompt(); refreshBar(); refreshBanner();
-    toast('Now watching the ' + (side === 0 ? 'west (blue)' : 'east (red)') + ' side.', side === 0 ? 'blue' : 'red');
+    toast('Now watching the ' + (side === 0 ? 'west' : 'east') + ' side.', side === 0 ? 'blue' : 'red');
   };
   Net.on.match = message => {
     if (!networkGame || networkEnded) return;
@@ -4606,9 +4805,12 @@
   // Host: the west's nation, then the east's from the nations the west fought (the server checks the pair again).
   $('lbWest').addEventListener('click', e => {
     const button = e.target.closest('[data-lbwest]'); if (!button || !lobbyRoom) return;
-    const west = button.dataset.lbwest, east = Sim.canFight(west, networkNations[1]) ? networkNations[1] : Sim.foesOf(west)[0];
+    const front = roomFront(lobbyRoom), west = button.dataset.lbwest, east = Sim.foesOf(west, front).includes(networkNations[1]) ? networkNations[1] : Sim.foesOf(west, front)[0];
     Net.setSettings({ nations: [west, east] });
   });
+  // Host: the front first (its usual pair of nations comes with it), and the time of year.
+  $('lbFronts').addEventListener('click', e => { const button = e.target.closest('[data-lbfront]'); if (button && lobbyRoom) Net.setSettings({ front: button.dataset.lbfront, nations: Sim.frontNations(button.dataset.lbfront) }); });
+  $('lbMonth').addEventListener('change', e => { if (lobbyRoom) Net.setSettings({ month: Number(e.target.value) }); });
   $('lbEast').addEventListener('click', e => { const button = e.target.closest('[data-lbeast]'); if (button && lobbyRoom) Net.setSettings({ nations: [networkNations[0], button.dataset.lbeast] }); });
   $('lbBack').addEventListener('click', leaveLobby);
   $('lbReady').addEventListener('click', () => { const me = lobbyRoom && lobbyRoom.players.find(player => player.id === myPlayerId); Net.setReady(!(me && me.ready)); });
@@ -5038,7 +5240,7 @@
   new ResizeObserver(() => { resize(); if (sim) draw(performance.now()); }).observe(canvas);   // redraw at once: resizing wipes the canvas
   seedSource = seedFromAddress ? 'link' : 'random';
   resize(); newGame(seedFromAddress || randomSeed()); openNewGame();
-  Analytics.capture('game opened', { from_invite: !!Net.roomFromAddress(), seed_in_address: !!seedFromAddress, east_side: addressSide === 1 });
+  Analytics.capture('game opened', { from_invite: !!Net.roomFromAddress(), seed_in_address: !!seedFromAddress, east_side: mySide === 1 });
   Analytics.refreshNotice(); Analytics.sendOnLeaving();
   startFromAddress();     // an invite link (?room=CODE), or a reload in the middle of a network battle (ui/lobby.js)
   requestAnimationFrame(frame);

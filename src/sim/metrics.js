@@ -83,6 +83,9 @@
       totals[name + '_points_earned'] = pointsEarned(sim, index);
       if (tracker) totals[name + '_dig_ins'] = tracker.digIns[index];
     });
+    // (12-19) The front and month: a seed makes a different map on each front, so the heat-map viewer needs the front.
+    if (sim.front) totals.front = sim.front;
+    if (sim.month) totals.month = sim.month;
     if (tracker) {
       const held = tracker.railSeconds, all = held[0] + held[1] + held[2];
       totals.railway_west_share = all ? round(held[0] / all * 100) / 100 : 0;

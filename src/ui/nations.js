@@ -45,35 +45,113 @@
     return flagImages[nation].complete && flagImages[nation].naturalWidth ? flagImages[nation] : null;
   }
 
-  // The player's own pick for single player: their nation and the enemy's. A foe they never fought is put right.
+  // (Brian 12-19) Each nation's colours on the map: the primary colour, and an alternate so that two commanders of
+  // the same nation (teammates in a network battle) can be told apart. Picked so that any two nations that face each
+  // other on some front differ at a glance on the green map: Britain red, France and Italy blue, Russia teal against
+  // Germany's field grey and Austria-Hungary's Habsburg black and gold.
+  const NATION_COLOURS = {
+    britain: { primary: '#b52a25', alt: '#e8873a' },
+    france: { primary: '#2552b0', alt: '#7fb2ea' },
+    russia: { primary: '#2a6f88', alt: '#7fd0c8' },
+    italy: { primary: '#2f86d6', alt: '#8fd6f0' },
+    germany: { primary: '#3c434d', alt: '#9aa3ae' },
+    austria: { primary: '#1f1d1a', alt: '#e0b030' },
+  };
+  const nationColours = nation => NATION_COLOURS[nation] || NATION_COLOURS.britain;
+  // A colour faded toward grey, for the fallen.
+  function fadedColour(hex) {
+    const value = parseInt(hex.slice(1), 16), grey = 120, mix = channel => Math.round(channel * 0.45 + grey * 0.55);
+    return 'rgb(' + mix(value >> 16 & 255) + ',' + mix(value >> 8 & 255) + ',' + mix(value & 255) + ')';
+  }
+  // The colours every drawing reads (COLOURS in ui/begin.js) follow the nations of this battle.
+  function applyNationColours() {
+    for (const side of [0, 1]) {
+      const colours = nationColours(nationOf(side));
+      COLOURS.side[side] = colours.primary; COLOURS.ally[side] = colours.alt; COLOURS.dead[side] = fadedColour(colours.primary);
+    }
+    const root = document.documentElement.style;
+    root.setProperty('--blue', nationColours(nationOf(mySide)).alt);
+    root.setProperty('--mineBar', nationColours(nationOf(mySide)).alt); root.setProperty('--foeBar', nationColours(nationOf(enemySide())).alt);
+  }
+  // An army's colour: your own in your nation's primary colour, a teammate's in its alternate. On a side you do not
+  // command (or watch), its first commander's units are primary and any other commander's alternate.
+  function armyColour(army) {
+    if (army.side === mySide && !watching) return mine(army) ? COLOURS.side[army.side] : COLOURS.ally[army.side];
+    return army.seat == null || army.seat === Sim.firstSeat(sim, army.side) ? COLOURS.side[army.side] : COLOURS.ally[army.side];
+  }
+
+  // (Brian 12-19) A new battle is set up in order: the front, then the time of year, then the nations (only those
+  // that fought on that front; each stands on the side of the map it held there), then the map. The player's pick
+  // for single player is kept in this browser.
   function loadPickedNations() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(NATIONS_KEY) || 'null'); } catch (err) { saved = null; }
-    const mine = saved && Sim.NATIONS[saved.mine] ? saved.mine : Sim.DEFAULT_NATIONS[0];
-    const foe = saved && Sim.canFight(mine, saved.foe) ? saved.foe : Sim.foesOf(mine)[0];
-    return { mine, foe };
+    saved = saved || {};
+    const front = Sim.frontFrom(saved.front) || (Sim.NATIONS[saved.mine] && Sim.canFight(saved.mine, saved.foe) ? Sim.frontOf(saved.mine, saved.foe) : null) || Sim.DEFAULT_FRONT;
+    const mine = Sim.sideOnFront(front, saved.mine) >= 0 ? saved.mine : Sim.FRONTS[front].west[0];
+    const foe = Sim.foesOf(mine, front).includes(saved.foe) ? saved.foe : Sim.foesOf(mine, front)[0];
+    return { front, mine, foe, month: Sim.monthFrom(saved.month) || Sim.DEFAULT_MONTH };
   }
   let pickedNations = loadPickedNations();
   let networkNations = null;    // [west, east] of the room or network battle this page is in, as the server sent them
   function storePickedNations() { try { localStorage.setItem(NATIONS_KEY, JSON.stringify(pickedNations)); } catch (err) { /* private browsing: the pick lasts until the page closes */ } }
+  // The side of the map the player's own nation holds on the picked front: 0 west, 1 east.
+  const pickedSide = () => Sim.sideOnFront(pickedNations.front, pickedNations.mine) === 1 ? 1 : 0;
+  mySeat = mySide = pickedSide();
+
+  // The front and month the battle on this page is made with (Sim.create): the room's in Play a friend, else the pick.
+  function battleSetup() {
+    const room = networkSetup || lobbyRoom;
+    if (room) return { front: Sim.frontFrom(room.front), month: Sim.monthFrom(room.month) };
+    return { front: pickedNations.front, month: pickedNations.month };
+  }
 
   // The nation a side fights for, in this page's battle.
   function nationOf(side) {
     if (networkNations) return networkNations[side === 1 ? 1 : 0];
     return side === mySide ? pickedNations.mine : pickedNations.foe;
   }
-  const frontName = (nation, other) => Sim.FRONTS[Sim.frontOf(nation, other)] || '';
-  const battleFront = () => frontName(nationOf(0), nationOf(1));
+  const frontName = front => Sim.FRONTS[front] ? Sim.FRONTS[front].name : '';
+  const monthName = month => Sim.MONTHS[month - 1] || '';
+  // "Western Front, July 1916"-style text for the battle on this page (no year: only the month is chosen).
+  function battleFront() {
+    const front = sim && sim.front || Sim.frontOf(nationOf(0), nationOf(1));
+    return frontName(front) + (sim && sim.month ? ', ' + monthName(sim.month) : '');
+  }
 
-  function pickNation(which, nation) {
-    if (which === 'mine') {
-      if (!Sim.NATIONS[nation]) return;
-      pickedNations.mine = nation;
-      if (!Sim.canFight(nation, pickedNations.foe)) pickedNations.foe = Sim.foesOf(nation)[0];
-    } else if (Sim.canFight(pickedNations.mine, nation)) pickedNations.foe = nation;
+  // Changing the front or a nation can change the ground or the side the player fights from: the map behind the card
+  // is made again (same seed). The month changes nothing on the map.
+  // Puts the front right in the pick, keeping the player's nations where they fought there.
+  function setPickedFront(front) {
+    if (!Sim.FRONTS[front]) return false;
+    pickedNations.front = front;
+    if (Sim.sideOnFront(front, pickedNations.mine) < 0) pickedNations.mine = Sim.FRONTS[front].west[0];
+    if (!Sim.foesOf(pickedNations.mine, front).includes(pickedNations.foe)) pickedNations.foe = Sim.foesOf(pickedNations.mine, front)[0];
+    mySeat = mySide = pickedSide();
+    storePickedNations();
+    return true;
+  }
+  function pickNation(which, value) {
+    const before = { front: pickedNations.front, side: pickedSide() };
+    if (which === 'front') {
+      if (!setPickedFront(value)) return;
+    } else if (which === 'month') {
+      const month = Sim.monthFrom(value); if (!month) return;
+      pickedNations.month = month;
+      if (battle) battle.month = month;
+      if (sim) sim.month = month;
+    } else if (which === 'mine') {
+      if (Sim.sideOnFront(pickedNations.front, value) < 0) return;
+      pickedNations.mine = value;
+      if (!Sim.foesOf(value, pickedNations.front).includes(pickedNations.foe)) pickedNations.foe = Sim.foesOf(value, pickedNations.front)[0];
+    } else if (Sim.foesOf(pickedNations.mine, pickedNations.front).includes(value)) pickedNations.foe = value;
     else return;
     storePickedNations();
-    Analytics.capture('nation picked', { which, nation, mine: pickedNations.mine, foe: pickedNations.foe, front: Sim.frontOf(pickedNations.mine, pickedNations.foe) });
+    Analytics.capture(which === 'front' ? 'front picked' : which === 'month' ? 'month picked' : 'nation picked', { which, value, mine: pickedNations.mine, foe: pickedNations.foe, front: pickedNations.front, month: pickedNations.month });
+    if (!networkGame && !lobbyRoom && (before.front !== pickedNations.front || before.side !== pickedSide())) {
+      mySeat = mySide = pickedSide();
+      newGame(mapSeed); setPaused(true);
+    }
     refreshNations();
   }
 
@@ -82,13 +160,25 @@
     return choices.map(nation => '<button type="button" class="flagBtn" data-' + dataName + '="' + nation + '" aria-pressed="' + (nation === chosen) + '" data-tip="' + nationName(nation) + '">' +
       flagTag(nation) + '<span>' + nationName(nation) + '</span></button>').join('');
   }
+  // The fronts as a row of buttons, the chosen one pressed.
+  function frontButtons(chosen, dataName) {
+    return Sim.FRONT_ORDER.map(front => '<button type="button" class="frontBtn" data-' + dataName + '="' + front + '" aria-pressed="' + (front === chosen) + '" data-tip="' + escapeText(Sim.FRONTS[front].about) + '">' +
+      '<b>' + frontName(front) + '</b><span>' + Sim.nationsOnFront(front).map(nationName).join(', ') + '</span></button>').join('');
+  }
+  const monthOptions = chosen => Sim.MONTHS.map((name, i) => '<option value="' + (i + 1) + '"' + (i + 1 === chosen ? ' selected' : '') + '>' + name + '</option>').join('');
+  const seasonText = month => month ? 'Season: ' + Sim.seasonOf(month) + '. Snow, rain and mud are coming; for now the time of year changes nothing.' : '';
 
-  // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster.
+  // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster, and the colours.
   function refreshNations() {
-    const ours = nationOf(mySide), theirs = nationOf(enemySide());
-    if ($('ngMine')) $('ngMine').innerHTML = nationButtons(Sim.NATION_ORDER, pickedNations.mine, 'mine');
-    if ($('ngFoe')) $('ngFoe').innerHTML = nationButtons(Sim.foesOf(pickedNations.mine), pickedNations.foe, 'foe');
-    if ($('ngFront')) $('ngFront').textContent = frontName(pickedNations.mine, pickedNations.foe) + ': ' + nationName(pickedNations.mine) + ' against ' + nationName(pickedNations.foe) + '. Only nations that fought each other in the Great War can meet.';
+    applyNationColours();
+    const ours = nationOf(mySide), theirs = nationOf(enemySide()), picked = pickedNations, side = pickedSide();
+    if ($('ngFronts')) $('ngFronts').innerHTML = frontButtons(picked.front, 'front');
+    if ($('ngFrontAbout')) $('ngFrontAbout').textContent = Sim.FRONTS[picked.front].about;
+    if ($('ngMonth') && document.activeElement !== $('ngMonth')) $('ngMonth').innerHTML = monthOptions(picked.month);
+    if ($('ngSeason')) $('ngSeason').textContent = seasonText(picked.month);
+    if ($('ngMine')) $('ngMine').innerHTML = nationButtons(Sim.nationsOnFront(picked.front), picked.mine, 'mine');
+    if ($('ngFoe')) $('ngFoe').innerHTML = nationButtons(Sim.foesOf(picked.mine, picked.front), picked.foe, 'foe');
+    if ($('ngFront')) $('ngFront').textContent = nationName(picked.mine) + ' against ' + nationName(picked.foe) + '. ' + nationName(picked.mine) + ' held the ' + (side ? 'east' : 'west') + ' of the ' + frontName(picked.front) + ', so you fight from the ' + (side ? 'east' : 'west') + ' edge of the map.';
     for (const [id, nation] of [['myFlag', ours], ['enemyFlag', theirs]]) {
       const el = $(id); if (!el) continue;
       const url = flagUrl(nation);
@@ -97,8 +187,11 @@
     }
     if ($('rosterFlag')) { const url = flagUrl(ours); if ($('rosterFlag').getAttribute('src') !== url) $('rosterFlag').setAttribute('src', url); $('rosterFlag').alt = 'Flag of ' + nationName(ours); }
     document.querySelectorAll('.frontText').forEach(el => { el.textContent = battleFront(); });
+    if ($('introHead')) $('introHead').textContent = 'You command the ' + nationAdjective(ours) + ' armies. Destroy the ' + nationAdjective(theirs) + ' ones.';
   }
 
+  $('ngFronts').addEventListener('click', e => { const button = e.target.closest('[data-front]'); if (button) pickNation('front', button.dataset.front); });
+  $('ngMonth').addEventListener('change', e => pickNation('month', e.target.value));
   $('ngMine').addEventListener('click', e => { const button = e.target.closest('[data-mine]'); if (button) pickNation('mine', button.dataset.mine); });
   $('ngFoe').addEventListener('click', e => { const button = e.target.closest('[data-foe]'); if (button) pickNation('foe', button.dataset.foe); });
   // The winner's flag beside the end card's title (none for mutual ruin or a battle that was lost to the network).

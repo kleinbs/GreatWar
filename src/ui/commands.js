@@ -5,6 +5,8 @@
     let centreX = 0, centreY = 0; guns.forEach(gun => { centreX += gun.x; centreY += gun.y; }); centreX /= guns.length; centreY /= guns.length;
     const packing = guns.filter(gun => gun.state !== 'limbered').length;
     for (const gun of guns) sendOrder('gunMove', gun, { x: wx + (gun.x - centreX) * 0.6, y: wy + (gun.y - centreY) * 0.6, deploy });
+    // (12-19) In the mountains batteries keep to the valley floor, roads and mule tracks: say so when sent up a bare slope.
+    if (sim.heightGrid && !Sim.gunGround(sim, wx, wy)) toast('Guns keep to roads and mule tracks in the mountains: ' + (guns.length === 1 ? guns[0].name + ' goes' : 'the batteries go') + ' as near as the roads allow. Engineers can cut a mule track up.');
     if (packing) toast((packing === 1 && guns.length === 1 ? guns[0].name + ' limbers up' : packing + ' batteries limber up') + ' first. That takes ' + C.GUN_TEARDOWN + ' seconds.');
   }
   // foe: the enemy unit that was right clicked, if any; the march becomes an attack on it.

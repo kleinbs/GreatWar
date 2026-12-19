@@ -55,6 +55,7 @@
     ctx.drawImage(terrain.cv, 0, 0, C.W, C.H);
     noteMarks();
     if (marks) ctx.drawImage(marks.cv, 0, 0, C.W, C.H);               // craters sit under the contours so hill heights stay readable
+    drawMarsh();                                                    // marshes (Eastern Front) under the woods
     drawForest();                                                   // woods too: contours run over the trees, as on a staff map
     drawWater();                                                    // rivers and streams
     ctx.lineCap = 'round';
@@ -64,8 +65,18 @@
       ctx.lineWidth = Math.max(heavy ? 2.2 : 1.3, (heavy ? 1.4 : 0.8) / cam.scale);
       ctx.stroke(path);
     });
+    if (terrain.cliffs) { ctx.strokeStyle = 'rgba(40,32,26,0.85)'; ctx.lineWidth = Math.max(1.4, 0.9 / cam.scale); ctx.stroke(terrain.cliffs); }   // (12-19) cliff faces in the mountains
     ctx.fillStyle = 'rgba(62,42,18,0.92)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const textScale = Math.max(1, 1 / cam.scale);
+    for (const pass of terrain.passes || []) {
+      // A pass: two little arcs facing each other, as a staff map marks a saddle, and its height.
+      ctx.strokeStyle = 'rgba(62,42,18,0.92)'; ctx.lineWidth = 2.2 * textScale;
+      ctx.beginPath(); ctx.arc(pass.x - 13 * textScale, pass.y, 9 * textScale, -0.9, 0.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(pass.x + 13 * textScale, pass.y, 9 * textScale, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+      ctx.font = 'italic ' + (15 * textScale) + 'px Georgia, serif';
+      ctx.strokeStyle = 'rgba(214,226,186,0.8)'; ctx.lineWidth = 3.5 * textScale; ctx.lineJoin = 'round';
+      ctx.strokeText('Pass, ' + pass.m + ' m', pass.x, pass.y + 22 * textScale); ctx.fillText('Pass, ' + pass.m + ' m', pass.x, pass.y + 22 * textScale);
+    }
     ctx.font = 'italic ' + (17 * textScale) + 'px Georgia, serif';
     for (const top of terrain.tops) {
       ctx.beginPath(); ctx.moveTo(top.x, top.y - 7 * textScale); ctx.lineTo(top.x + 6 * textScale, top.y + 4 * textScale); ctx.lineTo(top.x - 6 * textScale, top.y + 4 * textScale); ctx.closePath(); ctx.fill();

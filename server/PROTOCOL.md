@@ -76,7 +76,7 @@ left out or null when the player turned statistics off). The server ties its Pos
 
 All settings are optional: `seed` (a whole number from 1; left out = a random one), `speed` (one of
 0.5, 1, 2, 4; default 1), `opponent: "computer"` puts the computer in seat 1 (otherwise seat 1 waits
-for a friend), `points` (`"shared"`, the default, or `"separate"`), `nations` (`[west, east]`, see settings), and `seats`, a whole seat list
+for a friend), `points` (`"shared"`, the default, or `"separate"`), `nations` (`[west, east]`, see settings), `front` and `month` (see settings), and `seats`, a whole seat list
 `[{ "side": 0 }, { "side": 0 }, { "side": 1, "kind": "computer" }]` (2 to `maxSeats` seats, each side at least one;
 `kind` `computer` or left out for an empty seat). The maker is the host and sits in the first empty seat. Answer:
 `joined`, then `lobby`.
@@ -98,7 +98,7 @@ The player takes the first empty seat (a guest: seat 1, east). If there is none 
 ```
 
 Any field may be left out. `points`: `shared` (one purse a side, any commander of it spends it) or `separate` (what a
-side earns is split evenly between its seats; each commander spends only their own: `seatPoints` in the views). `"seed": null` asks for a new random seed. `nations`: `[west, east]`, two of `britain`, `france`, `russia`, `italy`, `germany`, `austria` that fought each other (an Entente nation against a Central Power: `Sim.nationsFrom`); any other pair is ignored. The default is `["britain", "germany"]`. Nations only change flags and names for now. Everyone's ready is cleared.
+side earns is split evenly between its seats; each commander spends only their own: `seatPoints` in the views). `"seed": null` asks for a new random seed. `front`: `"western"`, `"eastern"` or `"italian"`, the front whose ground the map grows (the default: `"western"`, or the front the nations met on); a new front brings its usual pair of nations unless the same message names a pair that fought there. `month`: 1 to 12, the time of year (the default 7; kept for weather to come, it changes nothing yet); anything else is ignored. `nations`: `[west, east]`, two of `britain`, `france`, `russia`, `italy`, `germany`, `austria` that fought each other, each on its own side of the room's front (Western: Britain or France west, Germany east; Eastern: Germany or Austria-Hungary west, Russia east; Italian: Italy, Britain or France west, Austria-Hungary or Germany east: `Sim.nationsFrom(list, front)`); any other pair is ignored. The default is the front's usual pair, `["britain", "germany"]` on the Western Front. The page makes its copy of the map with `Sim.create(seed, { front, month, ... })`, so it must use the room's front. Everyone's ready is cleared.
 
 ### seat (host, lobby only): who sits where
 
@@ -288,7 +288,7 @@ link); never show it. A `joined` answering a `rejoin` has `"rejoined": true`.
 
 ```json
 { "type": "lobby", "code": "K7QF", "state": "lobby", "host": 1, "seed": 123456, "speed": 1, "version": "0.10.0-alpha",
-  "points": "shared", "nations": ["britain", "germany"], "maxSeats": 6, "maxSpectators": 4,
+  "points": "shared", "nations": ["britain", "germany"], "front": "western", "month": 7, "maxSeats": 6, "maxSpectators": 4,
   "seats": [
     { "seat": 0, "side": 0, "kind": "person", "player": 1, "name": "Brian", "ready": true, "connected": true },
     { "seat": 1, "side": 1, "kind": "person", "player": 2, "name": "Anna", "ready": false, "connected": true }
@@ -314,7 +314,7 @@ The battle starts `seconds` after the first; the second means the countdown was 
 ### start
 
 ```json
-{ "type": "start", "seed": 123456, "seat": 1, "side": 1, "watch": null, "points": "shared", "nations": ["britain", "germany"], "speed": 1, "ticksPerSecond": 30, "viewsPerSecond": 10,
+{ "type": "start", "seed": 123456, "seat": 1, "side": 1, "watch": null, "points": "shared", "nations": ["britain", "germany"], "front": "western", "month": 7, "speed": 1, "ticksPerSecond": 30, "viewsPerSecond": 10,
   "version": "0.9.0-alpha", "seats": [ ...as in lobby... ], "rejoined": false, "over": false,
   "rules": { "pauses": 3, "pauseSeconds": 60, "pauseEndableAfter": 15, "speedProposalSeconds": 20, "dropWaitSeconds": 60, "claimWinAfter": 300 },
   "match": { ...the match state, below... } }

@@ -55,7 +55,7 @@ async function run(port) {
       try {
         if (message.type === 'start') {
           player.rules = loadRules(); player.seat = message.seat; player.viewsPerSecond = message.viewsPerSecond;
-          player.copy = player.rules.Sim.create(message.seed);
+          player.copy = player.rules.Sim.create(message.seed, { front: message.front, month: message.month });
         } else if (message.type === 'view' && player.copy) {
           player.views++;
           const text = JSON.stringify(message);

@@ -210,6 +210,61 @@ const Sim = (() => {
     FOREST_SHELL: 0.07,        // a shell burst strips this much thickness at its centre, less towards the edge
     FOREST_CLEAR: 70,          // forests keep this far from roads, the railway, towns and depots
 
+    // Marshes (Brian 2026-12-19: the Eastern Front has marshes). All numbers first guesses.
+    MARSH_ST: 20,              // size of the squares the marsh is kept in
+    MARSH_SLOW: 2.6,           // speed is divided by 1 + this x marsh wetness (full marsh: 28% speed). Roads cross on causeways
+    MARSH_TRENCH: 0.5,         // a trench dug in marsh fills with water: losses up by this x the share of its line in the marsh
+    MARSH_CLEAR: 50,           // marshes keep this far from roads, the railway, towns and depots
+    MARSH_LOW: 0.3,            // ... and lie only on low ground: no marsh above this height
+
+    // (Brian 2026-12-19) Each front grows its own ground. A front with no entry here (the Italian Front, until its
+    // mountains are designed) uses the standard map, as does a battle made with no front at all (the headless checks).
+    // hills: hills a half (mirrored); hillHeight: their height x this; forests: woods a half; forestSize: x their size;
+    // roadsMin, roadsMax: supply roads a battle; extraTowns: pairs of towns added on the roads, one in each half;
+    // cityChance: share of battles with a city; marshes: marshes a half (mirrored); marshSize: x their size.
+    FRONT_LAND: {
+      western: { hills: 2, hillHeight: 0.7, forests: 1, forestSize: 0.6, roadsMin: 2, roadsMax: 3, extraTowns: 3, cityChance: 0.5, marshes: 0, marshSize: 1 },
+      eastern: { hills: 2, hillHeight: 0.8, forests: 4, forestSize: 1.35, roadsMin: 1, roadsMax: 2, extraTowns: 0, cityChance: 0.1, marshes: 2, marshSize: 1 },
+      // (12-19) The Isonzo: two ridges with passes and a river down the valley (sim/mountains.js); fewer, smaller woods, below the rock.
+      italian: { mountains: true, forests: 2, forestSize: 0.8, roadsMin: 1, roadsMax: 3, extraTowns: 0, cityChance: 0.3, marshes: 0, marshSize: 1 },
+    },
+    // (12-19) The Italian Front's mountains (sim/mountains.js). All first guesses from the mountain proposal.
+    RIDGE_X: 0.25,             // each side's ridge spine stands this share of the map in from its own edge ...
+    RIDGE_X_RAND: 0.04,        // ... plus up to this much more
+    RIDGE_LOW: 1.2,            // a ridge summit is this high (a standard hill is 0.65 to 1.05) ...
+    RIDGE_HIGH: 1.8,           // ... up to this
+    RIDGE_CREST: 1.0,          // the unbroken crest between the summits stands about this high
+    RIDGE_WIDTH: 165,          // how far a ridge reaches across, from its crest (the mound's half-width)
+    RIDGE_MOUNDS_MIN: 8,       // mounds along each ridge
+    RIDGE_MOUNDS_MAX: 12,
+    SPURS_MIN: 2,              // shorter, lower arms off each ridge
+    SPURS_MAX: 4,
+    PASSES_MAX: 3,             // passes over each ridge: 1 to this, and never fewer than the roads
+    PASS_HEIGHT: 0.4,          // a pass is a saddle about this high
+    PASS_WIDTH: 120,           // how far along the ridge a pass's notch reaches
+    PASS_APART: 420,           // passes on one ridge are at least this far apart
+    HEIGHT_CELL: 20,           // the grid the mountain heights are stored on
+    MOUNTAIN_GROUND: 0.3,      // above this height is mountain ground (below is the valley floor)
+    ROCK_LINE: 1.0,            // above this height is bare rock
+    CLIFF_SHARE: 0.12,         // the steepest share of mountain ground that is cliff (Brian picked 10 to 15%)
+    CLIFF_CLEAR: 70,           // no cliff this close to a road or the railway
+    CLIFF_MIN_CELLS: 6,        // a scrap of cliff smaller than this many water squares is left out
+    // (12-19) Round one of the mountain rules. All first guesses from the proposal.
+    ROCK_DIG: 3,               // digging in on rock takes this many times as long (42 s, not 14)
+    ROCK_TRENCH_SHELL: 0.5,    // share of the shell losses a trench cut into rock still takes
+    ROCK_TRENCH_WEAR: 0.5,     // ... and of the wear each shell does to it
+    ROCK_SPLINTER: 1.5,        // shell losses to men out of a trench on rock, from rock splinters
+    MULE_TRACK_PACE: 1 / 3,    // engineers cut a road up a mountain slope (a mule track) at this share of the pace (3 a second, not 9)
+    SUPPLY_REACH_SLOPE: 200,   // on a mountain slope an army is supplied only from a road this close ...
+    SUPPLY_REACH_ROCK: 120,    // ... and on rock from one this close (on the valley floor any open way up will do)
+    EYE_HEIGHT: 0.04,          // how far above the ground a man's eye is, in height units, for seeing over a crest
+    CREST_MARGIN: 0.04,        // a crest hides what is behind it only if it stands this much above both ends
+    SIGHT_SNAP: 30,            // what can be seen from a spot is worked out from the nearest point of a grid this fine, and kept
+    SIGHT_CACHE: 1500,         // ... for this many spots at most (then the store starts afresh)
+    GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
+    PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
+    AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
+
     // The railway and the towns. All first guesses.
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
@@ -422,16 +477,42 @@ const Sim = (() => {
   };
   const NATION_ORDER = ['britain', 'germany', 'france', 'austria', 'russia', 'italy'];
   const DEFAULT_NATIONS = ['britain', 'germany'];      // [west, east] when nobody picked
-  // The front where two nations met. Each will get its own ground later; for now every front uses the same map.
+  // (Brian 2026-12-19) A battle is fought on a front, chosen first, and each nation stands on the side of the map it
+  // held there: on the Western Front Britain and France hold the west and Germany the east; on the Eastern Front
+  // Germany and Austria-Hungary hold the west and Russia the east; on the Italian Front Italy (with the British and
+  // French divisions sent in 1917-18) holds the west, Austria-Hungary and Germany the east. Each front grows its own
+  // ground (FRONT_LAND in tuning.js); the Italian Front's mountains are still being designed, so for now it uses the
+  // standard map (no FRONT_LAND entry).
   const FRONTS = {
-    western: 'Western Front', eastern: 'Eastern Front', italian: 'Italian Front',
+    western: { id: 'western', name: 'Western Front', west: ['britain', 'france'], east: ['germany'],
+      about: 'France and Flanders: flat farmland, many villages and roads, few woods.' },
+    eastern: { id: 'eastern', name: 'Eastern Front', west: ['germany', 'austria'], east: ['russia'],
+      about: 'Poland and Galicia: wide, empty country with big forests, marshes and few roads.' },
+    italian: { id: 'italian', name: 'Italian Front', west: ['italy', 'britain', 'france'], east: ['austria', 'germany'],
+      about: 'The Alps and the Isonzo. Mountain ground is still being designed: for now this front uses the standard map.' },
   };
+  const FRONT_ORDER = ['western', 'eastern', 'italian'];
+  const DEFAULT_FRONT = 'western';
+  // The time of year a battle is fought in. It is kept with the battle (sim.month) ready for snow, rain and mud;
+  // it changes nothing yet.
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const DEFAULT_MONTH = 7;
+  const seasonOf = month => ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][(month - 1) % 12] || '';
+  const frontFrom = value => Object.prototype.hasOwnProperty.call(FRONTS, value) ? value : null;
+  const monthFrom = value => Number.isInteger(+value) && +value >= 1 && +value <= 12 && String(value).trim() !== '' ? +value : null;
+  // Which side of the map a nation holds on a front: 0 west, 1 east, -1 if it did not fight there.
+  function sideOnFront(front, nation) {
+    const place = FRONTS[front]; if (!place) return -1;
+    return place.west.includes(nation) ? 0 : place.east.includes(nation) ? 1 : -1;
+  }
+  // Every nation that fought on a front, in the order the game lists them.
+  const nationsOnFront = front => NATION_ORDER.filter(nation => sideOnFront(front, nation) >= 0);
   function canFight(nation, other) {
     const first = NATIONS[nation], second = NATIONS[other];
     return !!(first && second && first.alliance !== second.alliance);
   }
-  // The nations a nation fought, in the order the game lists them.
-  const foesOf = nation => NATION_ORDER.filter(other => canFight(nation, other));
+  // The nations a nation fought, in the order the game lists them; on a front, only those across the map from it there.
+  const foesOf = (nation, front) => NATION_ORDER.filter(other => canFight(nation, other) && (!front || sideOnFront(front, other) === 1 - sideOnFront(front, nation)));
   function frontOf(nation, other) {
     if (!canFight(nation, other)) return null;
     const pair = [nation, other];
@@ -439,11 +520,24 @@ const Sim = (() => {
     if (pair.includes('italy') || pair.includes('austria')) return 'italian';
     return 'western';
   }
-  // [west, east] nation ids, if they are two real nations that fought each other; else null.
-  function nationsFrom(list) {
+  // [west, east] nation ids, if they are two real nations that fought each other, each on its own side of the front
+  // (the front they usually met on when none is given); else null.
+  function nationsFrom(list, front) {
     if (!Array.isArray(list) || list.length !== 2) return null;
     const [west, east] = list.map(String);
-    return canFight(west, east) ? [west, east] : null;
+    if (!canFight(west, east)) return null;
+    const where = frontFrom(front) || frontOf(west, east);
+    return sideOnFront(where, west) === 0 && sideOnFront(where, east) === 1 ? [west, east] : null;
+  }
+  // The usual pair on a front: its first nation in the west against its first in the east.
+  const frontNations = front => FRONTS[front] ? [FRONTS[front].west[0], FRONTS[front].east[0]] : DEFAULT_NATIONS.slice();
+  // A whole battle setup put right: { front, nations: [west, east], month }. Anything missing or wrong falls back:
+  // the front to the one the nations met on, the nations to the front's usual pair, the month to July.
+  function battleFrom(wanted) {
+    wanted = wanted || {};
+    const asked = Array.isArray(wanted.nations) && wanted.nations.length === 2 ? wanted.nations.map(String) : null;
+    const front = frontFrom(wanted.front) || (asked && canFight(asked[0], asked[1]) ? frontOf(asked[0], asked[1]) : null) || DEFAULT_FRONT;
+    return { front, nations: nationsFrom(asked, front) || frontNations(front), month: monthFrom(wanted.month) || DEFAULT_MONTH };
   }
   // FILE sim/setup.js : random numbers, small maths helpers, making armies, and create() which lays out a new battle.
   const ordinal = number => number + (number % 100 >= 11 && number % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][number % 10] || 'th');
@@ -504,8 +598,17 @@ const Sim = (() => {
     if (inset < 200) { army.entering = true; const x = fromOwnEdge(320); army.order = { x, y: roadY(road, x), entrench: false, path: [{ x, y: roadY(road, x) }] }; }
   }
 
+  // The ground a battle grows: the front's FRONT_LAND (tuning.js), or the standard map for a battle made with no front. The standard values are the plain C numbers, so a
+  // battle made without a front is exactly the map it always was.
+  function landOf(front) {
+    const standard = { hills: C.HILLS, hillHeight: 1, forests: C.FORESTS, forestSize: 1, roadsMin: 1, roadsMax: C.ROADS, extraTowns: 0, cityChance: C.CITY_CHANCE, marshes: 0, marshSize: 1, mountains: false };
+    return Object.assign(standard, front && C.FRONT_LAND[front] || {}, { front: front && C.FRONT_LAND[front] ? front : null });
+  }
+
   // options (all optional): seats, a list of { side } (the default is two seats, one a side; see sim/seats.js);
-  // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own).
+  // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own);
+  // front, 'western' | 'eastern' | 'italian' (sim/nations.js), the ground the map grows (none: the standard map);
+  // month, 1 to 12, the time of year (kept for weather to come; it changes nothing yet).
   function create(seed, options) {
     options = options || {};
     const sim = {
@@ -515,8 +618,10 @@ const Sim = (() => {
       guns: [], shells: [], impacts: [], points: [0, 0], gunsBought: [0, 0], gunKills: [0, 0],
       planes: [], planesBought: [0, 0], armyCount: [0, 0], armiesBought: [0, 0], works: [], nextWork: 1,
       plans: [], planEnd: [-999, -999], planWon: [false, false], reports: [], convoys: [],
-      lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true
+      lanes: [], breaks: [], nextLane: 1, nextBreak: 1, engCount: [0, 0], engBought: [0, 0], netDirty: true,
+      front: frontFrom(options.front), month: monthFrom(options.month)
     };
+    sim.land = landOf(sim.front);
     sim.stats = newStats(sim.points);
     const armySizes = [300, 300, 300, 300];       // every army starts at 3,000 troops
     const rowShares = [0.2, 0.42, 0.62, 0.82];
@@ -525,12 +630,16 @@ const Sim = (() => {
     const ourRows = shuffle(order.slice()), theirRows = shuffle(order.slice());
     armySizes.forEach((size, i) => makeArmy(sim, 0, size, 620 + sim.rand() * 120, C.H * rowShares[ourRows[i]], 0));
     armySizes.forEach((size, i) => makeArmy(sim, 1, size, C.W - 620 - sim.rand() * 120, C.H * rowShares[theirRows[i]], Math.PI));
-    makeHills(sim);
     // One to three supply roads a battle. Each comes on at a random point of the west edge and leaves
     // at a random point of the east edge, kept apart from the other roads at both ends.
-    const roadCount = 1 + Math.floor(sim.rand() * C.ROADS);
+    const rollRoads = () => sim.land.roadsMin + Math.floor(sim.rand() * (sim.land.roadsMax - sim.land.roadsMin + 1));
+    let roadCount;
+    if (sim.land.mountains) { roadCount = rollRoads(); makeRidges(sim, roadCount); }      // the Isonzo: ridges with a pass for every road
+    else { makeHills(sim); roadCount = rollRoads(); }
     const spots = () => { for (;;) { const roadYs = []; for (let i = 0; i < roadCount; i++) roadYs.push(180 + sim.rand() * (C.H - 360)); roadYs.sort((first, second) => first - second); if (roadYs.every((y, i) => !i || y - roadYs[i - 1] >= 320)) return roadYs; } };
-    const west = spots(), east = shuffle(spots());
+    // In the mountains each road comes on level with a pass on its own ridge, so the road search takes it through.
+    const passSpots = side => shuffle(sim.passes.filter(pass => pass.side === side)).slice(0, roadCount).map(pass => clamp(pass.y + (sim.rand() - 0.5) * 80, 180, C.H - 180));
+    const west = sim.land.mountains ? passSpots(0).sort((first, second) => first - second) : spots(), east = sim.land.mountains ? shuffle(passSpots(1)) : shuffle(spots());
     for (let i = 0; i < roadCount; i++) sim.roads.push({ y0: west[i], y1: east[i], cut: [false, false] });
     sim.roadsOpen = [roadCount, roadCount];
     for (const road of sim.roads) layRoad(sim, road);                // each one keeps clear of those laid before it
@@ -542,6 +651,7 @@ const Sim = (() => {
     makeWater(sim, seed);                 // rivers and streams (some battles have none), and bridges where the roads cross
     sim.makingMap = true; makeLanes(sim); makeCityRoads(sim); sim.makingMap = false;
     if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
+    makeMarshes(sim);                     // only on fronts that have them (the Eastern Front)
     makeForests(sim);
     makeBuildings(sim);                   // every town's buildings, so shellfire can bring them down and their ruins give cover
     // Every army starts on a road, in column, the first ones furthest forward.
@@ -626,6 +736,13 @@ const Sim = (() => {
   // One railway runs from the north edge to the south edge down the middle of the map, in a slow curve.
   // Towns stand where it crosses each road, and one more on a road in each side's half.
   const TOWN_NAMES = ['Vaucourt', 'Saint-Aubry', 'Kesselhof', 'Morlaix', 'Brunnweiler', 'Les Ormes', 'Altmuhl'];
+  // (12-19) Each front names its towns and cities after its own country; the standard map keeps the names above.
+  const FRONT_TOWN_NAMES = {
+    western: ['Vaucourt', 'Saint-Aubry', 'Morlaix', 'Les Ormes', 'Hamel', 'Bécourt', 'Fricourt', 'Mametz', 'Courcelette', 'Festubert', 'Givenchy', 'Zonnebeke', 'Passendale', 'Wytschaete'],
+    eastern: ['Gorlice', 'Tarnów', 'Bolimów', 'Łowicz', 'Kraśnik', 'Zamość', 'Kowel', 'Stryj', 'Brzeziny', 'Rawa', 'Sochaczew', 'Baranowicze'],
+    italian: ['Caporetto', 'Tolmino', 'Plava', 'Canale', 'Plezzo', 'Sagrado', 'Gradisca', 'Cormons', 'Doberdò', 'Monfalcone', 'Salcano', 'Selo', 'Ternova', 'Aidussina'],
+  };
+  const FRONT_CITY_NAMES = { western: ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'], eastern: ['Przemyśl', 'Lemberg', 'Brest-Litovsk', 'Łódź'], italian: ['Gorizia', 'Udine', 'Cividale'] };
   function makeRail(sim) {
     const centerX = C.W * (0.46 + sim.rand() * 0.08), swing = 60 + sim.rand() * 90, phase = sim.rand() * 6.28, points = [];
     sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
@@ -633,7 +750,7 @@ const Sim = (() => {
     for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
     sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
     sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
-    const names = TOWN_NAMES.slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
+    const names = (FRONT_TOWN_NAMES[sim.land.front] || TOWN_NAMES).slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
     const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
     for (const road of sim.roads) {
       // Where this road crosses the track.
@@ -643,7 +760,13 @@ const Sim = (() => {
     // A town well inside each side's half, on the road with the most room.
     const road = sim.roads[Math.floor(sim.rand() * sim.roads.length)], offset = C.W * (0.2 + sim.rand() * 0.05);
     addTown(centerX - offset - 250, roadY(road, centerX - offset - 250)); addTown(centerX + offset + 250, roadY(road, centerX + offset + 250));
-    if (sim.cityRoll < C.CITY_CHANCE) makeCity(sim);
+    // (12-19) A front of many villages (the Western Front) adds towns on the roads in pairs, one in each half, at
+    // mirrored distances from the middle so neither side gets more.
+    for (let pair = 0; pair < sim.land.extraTowns; pair++) {
+      const reach = C.W * (0.08 + sim.rand() * 0.3), westRoad = sim.roads[Math.floor(sim.rand() * sim.roads.length)], eastRoad = sim.roads[Math.floor(sim.rand() * sim.roads.length)];
+      addTown(centerX - reach, roadY(westRoad, centerX - reach)); addTown(centerX + reach, roadY(eastRoad, centerX + reach));
+    }
+    if (sim.cityRoll < sim.land.cityChance) makeCity(sim);
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
     const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
     for (let k = 0; k < C.DEPOTS; k++) {
@@ -663,7 +786,8 @@ const Sim = (() => {
     const site = sim.towns.filter(town => town.junction && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
     if (!site) return;
     sim.towns = sim.towns.filter(town => town === site || dist(town.x, town.y, site.x, site.y) > C.CITY_RADIUS + 320);
-    site.city = true; site.name = CITY_NAMES[Math.floor(sim.rand() * CITY_NAMES.length)];
+    const cityNames = FRONT_CITY_NAMES[sim.land.front] || CITY_NAMES;
+    site.city = true; site.name = cityNames[Math.floor(sim.rand() * cityNames.length)];
   }
   // (Brian 12-10) "More roads leading in and out": side roads fan out from the square in every direction but along the
   // main road (which already runs through), each to a main road, side road or town out in the country where one is
@@ -1032,13 +1156,14 @@ const Sim = (() => {
   // Each hill is a smooth mound. Height is 0 on the plain and about 1 on a full hilltop.
   function makeHills(sim) {
     sim.hills = [];
-    for (let i = 0; i < C.HILLS; i++) {
-      const hill = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: 0.65 + sim.rand() * 0.4 };
+    for (let i = 0; i < sim.land.hills; i++) {
+      const hill = { x: 480 + sim.rand() * 1060, y: 230 + sim.rand() * (C.H - 460), rx: 170 + sim.rand() * 160, ry: 130 + sim.rand() * 130, rot: sim.rand() * Math.PI, h: (0.65 + sim.rand() * 0.4) * sim.land.hillHeight };
       hill.c = Math.cos(hill.rot); hill.s = Math.sin(hill.rot);
       sim.hills.push(hill, Object.assign({}, hill, { x: C.W - hill.x, y: C.H - hill.y }));
     }
   }
   function heightAt(sim, x, y) {
+    if (sim.heightGrid) return gridHeight(sim.heightGrid, x, y);       // the mountains (sim/mountains.js) keep their heights on a grid
     let height = 0;
     for (const hill of sim.hills) {
       const dx = x - hill.x, dy = y - hill.y, along = (dx * hill.c + dy * hill.s) / hill.rx, across = (-dx * hill.s + dy * hill.c) / hill.ry, distSq = along * along + across * across;
@@ -1060,6 +1185,218 @@ const Sim = (() => {
   const gunHillShelter = (sim, gun, fromX, fromY) => 1 - C.HILL_DEF * clamp(heightAt(sim, gun.x, gun.y) - heightAt(sim, fromX, fromY), 0, 1);
   const rangeOf = (army, enemy) => C.FIRE * (1 + C.HILL_RANGE * (enemy ? highGround(army, enemy) : 0));
 
+  // FILE sim/mountains.js : the Italian Front's mountains: two ridges with passes, a stored height grid, and cliffs.
+  /* ---------- mountains (the Isonzo) ---------- */
+  // (Brian 12-19, from the mountain proposal) The Italian Front is a river valley between two north-south ridges, like
+  // the Isonzo. Each side has a ridge on its own bank, crossed by one to three passes; its roads come in through them.
+  // The eastern ridge is the western one turned through the map centre, as hills are mirrored, so the ground is fair.
+  // The steepest faces are cliffs: nothing crosses them (they block like a river with no bridge, see sim/rivers.js).
+  //
+  // A ridge is a chain of long mounds along a wavy spine. Height is the highest mound at a point (not their sum), so the
+  // crest rises and falls from summit to col. A pass is a notch cut down to a saddle. Spurs run off the ridge.
+  // Every height is worked out once onto a stored grid (sim.heightGrid), since summing 40 mounds on every lookup is slow.
+
+  function makeRidges(sim, roadCount) {
+    const random = sim.rand, mounds = [], passes = [];
+    // Passes: at least one for each road, spread down the ridge, kept apart.
+    const passCount = Math.max(roadCount, Math.min(C.PASSES_MAX, 1 + Math.floor(random() * C.PASSES_MAX)));
+    for (let tries = 0; passes.length < passCount && tries < 400; tries++) {
+      const y = 260 + random() * (C.H - 520);
+      if (passes.every(pass => Math.abs(pass.y - y) > C.PASS_APART)) passes.push({ y, width: C.PASS_WIDTH * (0.8 + random() * 0.4), height: C.PASS_HEIGHT * (0.85 + random() * 0.3) });
+    }
+    passes.sort((first, second) => first.y - second.y);
+    // The spine: a slow double wave down the map.
+    const baseX = C.W * (C.RIDGE_X + random() * C.RIDGE_X_RAND), waveA = 50 + random() * 50, waveB = 20 + random() * 25;
+    const rateA = 6.283 / (1500 + random() * 800), rateB = 6.283 / (500 + random() * 300), phaseA = random() * 6.283, phaseB = random() * 6.283;
+    const spine = { baseX, waveA, waveB, rateA, rateB, phaseA, phaseB, crest: C.RIDGE_CREST * (0.9 + random() * 0.2) };
+    const spineX = y => spineAt(spine, y);
+    const spineAngle = y => Math.atan2(20, spineX(y + 10) - spineX(y - 10));      // direction the spine runs at y (about straight down)
+    const count = C.RIDGE_MOUNDS_MIN + Math.floor(random() * (C.RIDGE_MOUNDS_MAX - C.RIDGE_MOUNDS_MIN + 1));
+    const spacing = (C.H + 300) / (count - 1);
+    for (let k = 0; k < count; k++) {
+      const y = -150 + k * spacing + (random() - 0.5) * spacing * 0.3, x = spineX(y) + (random() - 0.5) * 60;
+      mounds.push({ x, y, rx: spacing * (0.7 + random() * 0.3), ry: C.RIDGE_WIDTH * (0.85 + random() * 0.3), rot: spineAngle(y), h: C.RIDGE_LOW + random() * (C.RIDGE_HIGH - C.RIDGE_LOW), ridge: true });
+    }
+    // Spurs: shorter, lower arms off the ridge, toward the valley or back toward the side's own edge.
+    const spurCount = C.SPURS_MIN + Math.floor(random() * (C.SPURS_MAX - C.SPURS_MIN + 1));
+    for (let k = 0; k < spurCount; k++) {
+      let y = 200 + random() * (C.H - 400);
+      if (passes.some(pass => Math.abs(pass.y - y) < pass.width * 1.6)) continue;      // not across a pass
+      const toValley = random() < 0.6 ? 1 : -1, reach = 140 + random() * 120;
+      const angle = toValley > 0 ? (random() - 0.5) * 1.1 : Math.PI + (random() - 0.5) * 1.1;
+      mounds.push({ x: spineX(y) + Math.cos(angle) * reach, y: y + Math.sin(angle) * reach, rx: 170 + random() * 90, ry: 90 + random() * 40, rot: angle, h: 0.7 + random() * 0.5, ridge: false });
+    }
+    for (const mound of mounds) { mound.c = Math.cos(mound.rot); mound.s = Math.sin(mound.rot); }
+    for (const pass of passes) pass.x = spineX(pass.y);
+    // The other side's ridge is this one turned through the centre.
+    const turned = item => Object.assign({}, item, { x: C.W - item.x, y: C.H - item.y });
+    sim.hills = mounds.concat(mounds.map(turned));
+    sim.spine = spine;
+    sim.passes = passes.map(pass => Object.assign(pass, { side: 0 })).concat(passes.map(pass => Object.assign(turned(pass), { side: 1 })));
+    bakeHeights(sim);
+  }
+  const spineAt = (spine, y) => spine.baseX + spine.waveA * Math.sin(y * spine.rateA + spine.phaseA) + spine.waveB * Math.sin(y * spine.rateB + spine.phaseB);
+  // The raw height of mountain ground at a point: the unbroken crest of the nearer ridge, or the highest mound there if
+  // that is higher, notched down at each pass.
+  function mountainHeight(sim, x, y) {
+    const spine = sim.spine, westAcross = (x - spineAt(spine, y)) / C.RIDGE_WIDTH, eastAcross = (C.W - x - spineAt(spine, C.H - y)) / C.RIDGE_WIDTH;
+    let height = spine.crest * Math.max(Math.exp(-westAcross * westAcross), Math.exp(-eastAcross * eastAcross));
+    for (const mound of sim.hills) {
+      const dx = x - mound.x, dy = y - mound.y, along = (dx * mound.c + dy * mound.s) / mound.rx, across = (-dx * mound.s + dy * mound.c) / mound.ry, distSq = along * along + across * across;
+      if (distSq < 9) height = Math.max(height, mound.h * Math.exp(-distSq));
+    }
+    for (const pass of sim.passes) {
+      const dy = (y - pass.y) / pass.width, dx = (x - pass.x) / (C.RIDGE_WIDTH * 2.2);
+      const notch = Math.exp(-dy * dy - dx * dx * dx * dx);
+      if (height > pass.height) height -= notch * (height - pass.height);
+    }
+    return height;
+  }
+  function bakeHeights(sim) {
+    const cellSize = C.HEIGHT_CELL, cols = Math.ceil(C.W / cellSize) + 1, rows = Math.ceil(C.H / cellSize) + 1, heights = new Float32Array(cols * rows);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) heights[j * cols + i] = mountainHeight(sim, i * cellSize, j * cellSize);
+    sim.heightGrid = { st: cellSize, nx: cols, ny: rows, h: heights };
+  }
+  // The stored height at a point, smoothly between the four grid corners round it.
+  function gridHeight(grid, x, y) {
+    const fx = clamp(x / grid.st, 0, grid.nx - 1.001), fy = clamp(y / grid.st, 0, grid.ny - 1.001), i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j, row = j * grid.nx + i;
+    const top = grid.h[row] + (grid.h[row + 1] - grid.h[row]) * tx, bottom = grid.h[row + grid.nx] + (grid.h[row + grid.nx + 1] - grid.h[row + grid.nx]) * tx;
+    return top + (bottom - top) * ty;
+  }
+  // How steep the ground is at a point (rise per unit of ground).
+  function steepness(sim, x, y) {
+    const step = C.HEIGHT_CELL;
+    return Math.hypot(heightAt(sim, x + step, y) - heightAt(sim, x - step, y), heightAt(sim, x, y + step) - heightAt(sim, x, y - step)) / (2 * step);
+  }
+  // Is this point rock (above the rock line)?
+  const onRock = (sim, x, y) => !!sim.heightGrid && heightAt(sim, x, y) > C.ROCK_LINE;
+
+  // Cliffs: the steepest CLIFF_SHARE of the mountain ground, kept clear of roads, the railway, passes, towns and
+  // depots, in bands (lone scraps are dropped). They go on the water grid as WATER_CLIFF, so everything that keeps
+  // men out of a river keeps them off a cliff. Then every patch of open ground is checked to be reachable on foot
+  // from the roads; a patch that is not gets a way cut through the thinnest cliff in its way (a climbable spur).
+  function makeCliffs(sim) {
+    const water = sim.water, cellSize = water.st, cols = water.nx, rows = water.ny;
+    const candidates = [];
+    const clearOf = (x, y) => {
+      for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.CLIFF_CLEAR) return false;
+      if (sim.rail && Math.abs(x - railX(sim, y)) < C.CLIFF_CLEAR) return false;
+      for (const pass of sim.passes) if (Math.abs(y - pass.y) < pass.width * 0.9 && Math.abs(x - pass.x) < C.RIDGE_WIDTH * 2) return false;
+      for (const place of (sim.towns || []).concat(sim.depots || [])) if (dist(x, y, place.x, place.y) < (place.city ? C.CITY_RADIUS + 60 : 160)) return false;
+      return true;
+    };
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const cell = j * cols + i, x = (i + 0.5) * cellSize, y = (j + 0.5) * cellSize;
+      if (water.kind[cell] || heightAt(sim, x, y) < C.MOUNTAIN_GROUND) continue;
+      candidates.push({ cell, x, y, steep: steepness(sim, x, y) });
+    }
+    if (!candidates.length) return;
+    const sorted = candidates.map(candidate => candidate.steep).sort((first, second) => first - second);
+    const threshold = sorted[Math.floor(sorted.length * (1 - C.CLIFF_SHARE))];
+    const cliff = new Uint8Array(cols * rows);
+    for (const candidate of candidates) if (candidate.steep >= threshold && clearOf(candidate.x, candidate.y)) cliff[candidate.cell] = 1;
+    // Drop lone scraps: a cliff is a band, not a speck.
+    const seen = new Uint8Array(cols * rows);
+    for (let start = 0; start < cliff.length; start++) if (cliff[start] && !seen[start]) {
+      const group = [start]; seen[start] = 1;
+      for (let k = 0; k < group.length; k++) { const cell = group[k], i = cell % cols, j = (cell / cols) | 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const ni = i + di, nj = j + dj, next = nj * cols + ni; if (ni >= 0 && nj >= 0 && ni < cols && nj < rows && cliff[next] && !seen[next]) { seen[next] = 1; group.push(next); } } }
+      if (group.length < C.CLIFF_MIN_CELLS) for (const cell of group) cliff[cell] = 0;
+    }
+    let total = 0;
+    for (let cell = 0; cell < cliff.length; cell++) if (cliff[cell]) { water.kind[cell] = WATER_CLIFF; total++; }
+    water.cliffs = total;
+  }
+  // After the route squares know the water (markNavWater): make sure no open ground is walled in by cliffs.
+  // Squares are joined only side to side here (a march may not slip diagonally between two blocked squares).
+  function openCliffPockets(sim) {
+    const nav = sim.nav, water = sim.water; if (!water || !water.cliffs) return;
+    const cols = nav.nx, rows = nav.ny, count = cols * rows, perSide = Math.round(nav.st / water.st);
+    const cliffSquare = square => nav.water[square] === WATER_CLIFF;
+    const open = square => !navBlocked(sim, square);
+    const neighbours = square => { const i = square % cols, j = (square / cols) | 0, list = []; if (i > 0) list.push(square - 1); if (i < cols - 1) list.push(square + 1); if (j > 0) list.push(square - cols); if (j < rows - 1) list.push(square + cols); return list; };
+    const clearSquare = square => {
+      nav.water[square] = 0;
+      const i = square % cols, j = (square / cols) | 0;
+      for (let row = 0; row < perSide; row++) for (let col = 0; col < perSide; col++) { const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol < water.nx && waterRow < water.ny && water.kind[waterRow * water.nx + waterCol] === WATER_CLIFF) { water.kind[waterRow * water.nx + waterCol] = 0; water.cliffs--; } }
+    };
+    for (let round = 0; round < 60; round++) {
+      // Everything reachable from the roads' heads at both edges.
+      const reached = new Uint8Array(count), queue = [];
+      for (const road of sim.roads) for (const x of [10, C.W - 10]) { const square = clamp(Math.floor(roadY(road, x) / nav.st), 0, rows - 1) * cols + clamp(Math.floor(x / nav.st), 0, cols - 1); if (!reached[square] && open(square)) { reached[square] = 1; queue.push(square); } }
+      for (let k = 0; k < queue.length; k++) for (const next of neighbours(queue[k])) if (!reached[next] && open(next)) { reached[next] = 1; queue.push(next); }
+      let pocket = -1; for (let square = 0; square < count && pocket < 0; square++) if (!reached[square] && open(square)) pocket = square;
+      if (pocket < 0) return;
+      // The pocket's squares.
+      const inPocket = new Uint8Array(count), squares = [pocket]; inPocket[pocket] = 1;
+      for (let k = 0; k < squares.length; k++) for (const next of neighbours(squares[k])) if (!inPocket[next] && open(next) && !reached[next]) { inPocket[next] = 1; squares.push(next); }
+      if (squares.length <= 2) { for (const square of squares) { nav.water[square] = WATER_CLIFF; } continue; }   // a speck of ledge: part of the cliff
+      // The shortest way out through cliff squares only, to reached ground.
+      const prev = new Int32Array(count).fill(-1), visited = new Uint8Array(count), front = squares.slice(); for (const square of squares) visited[square] = 1;
+      let exit = -1;
+      for (let k = 0; k < front.length && exit < 0; k++) for (const next of neighbours(front[k])) {
+        if (visited[next]) continue;
+        if (reached[next]) { prev[next] = front[k]; exit = next; break; }
+        if (!cliffSquare(next)) continue;
+        visited[next] = 1; prev[next] = front[k]; front.push(next);
+      }
+      if (exit < 0) return;
+      for (let square = prev[exit]; square >= 0 && !inPocket[square]; square = prev[square]) clearSquare(square);
+    }
+  }
+
+  /* ---------- what mountains do (round one of the proposal) ---------- */
+  // Share of an army's line standing on rock: it digs slowly there, its trench shrugs off shells, and out of a trench
+  // the splinters make shellfire worse.
+  function armyRock(sim, army) {
+    if (!army.body.length) return 0;
+    let rock = 0; for (const point of army.body) if (heightAt(sim, point.x, point.y) > C.ROCK_LINE) rock++;
+    return rock / army.body.length;
+  }
+  // The valley end of a pass, where an army digs in to hold it: on the road through it if there is one.
+  function passMouth(sim, pass) {
+    const x = pass.x + (pass.x < C.W / 2 ? 1 : -1) * C.PASS_MOUTH;
+    let best = { x, y: pass.y }, bestGap = 160;
+    for (const road of sim.roads) { const y = roadY(road, x), gap = Math.abs(y - pass.y); if (gap < bestGap) { bestGap = gap; best = { x, y }; } }
+    return best;
+  }
+  // Can a battery stand here? Anywhere on the valley floor; up the mountain only on a road or a mule track.
+  const gunGround = (sim, x, y) => !sim.heightGrid || heightAt(sim, x, y) <= C.MOUNTAIN_GROUND + C.GUN_FOOT || onRoad(sim, x, y);
+  // How far from a road an army can still be supplied: as far as anywhere on the valley floor, less up a slope, least on rock.
+  const supplyReachAt = (sim, x, y) => { if (!sim.heightGrid) return Infinity; const height = heightAt(sim, x, y); return height > C.ROCK_LINE ? C.SUPPLY_REACH_ROCK : height > C.MOUNTAIN_GROUND ? C.SUPPLY_REACH_SLOPE : Infinity; };
+  // Ridges block sight: a unit on the ground sees out to `radius`, but not past a crest that stands higher than both it and
+  // the ground beyond (aircraft see over them). The ground never changes, so what can be seen from a spot is worked out
+  // once and kept: the spot is taken to the nearest SIGHT_SNAP, rays are cast out from there over coarse squares, and
+  // each coarse square is in sight while nothing on the way to it rises above both ends. Returns the sight squares
+  // (cellSize, cols, rows) in sight, each as square * 2 + 1 when close enough to see into woods too.
+  const viewsheds = new WeakMap();
+  function viewshed(sim, x, y, radius, cellSize, cols, rows) {
+    const snap = C.SIGHT_SNAP, sx = Math.round(x / snap) * snap, sy = Math.round(y / snap) * snap, key = sx + ',' + sy + ',' + radius + ',' + cellSize;
+    let cache = viewsheds.get(sim.heightGrid); if (!cache) viewsheds.set(sim.heightGrid, cache = new Map());   // kept beside the battle, not in it
+    let list = cache.get(key); if (list) return list;
+    const grid = sim.heightGrid, coarse = cellSize * 2, coarseCols = Math.ceil(C.W / coarse), coarseRows = Math.ceil(C.H / coarse), open = new Uint8Array(coarseCols * coarseRows);
+    const eye = gridHeight(grid, sx, sy) + C.EYE_HEIGHT, rays = Math.ceil(2 * Math.PI * radius / (coarse * 0.7)), step = coarse * 0.6;
+    for (let ray = 0; ray < rays; ray++) {
+      const angle = ray / rays * 2 * Math.PI, ux = Math.cos(angle), uy = Math.sin(angle);
+      let crest = -Infinity;
+      for (let along = 0; along <= radius + coarse; along += step) {
+        const px = sx + ux * along, py = sy + uy * along; if (px < 0 || py < 0 || px >= C.W || py >= C.H) break;
+        const ground = gridHeight(grid, px, py);
+        if (!(crest > Math.max(eye, ground) + C.CREST_MARGIN)) open[Math.floor(py / coarse) * coarseCols + Math.floor(px / coarse)] = 1;
+        if (along > coarse && ground > crest) crest = ground;
+      }
+    }
+    const found = [], i0 = Math.max(0, Math.floor((sx - radius) / cellSize)), i1 = Math.min(cols - 1, Math.floor((sx + radius) / cellSize));
+    const j0 = Math.max(0, Math.floor((sy - radius) / cellSize)), j1 = Math.min(rows - 1, Math.floor((sy + radius) / cellSize));
+    for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * cellSize - sy; for (let i = i0; i <= i1; i++) {
+      const cx = (i + 0.5) * cellSize - sx, distSq = cx * cx + cy * cy; if (distSq > radius * radius) continue;
+      if (!open[Math.floor((j + 0.5) * cellSize / coarse) * coarseCols + Math.floor((i + 0.5) * cellSize / coarse)]) continue;
+      found.push((j * cols + i) * 2 + (distSq <= C.VIS_WOOD_ARMY * C.VIS_WOOD_ARMY ? 1 : 0));
+    } }
+    list = Int32Array.from(found);
+    if (cache.size > C.SIGHT_CACHE) cache.clear();
+    cache.set(key, list);
+    return list;
+  }
   // FILE sim/forests.js : forests: where the woods are, the cover they give, and shellfire stripping them.
   /* ---------- forests ---------- */
 
@@ -1068,9 +1405,9 @@ const Sim = (() => {
   function makeForests(sim) {
     const cellSize = C.FOREST_ST, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
     const thickness = new Float32Array(cols * rows), clumps = [];
-    for (let i = 0; i < C.FORESTS; i++) {
+    for (let i = 0; i < sim.land.forests; i++) {
       // A few overlapping round clumps make one ragged wood.
-      const centerX = 380 + sim.rand() * 1100, centerY = 160 + sim.rand() * (C.H - 320), clumpCount = 3 + Math.floor(sim.rand() * 4), size = 0.7 + sim.rand() * 0.7;
+      const centerX = 380 + sim.rand() * 1100, centerY = 160 + sim.rand() * (C.H - 320), clumpCount = 3 + Math.floor(sim.rand() * 4), size = (0.7 + sim.rand() * 0.7) * sim.land.forestSize;
       for (let k = 0; k < clumpCount; k++) {
         const clump = { x: centerX + (sim.rand() - 0.5) * 380 * size, y: centerY + (sim.rand() - 0.5) * 260 * size, r: (100 + sim.rand() * 80) * size };
         clumps.push(clump, { x: C.W - clump.x, y: C.H - clump.y, r: clump.r });
@@ -1078,6 +1415,8 @@ const Sim = (() => {
     }
     const isCleared = (x, y) => {
       if (waterAt(sim, x, y)) return true;                     // no trees in a river or a stream
+      if (marshAt(sim, x, y) > 0.15) return true;              // nor in a marsh
+      if (onRock(sim, x, y)) return true;                      // nor on the bare rock of a mountain (sim/mountains.js)
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
       if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
@@ -1128,6 +1467,58 @@ const Sim = (() => {
     if (hit) forest.ver++;
   }
 
+  // FILE sim/marshes.js : marshes (Brian 2026-12-19, Eastern Front): where the wet ground lies, how it slows armies,
+  // and how it floods a trench dug in it.
+  /* ---------- marshes ---------- */
+
+  // Like the forest, the marsh is a grid of squares, each with a wetness from 0 (dry) to 1. It never changes during
+  // a battle. Only fronts whose FRONT_LAND has marshes get any (sim.marsh is left unset on the others), so every other
+  // map is exactly as before.
+  function makeMarshes(sim) {
+    if (!sim.land.marshes) return;
+    const cellSize = C.MARSH_ST, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
+    const wetness = new Float32Array(cols * rows), pools = [];
+    for (let i = 0; i < sim.land.marshes; i++) {
+      // A marsh is a long, low sprawl of pools strung along a line, mirrored through the map centre like the hills.
+      const centerX = 420 + sim.rand() * 1050, centerY = 180 + sim.rand() * (C.H - 360), angle = sim.rand() * Math.PI, poolCount = 4 + Math.floor(sim.rand() * 4), size = (0.8 + sim.rand() * 0.6) * sim.land.marshSize;
+      for (let k = 0; k < poolCount; k++) {
+        const along = (k / (poolCount - 1) - 0.5) * 520 * size, aside = (sim.rand() - 0.5) * 120 * size;
+        const pool = { x: centerX + Math.cos(angle) * along - Math.sin(angle) * aside, y: centerY + Math.sin(angle) * along + Math.cos(angle) * aside, r: (90 + sim.rand() * 70) * size };
+        pools.push(pool, { x: C.W - pool.x, y: C.H - pool.y, r: pool.r });
+      }
+    }
+    const isDry = (x, y) => {
+      if (heightAt(sim, x, y) > C.MARSH_LOW) return true;       // water lies in the low ground, never on a hill
+      if (waterAt(sim, x, y) && !inStream(sim, x, y)) return true;   // a river is a river; a stream may run through a marsh
+      for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.MARSH_CLEAR) return true;   // roads cross on causeways
+      for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.MARSH_CLEAR && Math.abs(y - point.y) < C.MARSH_CLEAR) return true;
+      if (sim.rail && Math.abs(x - railX(sim, y)) < C.MARSH_CLEAR) return true;
+      for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.MARSH_CLEAR + (place.city ? C.CITY_RADIUS + 40 : 130)) return true;
+      for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.MARSH_CLEAR + 40) return true;
+      return false;
+    };
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = (i + 0.5) * cellSize, y = (j + 0.5) * cellSize;
+      let value = 0;
+      for (const pool of pools) { const ratio = dist(x, y, pool.x, pool.y) / pool.r; if (ratio < 1.2) value = Math.max(value, 1.2 - ratio); }
+      if (value <= 0 || isDry(x, y)) continue;
+      value = clamp(value * 2 + Math.sin(x * 0.043 - y * 0.021) * Math.sin(y * 0.035 + x * 0.013) * 0.3 - 0.1, 0, 1);
+      if (value > 0.12) wetness[j * cols + i] = value;
+    }
+    sim.marsh = { st: cellSize, nx: cols, ny: rows, d: wetness };
+  }
+  // How wet the ground is at (x, y), 0 to 1 (always 0 on a map with no marsh).
+  function marshAt(sim, x, y) {
+    const marsh = sim.marsh; if (!marsh) return 0;
+    const i = Math.floor(x / marsh.st), j = Math.floor(y / marsh.st);
+    return i >= 0 && j >= 0 && i < marsh.nx && j < marsh.ny ? marsh.d[j * marsh.nx + i] : 0;
+  }
+  // How much of an army's line stands in the marsh: the average wetness along it.
+  function armyMarsh(sim, army) {
+    if (!army.body.length || !sim.marsh) return 0;
+    let total = 0; for (const point of army.body) total += marshAt(sim, point.x, point.y);
+    return total / army.body.length;
+  }
   // FILE sim/rivers.js : rivers, streams and bridges: laying them out, what they do to marching, trenches and supply, and who holds each bridge.
   /* ---------- rivers, streams and bridges ---------- */
   // (Brian 12-08) Some battles have water. Streams rise on the hillsides and run down to a river (or off the map);
@@ -1139,7 +1530,9 @@ const Sim = (() => {
   // The water is kept as a grid of WATER_CELL squares: 0 dry, 1 stream, 2 river. Bridge decks are marked on the
   // grid too, so a square of river under a whole bridge can be crossed.
 
-  const WATER_DRY = 0, WATER_STREAM = 1, WATER_RIVER = 2;
+  const WATER_DRY = 0, WATER_STREAM = 1, WATER_RIVER = 2, WATER_CLIFF = 3;     // a cliff (sim/mountains.js) blocks like a river with no bridge
+  // Is there any ground on this map that men cannot stand on (a river, or a cliff in the mountains)?
+  const anyBlocked = sim => !!sim.water && !!(sim.water.rivers || sim.water.cliffs);
 
   // Lay out the water for a battle. It has its own random numbers, so a battle with no water is laid out
   // exactly as it was before rivers existed.
@@ -1150,7 +1543,8 @@ const Sim = (() => {
     sim.waterways = []; sim.bridges = []; sim.nextBridge = 1;
     // Some maps are dry, some have only streams, some only rivers, some both.
     const roll = random();
-    const withRivers = roll >= C.WATER_DRY_SHARE && roll < 1 - C.WATER_STREAMS_ONLY_SHARE;
+    // (12-19) The mountains always have their river down the valley between the ridges: the Isonzo.
+    const withRivers = sim.land.mountains || (roll >= C.WATER_DRY_SHARE && roll < 1 - C.WATER_STREAMS_ONLY_SHARE);
     const withStreams = roll >= C.WATER_DRY_SHARE + C.WATER_RIVERS_ONLY_SHARE;
     if (withRivers) layRivers(sim, random);
     for (const waterway of sim.waterways) paintWaterway(sim, waterway);       // rivers first, so streams can find them
@@ -1158,7 +1552,9 @@ const Sim = (() => {
     sim.water.rivers = sim.waterways.filter(waterway => waterway.kind === 'river').length;
     sim.water.streams = sim.waterways.length - sim.water.rivers;
     if (sim.water.rivers) { placeBridges(sim); nameBridges(sim); }
+    if (sim.land.mountains) makeCliffs(sim);
     markNavWater(sim);
+    if (sim.land.mountains) openCliffPockets(sim);
   }
   const mirrorPoint = point => ({ x: C.W - point.x, y: C.H - point.y });
 
@@ -1245,7 +1641,7 @@ const Sim = (() => {
   // stays fair: the second half is the first turned round.
   function layRivers(sim, random) {
     const meander = { size: 38, rate: 0.01 };
-    if (random() < C.RIVER_MIDDLE_SHARE) {
+    if (sim.land.mountains || random() < C.RIVER_MIDDLE_SHARE) {
       const startX = C.W * (0.39 + random() * 0.06), middle = { x: C.W / 2, y: C.H / 2 };
       const half = waterCourse(sim, random, startX, -40, (x, y) => dist(x, y, middle.x, middle.y) < C.WATER_PLAN, riverCost(sim, random), meander);
       if (!half) return;
@@ -1402,15 +1798,16 @@ const Sim = (() => {
   const waterAt = (sim, x, y) => waterKindRaw(sim, x, y);
   // Can men not stand here? True on a river, except on the deck of a whole bridge.
   function waterBlocked(sim, x, y) {
-    const water = sim.water; if (!water || !water.rivers) return false;
+    const water = sim.water; if (!anyBlocked(sim)) return false;
     const i = Math.floor(x / water.st), j = Math.floor(y / water.st);
     if (i < 0 || j < 0 || i >= water.nx || j >= water.ny) return false;
-    const cell = j * water.nx + i; if (water.kind[cell] !== WATER_RIVER) return false;
+    const cell = j * water.nx + i; if (water.kind[cell] === WATER_CLIFF) return true;
+    if (water.kind[cell] !== WATER_RIVER) return false;
     return !(water.bridge[cell] && bridgeOpen(bridgeById(sim, water.bridge[cell])));
   }
   // Does the straight way between two points cross open river?
   function waterBetween(sim, x0, y0, x1, y1) {
-    const water = sim.water; if (!water || !water.rivers) return false;
+    if (!anyBlocked(sim)) return false;
     const span = dist(x0, y0, x1, y1), steps = Math.ceil(span / 8);
     for (let k = 0; k <= steps; k++) { const t = steps ? k / steps : 0; if (waterBlocked(sim, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return true; }
     return false;
@@ -1428,11 +1825,11 @@ const Sim = (() => {
     nav.water = new Uint8Array(nav.nx * nav.ny); nav.bridgeOf = new Int16Array(nav.nx * nav.ny);
     const perSide = Math.round(nav.st / water.st);
     for (let j = 0; j < nav.ny; j++) for (let i = 0; i < nav.nx; i++) {
-      let river = 0, stream = 0, bridge = 0;
+      let river = 0, stream = 0, bridge = 0, cliff = 0;
       for (let row = 0; row < perSide; row++) for (let col = 0; col < perSide; col++) {
         const waterCol = i * perSide + col, waterRow = j * perSide + row; if (waterCol >= water.nx || waterRow >= water.ny) continue;
         const cell = waterRow * water.nx + waterCol, kind = water.kind[cell];
-        if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++;
+        if (kind === WATER_RIVER) { river++; if (water.bridge[cell]) bridge = water.bridge[cell]; } else if (kind === WATER_STREAM) stream++; else if (kind === WATER_CLIFF) cliff++;
       }
       // A square at the end of a bridge with a scrap of bank water in it: the bridge serves it too, so the deck can be reached.
       if (river && !bridge) for (const candidate of sim.bridges || []) {
@@ -1444,13 +1841,15 @@ const Sim = (() => {
         if (all) { bridge = candidate.id; break; }
       }
       const square = j * nav.nx + i;
-      nav.water[square] = river ? WATER_RIVER : stream >= 2 ? WATER_STREAM : 0;
+      nav.water[square] = river ? WATER_RIVER : cliff ? WATER_CLIFF : stream >= 2 ? WATER_STREAM : 0;
       nav.bridgeOf[square] = bridge;
     }
   }
   // Is a route square shut by a river?
   function navBlocked(sim, square) {
-    const nav = sim.nav; if (!nav.water || nav.water[square] !== WATER_RIVER) return false;
+    const nav = sim.nav; if (!nav.water) return false;
+    if (nav.water[square] === WATER_CLIFF) return true;
+    if (nav.water[square] !== WATER_RIVER) return false;
     return !(nav.bridgeOf[square] && bridgeOpen(bridgeById(sim, nav.bridgeOf[square])));
   }
   // Keep a deployed line or a trench out of a river: it stops at the bank (Brian: trenches cannot span rivers).
@@ -1461,7 +1860,7 @@ const Sim = (() => {
   // The trench was fitted to the banks where it will be dug (entrench), and is fitted again the tick it gets there.
   // anchor (optional): where the army really stands, when the line was laid off-centre from it (entrench) and its middle may be wet.
   function fitToBanks(sim, army, anchor) {
-    if (army.mode !== 'line' || army.digAt || !sim.water || !sim.water.rivers) return;
+    if (army.mode !== 'line' || army.digAt || !anyBlocked(sim)) return;
     const sideX = -Math.sin(army.facing), sideY = Math.cos(army.facing), frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), half = army.width / 2;
     const pointAt = lateral => { const forward = bendAt(army, lateral); return { x: army.x + sideX * lateral + frontX * forward, y: army.y + sideY * lateral + frontY * forward }; };
     // Wet if the point is in the river, or the line reaches it from the last point over water (a steep bend can jump a river).
@@ -1520,7 +1919,7 @@ const Sim = (() => {
   }
   // Undo a move into a river. A marching column looks for another way round.
   function keepOutOfRivers(sim, army, oldX, oldY) {
-    if (!sim.water || !sim.water.rivers) return;
+    if (!anyBlocked(sim)) return;
     if (!waterBlocked(sim, army.x, army.y)) return;
     if (waterBlocked(sim, oldX, oldY)) {
       // Stranded (a bridge went from under it): step to the nearest dry ground.
@@ -1630,7 +2029,7 @@ const Sim = (() => {
     bridge.intact = intact; sim.netDirty = true;
     for (const side of [0, 1]) if (!sim.sight || !sim.sight[side] || seen(sim.sight[side], bridge.x, bridge.y)) bridge.known[side] = intact;
   }
-  // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood) and the quickest-route search.
+  // FILE sim/routes.js : march pace by ground (hill, road, dirt track, wood, marsh) and the quickest-route search.
   /* ---------- pace and routes ---------- */
 
   // On any road, main or side, that is not broken there (see rebuildRoadGrids in roads.js).
@@ -1645,7 +2044,7 @@ const Sim = (() => {
     if (column && onRoad(sim, x, y)) return C.ROAD_SPEED;
     const trackSpeed = trackPace(sim, x, y);
     const rise = (heightAt(sim, x + ux * 24, y + uy * 24) - heightAt(sim, x, y)) / 24;
-    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12)) * (inStream(sim, x + ux * 8, y + uy * 8) ? C.STREAM_SLOW : 1);
+    return trackSpeed / (1 + Math.max(0, rise) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x + ux * 12, y + uy * 12)) / (1 + C.MARSH_SLOW * marshAt(sim, x + ux * 12, y + uy * 12)) * (inStream(sim, x + ux * 8, y + uy * 8) ? C.STREAM_SLOW : 1);
   }
   // How much a dirt track worn in by convoys speeds things up here: 1 where there is none.
   function trackWear(sim, x, y) {
@@ -1666,12 +2065,14 @@ const Sim = (() => {
     sim.nav = { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs };
   }
   // Quickest way from (x0, y0) to (x1, y1) over that grid, as a short list of points to march through.
-  function route(sim, x0, y0, x1, y1) {
+  // roadBound (12-19): a battery in the mountains, which keeps to roads and mule tracks off the valley floor (sim/mountains.js).
+  function route(sim, x0, y0, x1, y1, roadBound) {
+    roadBound = !!roadBound && !!sim.heightGrid;
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const start = cell(x0, y0); let goal = cell(x1, y1);
     if (start === goal) return [{ x: x1, y: y1 }];
-    const water = sim.nav.water, wet = square => water && navBlocked(sim, square);
+    const water = sim.nav.water, wet = square => (water && navBlocked(sim, square)) || (roadBound && heights[square] > C.MOUNTAIN_GROUND && roadYs[square] < 0);
     // A destination out in a river: go to the bank instead.
     if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
     // Forest thickness of a route square: the mean of the forest squares inside it.
@@ -1695,14 +2096,14 @@ const Sim = (() => {
         const nextCol = squareCol + di, nextRow = squareRow + dj; if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) continue;
         const neighbor = nextRow * cols + nextCol, stepLength = cellSize * (di && dj ? 1.414 : 1);
         // Rivers: no way across but a bridge, and no slipping between two river squares on the diagonal.
-        if (water && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
+        if ((water || roadBound) && (wet(neighbor) || (di && dj && (wet(squareRow * cols + nextCol) || wet(nextRow * cols + squareCol))))) continue;
         const onRoadBoth = roadYs[square] >= 0 && roadYs[neighbor] >= 0;
-        const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
+        const pace = onRoadBoth ? C.ROAD_PLAN : trackPace(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize) / (1 + Math.max(0, (heights[neighbor] - heights[square]) / stepLength) * C.UPHILL) / (1 + C.FOREST_SLOW * woodCell(nextCol, nextRow)) / (1 + C.MARSH_SLOW * marshAt(sim, (nextCol + 0.5) * cellSize, (nextRow + 0.5) * cellSize)) * (water && water[neighbor] === 1 ? C.STREAM_SLOW : 1);
         const newCost = soFar + stepLength / pace;
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
       }
     }
-    if (prev[goal] < 0 && water && sim.water.rivers) {
+    if (prev[goal] < 0 && ((water && anyBlocked(sim)) || roadBound)) {
       // No way over (every bridge on that river is down): go as near as the river lets us.
       let nearest = -1, nearestDist = Infinity;
       for (let square = 0; square < cellCount; square++) if (cost[square] < Infinity) { const d = Math.hypot((square % cols + 0.5) * cellSize - x1, (((square / cols) | 0) + 0.5) * cellSize - y1); if (d < nearestDist) { nearestDist = d; nearest = square; } }
@@ -1725,12 +2126,12 @@ const Sim = (() => {
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
       if (roadYs[square] >= 0 && onRoad(sim, x, y)) return C.ROAD_PLAN;
-      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y)) * (inStream(sim, x, y) ? C.STREAM_SLOW : 1);
+      return trackPace(sim, x, y) / (1 + Math.max(0, (heights[cell(x + ux * cellSize, y + uy * cellSize)] - heights[square]) / cellSize) * C.UPHILL) / (1 + C.FOREST_SLOW * forestAt(sim, x, y)) / (1 + C.MARSH_SLOW * marshAt(sim, x, y)) * (inStream(sim, x, y) ? C.STREAM_SLOW : 1);
     };
     const direct = (from, to) => {
       const span = dist(from.x, from.y, to.x, to.y), ux = (to.x - from.x) / span, uy = (to.y - from.y) / span; let time = 0;
       if (water && waterBetween(sim, from.x, from.y, to.x, to.y)) return Infinity;
-      for (let along = 0; along < span; along += 30) time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy);
+      for (let along = 0; along < span; along += 30) { if (roadBound && !gunGround(sim, from.x + ux * along, from.y + uy * along)) return Infinity; time += Math.min(30, span - along) / paceGrid(from.x + ux * along, from.y + uy * along, ux, uy); }
       return time;
     };
     const path = []; let i = 0;
@@ -1873,7 +2274,7 @@ const Sim = (() => {
         // A new road crosses a river only on a bridge that is standing.
         // While the map is being made the side roads may cross a river (it gets a bridge), but as briefly as they can.
         let wade = 0;
-        if (sim.nav.water && sim.makingMap) wade = sim.nav.water[neighbor] === 2 ? 30 : 0;
+        if (sim.nav.water && sim.makingMap) { if (sim.nav.water[neighbor] === WATER_CLIFF) continue; wade = sim.nav.water[neighbor] === 2 ? 30 : 0; }
         else if (sim.nav.water && (navBlocked(sim, neighbor) || (di && dj && (navBlocked(sim, row * cols + nextCol) || navBlocked(sim, nextRow * cols + col))))) continue;
         const newCost = soFar + (di && dj ? 1.414 : 1) * (1 + climb * 25 + wade);
         if (newCost < cost[neighbor]) { cost[neighbor] = newCost; prev[neighbor] = square; push([newCost, neighbor]); }
@@ -2129,11 +2530,12 @@ const Sim = (() => {
     // (12-08, playtest 11) The men leave the road at that node and cross country to the army: a road only counts if that
     // last stretch is clear of the enemy too. Before, a main road far off "level with" the army counted as open while
     // every group sent along it walked into the enemy on the way across.
-    const legClear = new Map();
+    const legClear = new Map(), mountainReach = supplyReachAt(sim, x, y);
     const clearLeg = node => {
       if (legClear.has(node)) return legClear.get(node);
       const fromX = net.xs[node], fromY = net.ys[node], length = dist(fromX, fromY, x, y), steps = Math.ceil(length / 40);
-      let clear = !waterBetween(sim, fromX, fromY, x, y);        // and supply does not wade a river
+      // (12-19) Up a mountain the men carry everything up from the road on their backs: only a road close by will do (sim/mountains.js).
+      let clear = length <= mountainReach && !waterBetween(sim, fromX, fromY, x, y);        // and supply does not wade a river
       for (let i = 0; i <= steps && clear; i++) {
         const t = steps ? i / steps : 0, px = fromX + (x - fromX) * t, py = fromY + (y - fromY) * t;
         if (dist(px, py, x, y) < C.OWN_LINE) continue;                       // close to the army its own line covers them
@@ -3245,7 +3647,7 @@ const Sim = (() => {
   // (12-08) A river between an army and the spot it would charge: men cannot charge across it (true). If a standing
   // bridge carries the charge over (playtest 14), the crossing to use instead: { bridge id, near end, far end }.
   function riverInTheWay(sim, army, point) {
-    if (!point || !sim.water || !sim.water.rivers) return false;
+    if (!point || !anyBlocked(sim)) return false;
     const from = { x: army.x + Math.cos(army.facing) * bendAt(army, 0), y: army.y + Math.sin(army.facing) * bendAt(army, 0) };
     if (!waterBetween(sim, from.x, from.y, point.x, point.y)) return false;
     const crossing = bridgeAssault(sim, from, point);
@@ -3614,7 +4016,7 @@ const Sim = (() => {
         }
         return;
       }
-      if (army.formed > 0.8) army.dig += dt / C.DIG_TIME;   // digging starts once the men are in place
+      if (army.formed > 0.8) army.dig += dt / (C.DIG_TIME * (1 + (C.ROCK_DIG - 1) * (army.rock || 0)));   // digging starts once the men are in place; rock is slow (sim/mountains.js)
       if (army.dig >= 1) {
         army.dig = 1; army.digging = false; army.entrenched = true;
         if (army.bend) army.bend = limitBend(sim, army, army.bend);
@@ -3804,6 +4206,7 @@ const Sim = (() => {
     if (!(ownCharge && ownCharge.phase === 'melee') && hitCos >= C.REAR_COS) exposure *= forestCover(sim, enemy) * ruinCover(sim, enemy);   // trees and ruins: cover from fire, not from men in the trench or behind
     exposure *= 1 - C.HILL_DEF * Math.min(1.6, highGround(enemy, army));
     if (enemy.entrenched && enemy.stream) exposure *= 1 + C.STREAM_TRENCH * enemy.stream;   // (Brian 12-08) a trench across a stream is weaker
+    if (enemy.entrenched && enemy.marsh) exposure *= 1 + C.MARSH_TRENCH * enemy.marsh;   // (Brian 12-19) a trench in a marsh floods
     const hurt = C.FIRE_K * men * firepower * exposure * dt;
     enemy.pending += hurt; credit(sim, army, 'army', 'men', hurt); enemy.lastHitBy = { unit: army, kind: 'army' };
   }
@@ -3883,7 +4286,7 @@ const Sim = (() => {
       if (gun.state !== 'limbered') { gun.next = { x, y, deploy: !!deploy }; return true; }
     }
     x = clamp(x, 30, C.W - 30); y = clamp(y, 30, C.H - 30);
-    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y) };
+    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) };
     return true;
   }
   function gunDeploy(sim, gun) {
@@ -4024,6 +4427,8 @@ const Sim = (() => {
       else killChance = C.GUN_KILL_OPEN;
       killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);
       killChance *= 1 - C.RUIN_SHELL_COVER * (army.rubble || 0);   // men in the ruins shelter in cellars and behind walls
+      // (12-19) Rock (sim/mountains.js): a trench cut into it shelters like a cavern, but men out in the open on it are cut by splinters.
+      if (army.rock) killChance = Math.min(1, killChance * (army.entrenched ? 1 - (1 - C.ROCK_TRENCH_SHELL) * army.rock : 1 + (C.ROCK_SPLINTER - 1) * army.rock));
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
         const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
@@ -4036,7 +4441,7 @@ const Sim = (() => {
         (army.shellBy = army.shellBy || {})[shell.from] = sim.time;
         (army.shellHits = army.shellHits || []).push(sim.time, shell.from);
         army.shelled = sim.time; army.suppression = Math.min(1, (army.suppression || 0) + C.SUPP_HIT * surprise * (army.entrenched && army.bunker ? 0.5 : 1));
-        if (army.entrenched) { army.trench = Math.max(C.TRENCH_FLOOR, army.trench - trenchWear(army, C.GUN_TRENCH)); army.wire = Math.max(0, (army.wire || 0) - C.WIRE_SHELL); army.hitAt = Math.max(army.hitAt || -999, sim.time); }
+        if (army.entrenched) { army.trench = Math.max(C.TRENCH_FLOOR, army.trench - trenchWear(army, C.GUN_TRENCH * (1 - (1 - C.ROCK_TRENCH_WEAR) * (army.rock || 0)))); army.wire = Math.max(0, (army.wire || 0) - C.WIRE_SHELL); army.hitAt = Math.max(army.hitAt || -999, sim.time); }
         applyLosses(sim, army);                    // only to see whether it breaks
       }
     }
@@ -4182,9 +4587,13 @@ const Sim = (() => {
           const threat = clearNext < clearNow && clearNext < C.GUN_DANGER ? gunThreat(sim, { x: newX, y: newY, side: gun.side }, C.GUN_DANGER) : null;
           if (threat) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, big: gun.side === 0, x: gun.x, y: gun.y, text: gun.name + ' halted short of enemy infantry (' + threat.army.name + ' ahead)' }); }
           else if (clearNext < C.GUN_CLEAR && clearNext < clearNow) { gun.order = null; gun.blocked = sim.time; sim.events.push({ t: sim.time, side: gun.side, text: gun.name + ' halted: the enemy line is in the way' }); }
+          else if (!gunGround(sim, newX, newY) && gunGround(sim, gun.x, gun.y)) {
+            // (12-19) Off the road on a mountain slope (sim/mountains.js): guns go only by road or mule track.
+            if (sim.time - (gun.rerouteAt || -99) > 3) { gun.rerouteAt = sim.time; order.path = route(sim, gun.x, gun.y, order.x, order.y, true); } else gun.order = null;
+          }
           else if (waterBlocked(sim, newX, newY)) {
             // A river in the way (a bridge went down): find another way, or stop at the bank.
-            if (sim.time - (gun.rerouteAt || -99) > 3) { gun.rerouteAt = sim.time; order.path = route(sim, gun.x, gun.y, order.x, order.y); } else gun.order = null;
+            if (sim.time - (gun.rerouteAt || -99) > 3) { gun.rerouteAt = sim.time; order.path = route(sim, gun.x, gun.y, order.x, order.y, true); } else gun.order = null;
           }
           else { gun.x = newX; gun.y = newY; gun.heading = Math.atan2(dirY, dirX); }
         }
@@ -5035,7 +5444,9 @@ const Sim = (() => {
       job.state = 'working';
       if (job.kind === 'road') {
         const lane = jobLane(sim, job), before = Math.floor(lane.built + 1e-6);
-        lane.built = Math.min(lane.pts.length, lane.built + C.ENG_ROAD_RATE * dt / C.LANE_STEP);
+        // (12-19) Up a mountain slope the road is a mule track, cut at a third of the pace (sim/mountains.js).
+        const laying = lane.pts[Math.min(lane.pts.length - 1, Math.floor(lane.built))], mule = laying && sim.heightGrid && heightAt(sim, laying.x, laying.y) > C.MOUNTAIN_GROUND;
+        lane.built = Math.min(lane.pts.length, lane.built + C.ENG_ROAD_RATE * (mule ? C.MULE_TRACK_PACE : 1) * dt / C.LANE_STEP);
         job.progress = lane.built / lane.pts.length;
         if (Math.floor(lane.built + 1e-6) !== before) sim.netDirty = true;
         if (lane.built >= lane.pts.length) { army.job = null; army.order = null; sim.netDirty = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has finished its road', x: site.x, y: site.y }); }
@@ -5206,12 +5617,19 @@ const Sim = (() => {
       const j0 = Math.max(0, Math.floor((y - radius) / cellSize)), j1 = Math.min(rows - 1, Math.floor((y + radius) / cellSize));
       for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * cellSize - y; for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * cellSize - x; if (cx * cx + cy * cy <= radius * radius && grid[j * cols + i] < level) grid[j * cols + i] = level; } }
     };
+    // (12-19) In the mountains a unit on the ground does not see past a crest (sim/mountains.js); it looks out from fewer
+    // points of its line, as each look is dearer there.
+    const look = (x, y, radius) => {
+      if (!sim.heightGrid) { stamp(x, y, radius); stamp(x, y, C.VIS_WOOD_ARMY, 2); return; }
+      const list = viewshed(sim, x, y, radius, cellSize, cols, rows);
+      for (let k = 0; k < list.length; k++) { const entry = list[k], cell = entry >> 1, level = (entry & 1) + 1; if (grid[cell] < level) grid[cell] = level; }
+    };
     for (const army of sim.armies) if (army.alive && army.side === side) {
-      const body = army.body.length ? army.body : [{ x: army.x, y: army.y }];
-      for (let k = 0; k < body.length; k += body.length > 4 ? 2 : 1) { stamp(body[k].x, body[k].y, C.VIS_ARMY); stamp(body[k].x, body[k].y, C.VIS_WOOD_ARMY, 2); }
-      stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_ARMY); stamp(body[body.length - 1].x, body[body.length - 1].y, C.VIS_WOOD_ARMY, 2);
+      const body = army.body.length ? army.body : [{ x: army.x, y: army.y }], every = sim.heightGrid ? Math.max(1, Math.ceil(body.length / 2)) : body.length > 4 ? 2 : 1;
+      for (let k = 0; k < body.length; k += every) look(body[k].x, body[k].y, C.VIS_ARMY);
+      look(body[body.length - 1].x, body[body.length - 1].y, C.VIS_ARMY);
     }
-    for (const gun of sim.guns) if (gun.alive && gun.side === side) { stamp(gun.x, gun.y, C.VIS_GUN); stamp(gun.x, gun.y, C.VIS_WOOD_ARMY, 2); }
+    for (const gun of sim.guns) if (gun.alive && gun.side === side) look(gun.x, gun.y, C.VIS_GUN);
     for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
     for (const place of sim.towns || []) if (holderOf(place) === side) stamp(place.x, place.y, townSight(place));
     for (const place of sim.depots || []) if (holderOf(place) === side) stamp(place.x, place.y, C.VIS_TOWN);
@@ -6075,6 +6493,9 @@ const Sim = (() => {
       totals[name + '_points_earned'] = pointsEarned(sim, index);
       if (tracker) totals[name + '_dig_ins'] = tracker.digIns[index];
     });
+    // (12-19) The front and month: a seed makes a different map on each front, so the heat-map viewer needs the front.
+    if (sim.front) totals.front = sim.front;
+    if (sim.month) totals.month = sim.month;
     if (tracker) {
       const held = tracker.railSeconds, all = held[0] + held[1] + held[2];
       totals.railway_west_share = all ? round(held[0] / all * 100) / 100 : 0;
@@ -6099,7 +6520,7 @@ const Sim = (() => {
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
     for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
-    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.rubble = armyRuins(sim, army); army.stream = armyStream(sim, army); }
+    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.rubble = armyRuins(sim, army); army.stream = armyStream(sim, army); if (sim.marsh) army.marsh = armyMarsh(sim, army); if (sim.heightGrid) army.rock = armyRock(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
       // The nearest enemy battery, too: infantry fights guns it runs into like any other enemy.
@@ -6171,6 +6592,7 @@ const Sim = (() => {
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT,
-    NATIONS, NATION_ORDER, DEFAULT_NATIONS, FRONTS, canFight, foesOf, frontOf, nationsFrom,
+    NATIONS, NATION_ORDER, DEFAULT_NATIONS, FRONTS, FRONT_ORDER, DEFAULT_FRONT, MONTHS, DEFAULT_MONTH, seasonOf, frontFrom, monthFrom, sideOnFront, nationsOnFront, frontNations, battleFrom,
+    canFight, foesOf, frontOf, nationsFrom, marshAt, landOf, onRock, gunGround, supplyReachAt, passMouth,
     metricsTracker, trackMetrics, matchMode, matchSummary, endReason, sideName, HEAT_LAYERS, HEAT_WEIGHTS, encodeHeat, decodeHeat, newHeat };
 })();

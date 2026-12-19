@@ -34,7 +34,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; pad
 h1 { font: 400 17px/1 var(--display); letter-spacing: 0.02em; margin: 0; padding-top: 3px; white-space: nowrap; }
 .tally { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 220px; font-variant-numeric: tabular-nums; font-weight: 600; }
 .tally .b { color: var(--blue); } .tally .r { color: var(--red); }
-#balance { --blue: 50%; flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--blue) 0 var(--blue), var(--red) 0); background: linear-gradient(90deg, #3f77c4 var(--blue), #c2463b var(--blue)); }
+#balance { --blue: 50%; flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--blue) 0 var(--blue), var(--red) 0); background: linear-gradient(90deg, var(--mineBar, #3f77c4) var(--blue), var(--foeBar, #c2463b) var(--blue)); }
 .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .controls .grp { display: flex; gap: 2px; }
 .controls .soundGrp { align-items: center; gap: 4px; }
@@ -276,6 +276,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .flagBtn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; font-size: 11px; line-height: 1.15; text-align: center; }
 .flagBtn .flag { width: 33px; height: 22px; }
 .flagBtn[aria-pressed="true"] { outline: 2px solid var(--brass); outline-offset: -2px; }
+.fronts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.frontBtn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 7px 8px; text-align: left; line-height: 1.2; }
+.frontBtn b { font-size: 13px; } .frontBtn span { font-size: 10.5px; color: var(--muted); }
+.frontBtn[aria-pressed="true"] { outline: 2px solid var(--brass); outline-offset: -2px; }
+.frontBtn[aria-pressed="true"] span { color: inherit; opacity: 0.8; }
+#ngMonth, #lbMonth { font: inherit; padding: 5px 8px; background: var(--panel); color: inherit; border: 1px solid var(--rule); border-radius: 4px; }
 .lobbyNations { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
 .lobbyNations .flags { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .seedNow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -442,8 +448,8 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
 
   <div class="overlay" id="intro" hidden>
     <div class="card">
-      <p class="ver">Empire of the Infantry · v{{VERSION}} · build {{BUILD}} · <span class="mapSeedText"></span></p>
-      <h2>You command the blue armies. Destroy the red ones.</h2>
+      <p class="ver">Empire of the Infantry · v{{VERSION}} · build {{BUILD}} · <span class="mapSeedText"></span> · <span class="frontText"></span></p>
+      <h2 id="introHead">You command the blue armies. Destroy the red ones.</h2>
       <p>Every dot is 10 troops. Count the dots, or judge how thickly they stand, to read an army's strength. Big armies hit harder and march slower. Small armies march faster.</p>
       <h3>Quick start</h3>
       <ul class="quick">
@@ -598,14 +604,20 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
     <div class="card" role="dialog" aria-labelledby="ngTitle">
       <p class="ver">Empire of the Infantry · v{{VERSION}}</p>
       <h2 id="ngTitle">New battle</h2>
-      <p class="small" id="ngAbout">Every map grows from a seed number: the same seed always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
-      <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
-      <h3>Your nation</h3>
+      <p class="small" id="ngAbout">Pick a front, the time of year and your nation, then a map. Every map grows from a seed number and its front: the same seed on the same front always makes the same hills, rivers, roads and towns. The map behind this card is the one you will fight on.</p>
+      <h3>1 · Front</h3>
+      <div id="ngFronts" class="fronts" role="group" aria-label="Front"></div>
+      <p class="small" id="ngFrontAbout"></p>
+      <h3>2 · Time of year</h3>
+      <div class="row"><select id="ngMonth" aria-label="Month"></select><span class="small" id="ngSeason"></span></div>
+      <h3>3 · Your nation</h3>
       <div id="ngMine" class="flags" role="group" aria-label="Your nation"></div>
       <h3>Your enemy</h3>
       <div id="ngFoe" class="flags" role="group" aria-label="Your enemy"></div>
       <p class="small" id="ngFront"></p>
-      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map.">Random map</button><button id="ngFriend" type="button" data-tip="Fight a friend on another computer: make a room and send them the invite link.">Play a friend</button></div>
+      <h3>4 · Map</h3>
+      <div class="seedNow"><span>Map</span> <b id="ngSeed"></b> <i id="ngName"></i></div>
+      <div class="row"><button class="primary" id="ngPlay" type="button" data-tip="Start the battle on the map behind this card (Space).">Fight on this map</button><button id="ngRandom" type="button" data-tip="Roll a new random map on this front.">Random map</button><button id="ngFriend" type="button" data-tip="Fight a friend on another computer: make a room and send them the invite link.">Play a friend</button></div>
       <h3>Type a seed</h3>
       <form id="ngForm" class="row seedForm"><input id="ngInput" type="text" inputmode="numeric" maxlength="11" placeholder="e.g. 482913" autocomplete="off" aria-label="Map seed"><button type="submit">Show map</button></form>
       <p id="ngError" class="small err" role="alert"></p>
@@ -632,7 +644,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <div class="row" id="lbWatch"><span class="small">Or watch</span><div class="grp" role="group" aria-label="Watch a side"><button type="button" id="lbWatch0" data-tip="Give up your seat and watch the west: you see what its commanders see, and everything after the battle.">West</button><button type="button" id="lbWatch1" data-tip="Give up your seat and watch the east: you see what its commanders see, and everything after the battle.">East</button></div></div>
         <div id="lbHost" class="lobbyHost" hidden>
           <form id="lbSeedForm" class="row seedForm"><span class="small">Map <b id="lbSeed"></b></span><input id="lbSeedInput" type="text" inputmode="numeric" maxlength="11" placeholder="Seed" autocomplete="off" aria-label="Map seed"><button type="submit" data-tip="Fight on the map with this seed.">Use</button><button id="lbNewMap" type="button" data-tip="Roll a new random map for this battle.">Random</button></form>
-          <div class="lobbyNations"><span class="small">West fights for</span><div id="lbWest" class="flags" role="group" aria-label="The west's nation"></div>
+          <div class="lobbyNations"><span class="small">Front</span><div id="lbFronts" class="fronts" role="group" aria-label="Front"></div>
+          <div class="row"><span class="small">Month</span><select id="lbMonth" aria-label="Month"></select></div>
+          <span class="small">West fights for</span><div id="lbWest" class="flags" role="group" aria-label="The west's nation"></div>
           <span class="small">East fights for</span><div id="lbEast" class="flags" role="group" aria-label="The east's nation"></div><p class="small" id="lbFront"></p></div>
           <div class="row"><span class="small">Speed</span><div class="grp" role="group" aria-label="Battle speed"><button type="button" data-lbspeed="0.5">½×</button><button type="button" data-lbspeed="1">1×</button><button type="button" data-lbspeed="2">2×</button><button type="button" data-lbspeed="4">4×</button></div></div>
           <div class="row"><span class="small">Points</span><div class="grp" role="group" aria-label="Points between teammates"><button type="button" data-lbpoints="shared" data-tip="Teammates share one purse: anyone on the side spends it.">Shared</button><button type="button" data-lbpoints="separate" data-tip="Each commander gets an even share of what the side earns and spends only their own.">Separate</button></div><span class="small" id="lbPointsNote"></span></div>

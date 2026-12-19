@@ -202,6 +202,61 @@
     FOREST_SHELL: 0.07,        // a shell burst strips this much thickness at its centre, less towards the edge
     FOREST_CLEAR: 70,          // forests keep this far from roads, the railway, towns and depots
 
+    // Marshes (Brian 2026-12-19: the Eastern Front has marshes). All numbers first guesses.
+    MARSH_ST: 20,              // size of the squares the marsh is kept in
+    MARSH_SLOW: 2.6,           // speed is divided by 1 + this x marsh wetness (full marsh: 28% speed). Roads cross on causeways
+    MARSH_TRENCH: 0.5,         // a trench dug in marsh fills with water: losses up by this x the share of its line in the marsh
+    MARSH_CLEAR: 50,           // marshes keep this far from roads, the railway, towns and depots
+    MARSH_LOW: 0.3,            // ... and lie only on low ground: no marsh above this height
+
+    // (Brian 2026-12-19) Each front grows its own ground. A front with no entry here (the Italian Front, until its
+    // mountains are designed) uses the standard map, as does a battle made with no front at all (the headless checks).
+    // hills: hills a half (mirrored); hillHeight: their height x this; forests: woods a half; forestSize: x their size;
+    // roadsMin, roadsMax: supply roads a battle; extraTowns: pairs of towns added on the roads, one in each half;
+    // cityChance: share of battles with a city; marshes: marshes a half (mirrored); marshSize: x their size.
+    FRONT_LAND: {
+      western: { hills: 2, hillHeight: 0.7, forests: 1, forestSize: 0.6, roadsMin: 2, roadsMax: 3, extraTowns: 3, cityChance: 0.5, marshes: 0, marshSize: 1 },
+      eastern: { hills: 2, hillHeight: 0.8, forests: 4, forestSize: 1.35, roadsMin: 1, roadsMax: 2, extraTowns: 0, cityChance: 0.1, marshes: 2, marshSize: 1 },
+      // (12-19) The Isonzo: two ridges with passes and a river down the valley (sim/mountains.js); fewer, smaller woods, below the rock.
+      italian: { mountains: true, forests: 2, forestSize: 0.8, roadsMin: 1, roadsMax: 3, extraTowns: 0, cityChance: 0.3, marshes: 0, marshSize: 1 },
+    },
+    // (12-19) The Italian Front's mountains (sim/mountains.js). All first guesses from the mountain proposal.
+    RIDGE_X: 0.25,             // each side's ridge spine stands this share of the map in from its own edge ...
+    RIDGE_X_RAND: 0.04,        // ... plus up to this much more
+    RIDGE_LOW: 1.2,            // a ridge summit is this high (a standard hill is 0.65 to 1.05) ...
+    RIDGE_HIGH: 1.8,           // ... up to this
+    RIDGE_CREST: 1.0,          // the unbroken crest between the summits stands about this high
+    RIDGE_WIDTH: 165,          // how far a ridge reaches across, from its crest (the mound's half-width)
+    RIDGE_MOUNDS_MIN: 8,       // mounds along each ridge
+    RIDGE_MOUNDS_MAX: 12,
+    SPURS_MIN: 2,              // shorter, lower arms off each ridge
+    SPURS_MAX: 4,
+    PASSES_MAX: 3,             // passes over each ridge: 1 to this, and never fewer than the roads
+    PASS_HEIGHT: 0.4,          // a pass is a saddle about this high
+    PASS_WIDTH: 120,           // how far along the ridge a pass's notch reaches
+    PASS_APART: 420,           // passes on one ridge are at least this far apart
+    HEIGHT_CELL: 20,           // the grid the mountain heights are stored on
+    MOUNTAIN_GROUND: 0.3,      // above this height is mountain ground (below is the valley floor)
+    ROCK_LINE: 1.0,            // above this height is bare rock
+    CLIFF_SHARE: 0.12,         // the steepest share of mountain ground that is cliff (Brian picked 10 to 15%)
+    CLIFF_CLEAR: 70,           // no cliff this close to a road or the railway
+    CLIFF_MIN_CELLS: 6,        // a scrap of cliff smaller than this many water squares is left out
+    // (12-19) Round one of the mountain rules. All first guesses from the proposal.
+    ROCK_DIG: 3,               // digging in on rock takes this many times as long (42 s, not 14)
+    ROCK_TRENCH_SHELL: 0.5,    // share of the shell losses a trench cut into rock still takes
+    ROCK_TRENCH_WEAR: 0.5,     // ... and of the wear each shell does to it
+    ROCK_SPLINTER: 1.5,        // shell losses to men out of a trench on rock, from rock splinters
+    MULE_TRACK_PACE: 1 / 3,    // engineers cut a road up a mountain slope (a mule track) at this share of the pace (3 a second, not 9)
+    SUPPLY_REACH_SLOPE: 200,   // on a mountain slope an army is supplied only from a road this close ...
+    SUPPLY_REACH_ROCK: 120,    // ... and on rock from one this close (on the valley floor any open way up will do)
+    EYE_HEIGHT: 0.04,          // how far above the ground a man's eye is, in height units, for seeing over a crest
+    CREST_MARGIN: 0.04,        // a crest hides what is behind it only if it stands this much above both ends
+    SIGHT_SNAP: 30,            // what can be seen from a spot is worked out from the nearest point of a grid this fine, and kept
+    SIGHT_CACHE: 1500,         // ... for this many spots at most (then the store starts afresh)
+    GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
+    PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
+    AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
+
     // The railway and the towns. All first guesses.
     DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it

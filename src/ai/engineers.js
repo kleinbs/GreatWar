@@ -48,8 +48,15 @@
       if (company.rout || company.job) continue;
       if (sim.time - (company.ai.jobAt || -99) < 3) continue;
       const notes = company.ai;
-      // 1. A depot we hold with the enemy closing in and nobody of ours left to hold it: wreck it before it goes.
       let done = false;
+      // 0. (12-19) In the mountains: an army up on a slope or on rock and short of supply gets a mule track up to it before
+      // anything else, ending within the reach a road supplies from up there.
+      for (const army of mine) if (!done && sim.heightGrid && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5
+        && Sim.heightAt(sim, army.x, army.y) > C.MOUNTAIN_GROUND && sim.time - (army.ai.roadAsked || -999) > 150) {
+        const way = roadTo(army.x, army.y, Math.max(40, Math.min(140, Sim.supplyReachAt(sim, army.x, army.y) - 60)));
+        if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
+      }
+      // 1. A depot we hold with the enemy closing in and nobody of ours left to hold it: wreck it before it goes.
       for (const depot of sim.depots) if (!done && depot.owner === side && !depot.wrecked) {
         const threat = foeDist(foes, depot.x, depot.y), held = mine.some(army => !army.rout && Sim.dist(army.x, army.y, depot.x, depot.y) < C.DEPOT_HOLD + 60);
         const outnumbered = strengthNear(foes, depot.x, depot.y, 700) > 1.5 * strengthNear(mine, depot.x, depot.y, 700);

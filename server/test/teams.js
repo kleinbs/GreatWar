@@ -34,7 +34,7 @@ function page(client, label) {
       try {
         if (message.type === 'start') {
           player.starts++; player.seat = message.seat; player.side = message.side; player.watch = message.watch; player.start = message;
-          player.copy = player.rules.Sim.create(message.seed, { seats: message.seats.map(seat => ({ side: seat.side })), points: message.points });
+          player.copy = player.rules.Sim.create(message.seed, { seats: message.seats.map(seat => ({ side: seat.side })), points: message.points, front: message.front, month: message.month });
         } else if (message.type === 'view' && player.copy) {
           player.views++;
           const view = message.view, side = player.side != null ? player.side : player.watch;

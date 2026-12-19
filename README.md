@@ -33,17 +33,34 @@ In a battle, the current map's seed is shown at the bottom of the map and on the
 
 <img src="docs/screenshots/phone-new-battle.png" alt="The new-battle screen on a phone" width="300">
 
-### Nations
+### Fronts, time of year and nations
 
-Pick the nation you fight for on the new-battle screen: **Britain**, **Germany**, **France**, **Austria-Hungary**, **Russia** or **Italy** (the great European powers of the war; the Ottoman Empire is not in the game). Then pick your enemy from the nations yours really fought: an Entente nation (Britain, France, Russia, Italy) always meets a Central Power (Germany, Austria-Hungary), so Britain can fight Germany or Austria-Hungary but never France. The card names the front the battle belongs to:
+A new battle is set up in order, top to bottom on the new-battle screen:
 
-- **Western Front**: Britain or France against Germany.
-- **Eastern Front**: Russia against Germany or Austria-Hungary.
-- **Italian Front**: Italy against Austria-Hungary or Germany, and Britain or France against Austria-Hungary (British and French divisions fought in Italy in 1917-18).
+1. **Front.** Each front grows its own kind of ground from the seed:
+   - **Western Front** (France and Flanders): flat farmland in a patchwork of fields and hedges, low hills, two or three roads, many villages (extra towns in both halves) and a better chance of a city, and few woods.
+   - **Eastern Front** (Poland and Galicia): wide, empty country. Big forests, marshes, only one or two roads, few towns, and cities are rare.
+   - **Italian Front** (the Isonzo): a river valley between two long ridges, crossed only at passes, with bare rock and cliffs up high. See [Mountains](#mountains-the-italian-front) below.
+2. **Time of year.** Pick the month the battle is fought in. It is kept with the battle and shown with the front ("Eastern Front, January"), ready for snow, rain and mud; for now it changes nothing.
+3. **Nations.** Only the nations that fought on that front are offered, and you pick your enemy from those across the line from yours. Each nation starts on the side of the map it held there:
+   - **Western Front**: Britain or France in the west, Germany in the east.
+   - **Eastern Front**: Germany or Austria-Hungary in the west, Russia in the east.
+   - **Italian Front**: Italy (or the British and French divisions sent there in 1917-18) in the west, Austria-Hungary or Germany in the east.
 
-Each side fights under its flag as it flew in 1914-18: in the header beside each side's troop count, on every army's label on the map, above your roster and on the end card ("British victory"). The game remembers your pick in this browser. For now the nation changes only flags and names: every nation fights by the same rules on the same kind of ground, and the fronts will get their own terrain later. Your armies are still drawn blue and the enemy's red.
+   So if you pick Germany on the Western Front you fight from the east edge of the map, and the computer brings the British or French in from the west.
+4. **Map.** Then roll or type a seed and fight. A seed makes a different map on each front, so a saved map keeps its front and a map link carries it (`?seed=123&front=eastern`).
 
-When you play a friend, the host picks both nations in the room (**West fights for**, **East fights for**) and everyone sees them.
+**Marshes** (Eastern Front) lie in the low ground. Marching through one is very slow (full marsh is about a quarter of normal speed), and a trench dug in one floods: its defenders take up to half again the losses. Roads cross them on causeways, and the computer avoids digging in them. Woods do not grow in a marsh.
+
+**Nations and colours.** Each side fights under its flag as it flew in 1914-18 (in the header, on every army's label, above your roster and on the end card) and in its nation's colour on the map: Britain red, France blue, Italy light blue, Russia teal, Germany field grey, Austria-Hungary black. Each nation also has an alternate colour (Britain orange, France pale blue, Italy sky blue, Russia pale teal, Germany light grey, Austria-Hungary gold): when a side has more than one commander, your own armies are drawn in the primary colour and your teammates' in the alternate, so you can tell them apart. The game remembers your front, month and nations in this browser.
+
+When you play a friend, the host picks the front, the month and both nations in the room (**Front**, **Month**, **West fights for**, **East fights for**), and everyone sees them.
+
+![Setting up a battle on the Eastern Front: front, month, nations, then the map](docs/screenshots/44-pick-a-front.jpg)
+
+![The Western Front: farm fields and hedges, British (red) against German (field grey) trenches](docs/screenshots/45-western-front.jpg)
+
+![The Eastern Front: big forests and marshes, Russian (teal) against German (field grey) armies](docs/screenshots/46-eastern-front.jpg)
 
 ![Picking Italy against Austria-Hungary on the new-battle screen: the Italian Front](docs/screenshots/42-pick-a-nation.jpg)
 
@@ -116,7 +133,7 @@ Trenches join up into one line that can run the width of the map. You can drag a
 
 **Trenches improve themselves.** Nothing is bought for a trench: the men work on the one they hold, in four stages. First the **trench** itself. After a minute dug in they string **barbed wire** along the front. After two and a half minutes the trench is **reinforced**: sandbags along its lip, a fifth less rifle fire on the men, and shells and charges wreck it more slowly. After four and a half minutes they build **bunkers** against shells. While the trench is being shelled or charged the work goes on at a quarter of the pace, and wire that shells and charges cut is restrung at the same pace. Select a dug-in army and its panel says what its trench has and how long until the next stage. The computer's trenches improve the same way.
 
-![A trench held for five minutes: sandbags along the lip, wire in front, bunkers along it, and the panel reading "reinforced trench with bunkers"](docs/screenshots/44-trench-works.jpg)
+![A trench held for five minutes: sandbags along the lip, wire in front, bunkers along it, and the panel reading "reinforced trench with bunkers"](docs/screenshots/49-trench-works.jpg)
 
 Trenches stay on the map after an army leaves, with everything built in them. An army that moves into an old trench keeps its wire, reinforcement and bunkers; one that takes an enemy trench keeps all but the wire, which faced the other way, and strings its own. Reshaping a trench or turning it round leaves its wire behind. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 
@@ -136,6 +153,24 @@ Most battles have water, and no two have the same. Some maps are dry, some have 
 ![A river winding across the front: a blown bridge, a railway bridge, a stream joining the river, and the engineers' Roads and bridges orders](docs/screenshots/23-river-battle.jpg)
 
 ![Close up: a held road bridge with its owner's pennant, the railway bridge by a town, and armies dug in on the far bank](docs/screenshots/24-bridges.jpg)
+
+### Mountains (the Italian Front)
+
+The Italian Front is fought on the Isonzo: a river valley running north to south between two ridges, one on each side's own bank. Neither side starts with the high ground. The fight is for the valley, the bridges, and then the far ridge.
+
+- **Ridges and passes.** Each ridge is a chain of summits, 600 to 1,100 m on the map, joined by a crest that never drops low enough to walk over easily. It is crossed at one to three **passes** (about 320 m), marked on the map with two facing arcs and their height. There is a pass for every road, and the roads come in from each side's edge through them. Spurs run off the ridges into the valley. The river always runs down the valley, with the railway, the towns and the bridges beside it. Woods are fewer and smaller, and grow only below the rock.
+- **Cliffs.** The steepest faces (about a tenth of the mountain ground) are cliffs, drawn as dark hachures. Nothing crosses a cliff: not an army, a battery, a convoy, a trench or a charge. Routes go round, a trench stops at a cliff the way it stops at a river bank, and a cliff guards a flank the way a river does. Every slope and summit can still be reached on foot somewhere.
+- **Climbing.** Slopes slow a march as hills always have, and the high-ground bonus to range and cover is the same, capped at one full hill.
+- **Rock.** Above about 650 m the ground is bare rock, shaded grey. Digging in there takes three times as long (42 seconds, not 14). Once dug, a rock trench is cut into the stone: shells kill half as many men in it and wear it down half as fast. Men out in the open on rock lose half as many again to each shell burst, from flying splinters. An army on rock shows "▲ rock" on its card.
+- **Guns keep to roads.** Off the valley floor a battery moves only along a road, a side road or an engineer's mule track. Send one up a bare slope and it goes as near as the roads allow, and you are told so. A battery hauled up onto a ridge road keeps the high ground's extra range, so getting guns up is worth the engineering.
+- **Mule tracks.** Engineers' roads work in the mountains too, but up a slope or on rock they are mule tracks, cut at a third of the pace (3 paces a second instead of 9). A track can't cross a cliff. It carries supply and guns like any road and can be broken like one.
+- **Ridges block sight.** Troops and batteries can't see past a crest that stands higher than both them and the ground beyond, so the far side of a ridge is hidden until you are up on it. Aircraft see over the ridges, so a scout over the mountains matters more here than anywhere.
+- **Supply thins with height.** On the valley floor an army is supplied as anywhere else. Up a slope it must be within 200 paces of an open road, and on rock within 120. A ridge garrison with no road or mule track near it runs short and wears down. If its valley road is taken, it starves.
+- **The computer** goes for the valley mouth of every pass the way it goes for bridges, and digs in across it (with the bridges, at most half its armies are tied down at choke points). Its engineers cut a mule track up to any army of its own stranded on a slope without supply before any other job. It keeps its batteries on roads, picking the highest road spot with the enemy in reach. It wants up to twice the numbers before it charges uphill, and it doesn't send reserves to fill a stretch of front that a cliff already closes. It plays under the same fog as you, ridges included.
+
+![The Isonzo: two ridges with their passes, cliffs and bare rock, the river, railway and towns down the valley between them](docs/screenshots/47-isonzo-valley.jpg)
+
+![Fighting in the valley below the ridges: batteries on the roads through the passes, trenches dug along the valley floor](docs/screenshots/48-mountain-battle.jpg)
 
 ### Supply: roads, railway and trains
 
@@ -272,7 +307,7 @@ When a battle ends, the end card shows the whole battlefield as it finished, glo
 
 ![The end card's heat map: the battlefield glowing red where the fighting was](docs/screenshots/23-end-card-heat-map.jpg)
 
-Every finished match also sends its heat map with its statistics (see below), so heat maps can be added up over many matches. The heat-map viewer, [heat-maps.html](https://kleinbs.github.io/GreatWar/heat-maps.html), does that: pick a map seed (or list the maps played), filter by mode, winner, game version and dates, and it makes the map again from its seed with the game's own code and draws every matching match's heat over it. It can also open a JSON file of exported "match ended" events instead of asking PostHog.
+Every finished match also sends its heat map with its statistics (see below), so heat maps can be added up over many matches. The heat-map viewer, [heat-maps.html](https://kleinbs.github.io/GreatWar/heat-maps.html), does that: pick a front and a map seed (or list the maps played), filter by mode, winner, game version and dates, and it makes the map again from its seed with the game's own code and draws every matching match's heat over it. It can also open a JSON file of exported "match ended" events instead of asking PostHog.
 
 ![The heat-map viewer adding up two matches on map 4242](docs/screenshots/24-heat-map-viewer.jpg)
 
@@ -285,7 +320,7 @@ The game sends anonymous play statistics to [PostHog](https://posthog.com) so we
 - **Anonymous.** Each browser makes a random ID; no names (not even the name typed in the lobby), no accounts, and PostHog is set to throw away IP addresses. PostHog adds the country, browser, system, screen size and language.
 - **Single player:** the page sends `game opened`, `new battle screen opened`, `random map rolled`, `seed typed`, `saved map picked`, `map saved`, `map link copied`, `match started`, `match ended` (or abandoned), `play a friend opened`, `invite opened`, `invite link copied`, `lobby abandoned`, `game server unreachable`, `heat map downloaded` and `game error`.
 - **Online matches:** the game server is the trusted source and sends `room created`, `room joined`, `match started`, `match ended` (one for the match) and `player match ended` (one for each player, under their browser's ID), and the match's health: `player dropped`, `player rejoined`, `computer took over`, `match paused`, `match speed changed`, `lobby left`, `server lag` and `server load`. The page sends no results of its own in an online match.
-- **What a match-ended event carries:** the seed, the mode (`single player`, `vs computer`, `co-op vs computer`, `1v1`, `2v2`, ...), the winner side, the end reason (`wipe-out`, `mutual ruin`, `claim win`, `abandoned`, `server restart`, `server error`), game and real minutes, and each side's men lost and standing, charges and charges won, offensives, armies broken, guns and planes bought and lost, armies bought, points spent and earned, times dug in, and share of time holding the railway, plus the heat map.
+- **What a match-ended event carries:** the seed, the front and month (from 0.17.0), the mode (`single player`, `vs computer`, `co-op vs computer`, `1v1`, `2v2`, ...), the winner side, the end reason (`wipe-out`, `mutual ruin`, `claim win`, `abandoned`, `server restart`, `server error`), game and real minutes, and each side's men lost and standing, charges and charges won, offensives, armies broken, guns and planes bought and lost, armies bought, points spent and earned, times dug in, and share of time holding the railway, plus the heat map.
 - **It never gets in the way.** Nothing is sent from a local copy, a test or an automated browser, events go in one small request every few seconds, and events that could not be sent (offline) wait in the browser and go next time. The headless checks and `fingerprint.js` are unchanged.
 
 [docs/posthog-dashboard.md](docs/posthog-dashboard.md) is a starter dashboard: match length, maps, win rates by side and mode, countries, browsers and the funnels.
@@ -341,6 +376,8 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/checks11/`: engineer roads joining bridges. `road-snap.js . <seeds...>` drags roads to beside road bridges and pontoons and checks they snap on and join the network across, and that a road dragged onto open river stops at the bank; `road-snap-shot.js <abs path to index.html> <out dir> [seed]` takes the phone screenshots.
 - `src/checks12/`: snapping. `trench-snap.js . <seeds...>` digs two armies in with a gap and drags one trench's end near the other's, checking it lands on the other's end, neither trench is cut back and dragging the middle never moves a joined end; `road-cross.js . <seeds...>` checks roads dropped near a road snap onto it and roads laid across a road join it; `empty-contest.js . <seeds...>` checks a contested place that both sides leave goes back to its last holder. `cut-roads.js . <seeds...>` checks no road is cut at the start, a road blocked behind your army is marked cut, and roads behind the enemy's lines are not; `cut-roads-shot.js` takes the red-road screenshot.
 - `src/checks14/front.js <west> <east> <seed> [seconds]`: plays one battle between two computers (each a path to an `ai.js`, or `turtle` for a side that digs in where it starts and never moves) and prints how much of each side's front was left open and how long its armies were hit from the flank or rear.
+- `src/checks16/fronts-map.js . [seeds]`: what each front's maps hold (roads, towns, hills, forest and marsh), that a battle made with no front is the standard map and the Italian Front grows mountains, and that every nation stands on its own side of each front. `test.js` and `cross.js` take a front as their last argument (`node test.js aivai eastern`, `node cross.js western`).
+- `src/checks17/mountains.js . [seeds]`: the Italian Front's mountains. For each seed: a river down the valley, a pass for every road, cliffs 7 to 16% of the mountain ground and never on a road, the railway, a town or a depot, roads only over passes, and no open ground walled in by cliffs; then that a battery's route keeps to the roads off the valley floor, supply reach shrinks with height, and a ridge hides the ground behind it. `checks17/mountain-shots.js` takes the screenshots.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh

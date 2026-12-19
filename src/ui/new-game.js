@@ -14,26 +14,30 @@
     return number >= 1 && number <= MAX_SEED ? number : null;
   }
   const seedFromAddress = readSeed(new URLSearchParams(location.search).get('seed'));
+  // ?front=eastern in the address (a shared map link) picks that front, since a seed makes a different map on each front.
+  const frontFromAddress = Sim.frontFrom(new URLSearchParams(location.search).get('front'));
+  if (frontFromAddress && frontFromAddress !== pickedNations.front) setPickedFront(frontFromAddress);
 
   function loadSavedMaps() {
     try {
       const list = JSON.parse(localStorage.getItem(SAVED_MAPS_KEY) || '[]');
-      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0 })) : [];
+      return Array.isArray(list) ? list.filter(entry => entry && readSeed(entry.seed) !== null).map(entry => ({ seed: Number(entry.seed), name: String(entry.name || ''), savedAt: Number(entry.savedAt) || 0, front: Sim.frontFrom(entry.front) })) : [];
     } catch (err) { return []; }
   }
   function storeSavedMaps(list) {
     try { localStorage.setItem(SAVED_MAPS_KEY, JSON.stringify(list.slice(0, MAX_SAVED_MAPS))); return true; } catch (err) { return false; }
   }
-  // Saving a map that is already saved renames it and moves it to the top.
+  // Saving a map that is already saved renames it and moves it to the top. A map is its seed on its front: the front
+  // is kept with it (maps saved before fronts existed have none and open on the front picked).
   function saveMap(seed, name) {
     const list = loadSavedMaps().filter(entry => entry.seed !== seed);
-    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now() });
+    list.unshift({ seed, name: String(name || '').trim().slice(0, 40), savedAt: Date.now(), front: sim && sim.front || null });
     return storeSavedMaps(list);
   }
   function forgetMap(seed) { return storeSavedMaps(loadSavedMaps().filter(entry => entry.seed !== seed)); }
   function savedMap(seed) { return loadSavedMaps().find(entry => entry.seed === seed) || null; }
   function mapName(seed) { const saved = savedMap(seed); return saved && saved.name ? saved.name : ''; }
-  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); url.hash = ''; return url.href; }
+  function mapLink(seed) { const url = new URL(location.href); url.searchParams.set('seed', seed); if (sim && sim.front) url.searchParams.set('front', sim.front); else url.searchParams.delete('front'); url.hash = ''; return url.href; }
 
   // Everywhere the current map's seed is shown: the map's version tag, the More menu, the quick start and the end card.
   function refreshMapSeed() {
@@ -54,7 +58,7 @@
     $('ngSavedNone').hidden = list.length > 0;
     el.innerHTML = list.map(entry => '<li data-seed="' + entry.seed + '"' + (entry.seed === mapSeed ? ' class="on"' : '') + '>' +
       '<button type="button" class="pick" data-tip="Show this map behind the card. Fight on this map starts it.">' +
-      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + '</span></button>' +
+      '<b>' + escapeText(entry.name || 'Map ' + entry.seed) + '</b><span>seed ' + entry.seed + (entry.front ? ' · ' + frontName(entry.front) : '') + '</span></button>' +
       '<button type="button" class="forget" aria-label="Delete saved map ' + entry.seed + '" data-tip="Delete this saved map. The map itself is not lost: its seed still makes it.">✕</button></li>').join('');
   }
 
@@ -120,7 +124,12 @@
     const row = e.target.closest('li[data-seed]'); if (!row) return;
     const seed = Number(row.dataset.seed);
     if (e.target.closest('.forget')) { const name = mapName(seed); forgetMap(seed); refreshMapSeed(); toast('Deleted saved map ' + (name ? '"' + name + '" ' : '') + '(seed ' + seed + ').', 'blue'); return; }
-    if (e.target.closest('.pick')) { seedSource = 'saved'; Analytics.capture('saved map picked', { seed }); showMap(seed); }
+    if (e.target.closest('.pick')) {
+      seedSource = 'saved'; Analytics.capture('saved map picked', { seed });
+      const saved = savedMap(seed);
+      if (saved && saved.front && saved.front !== pickedNations.front) { setPickedFront(saved.front); $('ngError').textContent = ''; newGame(seed); setPaused(true); }
+      else showMap(seed);
+    }
   });
   $('seedBtn').addEventListener('click', () => { setPaused(true); openSaveCard(); });
   $('smForm').addEventListener('submit', e => { e.preventDefault(); if (saveShownMap($('smName').value)) closeSaveCard(); });

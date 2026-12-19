@@ -3,8 +3,9 @@ const src = fs.readFileSync(__dirname + '/sim.js', 'utf8') + '\n' + fs.readFileS
 const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
 const { Sim, AI } = ctx;
 const mode = process.argv[2] || 'aivai';
+const front = process.argv[3] || undefined;     // optional: western, eastern or italian (the default is the standard map)
 for (let seed = 1; seed <= 5; seed++) {
-  const sim = Sim.create(seed);
+  const sim = Sim.create(seed, { front });
   const ais = [AI.create(sim, 1)];
   if (mode === 'aivai') ais.push(AI.create(sim, 0));
   if (mode === 'turtle') sim.armies.filter(a => a.side === 0).forEach(a => Sim.entrench(sim, a));

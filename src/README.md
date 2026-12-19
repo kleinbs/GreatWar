@@ -100,6 +100,17 @@ way as a network game will. `?wire=1` sends each view through `JSON.stringify` a
 prove it survives the wire. `node checks13/view-leaks.js . 600 1 2 3` checks that no view carries
 what the side must not know.
 
+## Fronts, months and the map (`sim/nations.js`, `sim/setup.js`, `sim/marshes.js`)
+
+`Sim.create(seed, { front, month })` makes a battle on a front (`western`, `eastern`, `italian`; `FRONTS` in
+`sim/nations.js` lists which nations hold its west and east) in a month (1 to 12, `sim.month`, no effect yet). The
+front picks the ground through `C.FRONT_LAND` (`landOf` in `sim/setup.js` gives `sim.land`: hills, forests, roads,
+extra towns, city chance, marshes). A front with no entry (Italian, for now) and a battle made with no front at all
+(every headless check) get the standard map, exactly as before. A page and the server must make their copies with the
+same front, or the views will not fit the map. `Sim.battleFrom` puts a whole setup right (front, `[west, east]`
+nations on their own sides, month). In the UI, `pickedSide()` (ui/nations.js) is the side your nation holds, and
+`armyColour` draws each army in its nation's primary or alternate colour (`NATION_COLOURS`).
+
 ## Network play (`../server/`, `ui/net.js`, `ui/lobby.js`)
 
 Two people play each other through a small Node server in `server/` at the repo root (see `server/README.md`

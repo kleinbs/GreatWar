@@ -48,7 +48,7 @@ async function main() {
 // A player with a copy of the map that every view is laid over, as the page does.
 function follow(client, seed) {
   const player = { client, Sim: loadRules().Sim, views: 0, firstView: null, problems: [] };
-  player.copy = player.Sim.create(seed);
+  player.copy = player.Sim.create(seed, { front: player.Sim.DEFAULT_FRONT });   // a room made with no front is on the default front
   client.onMessage = message => {
     if (message.type !== 'view') return;
     if (!player.firstView) player.firstView = message.view;

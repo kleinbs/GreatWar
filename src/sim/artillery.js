@@ -27,7 +27,7 @@
       if (gun.state !== 'limbered') { gun.next = { x, y, deploy: !!deploy }; return true; }
     }
     x = clamp(x, 30, C.W - 30); y = clamp(y, 30, C.H - 30);
-    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y) };
+    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) };
     return true;
   }
   function gunDeploy(sim, gun) {
@@ -168,6 +168,8 @@
       else killChance = C.GUN_KILL_OPEN;
       killChance *= 1 - C.FOREST_SHELL_COVER * (army.wood || 0);
       killChance *= 1 - C.RUIN_SHELL_COVER * (army.rubble || 0);   // men in the ruins shelter in cellars and behind walls
+      // (12-19) Rock (sim/mountains.js): a trench cut into it shelters like a cavern, but men out in the open on it are cut by splinters.
+      if (army.rock) killChance = Math.min(1, killChance * (army.entrenched ? 1 - (1 - C.ROCK_TRENCH_SHELL) * army.rock : 1 + (C.ROCK_SPLINTER - 1) * army.rock));
       let hit = false;
       for (let k = army.dots.length - 1; k >= 0; k--) {
         const d = army.dots[k], q = (d.x - shell.x) * (d.x - shell.x) + (d.y - shell.y) * (d.y - shell.y);
@@ -180,7 +182,7 @@
         (army.shellBy = army.shellBy || {})[shell.from] = sim.time;
         (army.shellHits = army.shellHits || []).push(sim.time, shell.from);
         army.shelled = sim.time; army.suppression = Math.min(1, (army.suppression || 0) + C.SUPP_HIT * surprise * (army.entrenched && army.bunker ? 0.5 : 1));
-        if (army.entrenched) { army.trench = Math.max(C.TRENCH_FLOOR, army.trench - trenchWear(army, C.GUN_TRENCH)); army.wire = Math.max(0, (army.wire || 0) - C.WIRE_SHELL); army.hitAt = Math.max(army.hitAt || -999, sim.time); }
+        if (army.entrenched) { army.trench = Math.max(C.TRENCH_FLOOR, army.trench - trenchWear(army, C.GUN_TRENCH * (1 - (1 - C.ROCK_TRENCH_WEAR) * (army.rock || 0)))); army.wire = Math.max(0, (army.wire || 0) - C.WIRE_SHELL); army.hitAt = Math.max(army.hitAt || -999, sim.time); }
         applyLosses(sim, army);                    // only to see whether it breaks
       }
     }

@@ -10,6 +10,7 @@ const TICK = 1 / settings.ticksPerSecond;
 
 // seats: [{ side, kind: 'person' | 'computer' }] in seat order (seat n is sim.seats[n]); any number a side.
 // points: 'shared' (one purse a side) or 'separate' (each seat its own; see src/sim/seats.js).
+// front, month: the front whose ground the map grows and the time of year (src/sim/nations.js).
 // send(seatIndex, text): sends an already-encoded message to the person in that seat, if connected;
 //   returns the bytes sent, or 0 when nobody got it.
 // onEnd(): called once, after the end message went out.
@@ -17,11 +18,11 @@ const TICK = 1 / settings.ticksPerSecond;
 //   built at all, and the player starts again from a full view when they come back (resetView).
 // watchers() (optional): the spectators to send views to now, [{ id, side }]: each gets the view of the side it
 //   watches (that side's shared sight), with its own memory; sendWatcher(id, text) sends one an encoded message.
-function createBattle({ seed, speed, seats, points, send, onEnd, log, wantsView, watchers, sendWatcher }) {
+function createBattle({ seed, speed, seats, points, front, month, send, onEnd, log, wantsView, watchers, sendWatcher }) {
   const { Sim, AI } = loadRules();
   // The room's seats become the sim's seats: who fights for which side. Each side's starting armies are dealt
   // out between its seats.
-  const sim = Sim.create(seed, { seats: seats.map(seat => ({ side: seat.side })), points: points === 'separate' ? 'separate' : 'shared' });
+  const sim = Sim.create(seed, { seats: seats.map(seat => ({ side: seat.side })), points: points === 'separate' ? 'separate' : 'shared', front, month });
   // The computer players: one for each computer seat, and one for each person's seat it has taken over (takeOver).
   const computers = [];
   seats.forEach((seat, index) => { if (seat.kind === 'computer') computers.push(AI.create(sim, seat.side, index)); });

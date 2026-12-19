@@ -13,12 +13,14 @@
     // Attacks behind a barrage now go through a planned offensive (see offensive()), with its countdown and
     // the warning it gives. Outside one, only a wrecked trench or crushing numbers tempt it.
     // (12-17) From beside or behind a trench, its cover is no help: even numbers will do.
-    if (enemy.entrenched && onFlankOf(army, enemy)) return ourMen >= enemyMen * C.AI_FLANK_CHARGE;
-    if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4);
+    // (12-19) A charge uphill, into the mountains, needs much better odds than one on the flat.
+    const uphill = SIM.heightGrid ? 1 + C.AI_UPHILL_CHARGE * Math.max(0, Math.min(1, (enemy.hillHeight || 0) - (army.hillHeight || 0))) : 1;
+    if (enemy.entrenched && onFlankOf(army, enemy)) return ourMen >= enemyMen * C.AI_FLANK_CHARGE * uphill;
+    if (enemy.entrenched) return ourMen >= enemyMen * (enemy.trench < 0.6 ? 2 : 4) * uphill;
     // (12-08) Out of the trenches the whole army charges, so a smaller edge will do.
     const open = !army.entrenched && !army.digging;
-    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * (open ? 1.2 : 1.5);   // an opening, but only with a clear edge
-    return ourMen >= enemyMen * (open ? 1.4 : 2);
+    if (enemy.mode === 'column' || enemy.formed < 0.5) return ourMen >= enemyMen * (open ? 1.2 : 1.5) * uphill;   // an opening, but only with a clear edge
+    return ourMen >= enemyMen * (open ? 1.4 : 2) * uphill;
   }
 
   // How close a point is to any enemy formation.
@@ -154,6 +156,31 @@
       if (score < bestScore) { bestScore = score; best = bridge; }
     }
     return best;
+  }
+  // (12-19) The mountains: a pass is a choke point like a bridge. The computer goes for any pass whose valley mouth
+  // none of its armies holds and no enemy it knows of is sitting on, and digs in across the mouth. Together with the
+  // bridges, at most half its armies are tied down at choke points. Returns { pass, spot } or null.
+  function pickPass(ai, army, mine, foes) {
+    const sim = ai.sim; if (!sim.passes || !sim.passes.length) return null;
+    const tied = mine.filter(friend => friend !== army && (friend.ai.bridge != null || friend.ai.pass != null || holdsBridge(ai, friend) || holdsPass(ai, friend))).length;
+    if (tied >= Math.ceil(mine.length / 2)) return null;
+    let best = null, bestScore = Infinity;
+    sim.passes.forEach((pass, passNo) => {
+      const spot = Sim.passMouth(sim, pass);
+      if (army.ai.passTried && army.ai.passTried[passNo] > sim.time) return;
+      if (mine.some(friend => friend !== army && (friend.ai.pass === passNo || ((friend.entrenched || friend.digging) && Sim.dist(friend.x, friend.y, spot.x, spot.y) < 260)))) return;
+      const myDist = Sim.dist(army.x, army.y, spot.x, spot.y); if (myDist > 1400) return;
+      const enemyDist = foeDist(foes, spot.x, spot.y);
+      if (enemyDist < 380 || myDist > enemyDist * 1.2) return;                    // theirs already, or they would be there first
+      const score = myDist;
+      if (score < bestScore) { bestScore = score; best = { pass: passNo, spot }; }
+    });
+    return best;
+  }
+  // Is this army holding the mouth of a pass (dug in at it)?
+  function holdsPass(ai, army) {
+    const sim = ai.sim;
+    return (army.entrenched || army.digging) && !!sim.passes && sim.passes.some(pass => { const spot = Sim.passMouth(sim, pass); return Sim.dist(army.x, army.y, spot.x, spot.y) < 260; });
   }
   // Where to dig in to hold a bridge: off the end of it on the bank the army is on.
   function bridgeSpot(ai, army, bridge) {

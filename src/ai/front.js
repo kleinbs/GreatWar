@@ -85,6 +85,18 @@
     return { x, y };
   }
 
+  // (12-19) In the mountains a gap the cliffs close is no gap: walking down it level with the line, is there no open
+  // stretch at least AI_GAP_MIN long?
+  function cliffClosed(sim, gap) {
+    if (!sim.water || !sim.water.cliffs) return false;
+    const x = gap.above && gap.below ? (gap.above.x + gap.below.x) / 2 : (gap.above || gap.below).x;
+    let run = 0;
+    for (let y = gap.top; y <= gap.bottom; y += 20) {
+      const blocked = [-80, 0, 80].some(offset => Sim.waterAt(sim, x + offset, y) === 3);
+      run = blocked ? 0 : run + 20; if (run >= C.AI_GAP_MIN) return false;
+    }
+    return true;
+  }
   // Would taking this army out of the line open a gap there with the enemy close by? Then it stays.
   function neededInLine(ai, army, front, foes) {
     if (!front.includes(army)) return false;
@@ -98,7 +110,7 @@
   function reserves(ai, mine, front, foes) {
     const sim = ai.sim;
     return mine.filter(army => !army.parent && !army.engineer && !army.charge && !army.rout && army.leaving <= 0 && !army.withdraw && !army.firing
-      && !army.ai.raid && !army.ai.plug && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army) && !holdsBridge(ai, army) && army.ai.bridge == null
+      && !army.ai.raid && !army.ai.plug && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army) && !holdsBridge(ai, army) && army.ai.bridge == null && !holdsPass(ai, army) && army.ai.pass == null
       && !(army.entrenched && [...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place)))
       && army.dots.length >= 60 && (!front.includes(army) || !neededInLine(ai, army, front, foes)));
   }
@@ -111,6 +123,7 @@
     const gaps = frontGaps(frontSpans(front)).map(gap => ({ gap, danger: gapDanger(foes, gap) }))
       .filter(entry => entry.danger < C.AI_GAP_REACH).sort((first, second) => first.danger - second.danger);
     for (const { gap } of gaps) {
+      if (cliffClosed(sim, gap)) continue;                       // (12-19) a cliff across it is a closed line in itself
       // Already being closed by one on its way?
       if (mine.some(army => army.ai.plug && army.ai.plug.y >= gap.top && army.ai.plug.y <= gap.bottom)) continue;
       const spot = plugSpot(ai, gap, foes);

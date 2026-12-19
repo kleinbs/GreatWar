@@ -5,10 +5,11 @@ const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
 const { Sim, AI } = ctx;
 const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
 const hit = (a, b, c, d) => ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+const front = process.argv[2] || undefined;     // optional: western, eastern or italian (the default is the standard map)
 const kinds = {}, seen = {};
 let crossTicks = 0, away = 0, digs = 0, ticks = 0;
 for (let seed = 1; seed <= 8; seed++) {
-  const sim = Sim.create(seed), ais = [AI.create(sim, 1), AI.create(sim, 0)];
+  const sim = Sim.create(seed, { front }), ais = [AI.create(sim, 1), AI.create(sim, 0)];
   const wasDig = new Map();
   while (sim.winner === null && sim.time < 600) {
     // extra chaos: blue entrenches whenever in contact
