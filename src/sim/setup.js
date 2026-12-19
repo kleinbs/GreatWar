@@ -93,7 +93,12 @@
     // at a random point of the east edge, kept apart from the other roads at both ends.
     const rollRoads = () => sim.land.roadsMin + Math.floor(sim.rand() * (sim.land.roadsMax - sim.land.roadsMin + 1));
     let roadCount;
-    if (sim.land.mountains) { roadCount = rollRoads(); makeRidges(sim, roadCount); }      // the Isonzo: ridges with a pass for every road
+    if (sim.land.mountains) {                                       // the Isonzo: ridges with a pass for every road
+      roadCount = rollRoads(); makeRidges(sim, roadCount);
+      // (12-19) Now and then a ridge has room for fewer passes than roads: then there are only as many roads as passes
+      // (a road with no pass to come through was left with no course at all, and the map could not be made).
+      roadCount = Math.min(roadCount, ...[0, 1].map(side => sim.passes.filter(pass => pass.side === side).length));
+    }
     else { makeHills(sim); roadCount = rollRoads(); }
     const spots = () => { for (;;) { const roadYs = []; for (let i = 0; i < roadCount; i++) roadYs.push(180 + sim.rand() * (C.H - 360)); roadYs.sort((first, second) => first - second); if (roadYs.every((y, i) => !i || y - roadYs[i - 1] >= 320)) return roadYs; } };
     // In the mountains each road comes on level with a pass on its own ridge, so the road search takes it through.
