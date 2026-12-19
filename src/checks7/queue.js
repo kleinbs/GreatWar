@@ -28,9 +28,9 @@ const { chromium } = require('playwright');
   const drag = async (a, b2, shift) => { if (shift) await p.keyboard.down('Shift'); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b2.x, b2.y, { steps: 8 }); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); await p.waitForTimeout(150); };
   const click = async (a, shift) => { if (shift) await p.keyboard.down('Shift'); await p.mouse.click(a.x, a.y); if (shift) await p.keyboard.up('Shift'); await p.waitForTimeout(150); };
   const y0 = setup.y0;
-  // 1. Reserve trench (now), 2. wire on it (queued), 3. a road from the main road (queued), 4. a road on from the end of that road (queued).
+  // 1. Reserve trench (now), 2. a road from the main road (queued), 3. a road on from the end of that road (queued).
+  // (12-19: wiring a trench is no longer an engineers' job.)
   await p.keyboard.press('u'); await drag(await scr(1100, y0 + 150), await scr(1100, y0 + 450), true);
-  await p.keyboard.press('w'); await click(await scr(1100, y0 + 300), true);
   await p.keyboard.press('n'); await drag(await scr(1300, y0), await scr(1300, y0 + 400), true);
   await drag(await scr(1300, y0 + 400), await scr(1500, y0 + 550), true);
   await p.keyboard.press('Escape');
@@ -39,7 +39,7 @@ const { chromium } = require('playwright');
   await p.screenshot({ path: out + '/queue-planned.png' });
   const log = [];
   for (let k = 0; k < 40; k++) {
-    const st = await p.evaluate(() => { window.run(10); const s = window.__game.sim, e = s.armies.find(a => a.id === window.scene.eng); return [Math.round(s.time), e.job ? e.job.kind + ':' + e.job.state : '-', (e.jobQueue || []).length, e.jobWait || '']; });
+    const st = await p.evaluate(() => { window.run(10); const s = window.__game.sim, e = s.armies.find(a => a.id === window.scene.eng); return [Math.round(s.time), e.job ? e.job.kind + ':' + e.job.state : '-', (e.jobQueue || []).length]; });
     log.push(st.join(' ')); if (st[1] === '-' && st[2] === 0) break;
   }
   const end = await p.evaluate(() => { const s = window.__game.sim, works = s.works.filter(w => w.reserve), eng = s.lanes.filter(l => l.kind === 'engineer'); return { reserve: works.map(w => ({ wire: w.wire })), roads: eng.map(l => [l.built | 0, l.pts.length]), events: s.events.filter(e => /Engineers/.test(e.text)).map(e => e.text), points: s.points[0] }; });

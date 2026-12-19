@@ -112,7 +112,7 @@
           drawTrench(army.charge.home, army.charge.home.entrenched ? 1 : 0, 0.55);        // the trench it left, waiting for it
         } else if (army.entrenched || army.digging || army.leaving > 0) {
           drawTrench(army, army.entrenched ? 1 : army.digging ? army.dig : 1, army.leaving > 0 ? 0.45 : 1);
-          if (!army.digAt) drawFort(army, army.wire, army.bunker, army.entrenched ? 1 : 0.5);
+          if (!army.digAt) drawFort(army, army.entrenched ? 1 : 0.5);
           if (!army.digAt && army.machineGuns) drawGunPits(army, army.entrenched ? 1 : 0.5);
           // Your own trench shows its strength when it is selected or stretched thin.
           if (army.side === mySide && !army.digAt) { const h = Sim.trenchHold(army); if (h < C.THIN_OK || selected.has(army.id)) { drawTrench(army, army.entrenched ? 1 : army.dig, 0.95, holdColour(h)); } }

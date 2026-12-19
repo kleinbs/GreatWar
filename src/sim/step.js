@@ -38,6 +38,7 @@
       if (army.suppression) { army.suppression *= Math.exp(-dt / C.SUPP_DECAY); if (army.suppression < 0.01) army.suppression = 0; }
       // A wrecked trench is rebuilt slowly, and only once the charges have stopped for a while.
       if (army.entrenched && army.trench < 1 && sim.time - (army.hitAt || -999) > C.TRENCH_REST) army.trench = Math.min(1, army.trench + (1 - C.TRENCH_FLOOR) * dt / C.TRENCH_REPAIR);
+      improveTrench(sim, army, dt);
       // Short supply grinds an army down: the more of its roads are cut, the faster it wastes away.
       const supplier = army.parent ? armyById(sim, army.parent) || army : army;
       army.supplyShortfall = supplier && supplier.supplyShare != null ? Math.max(0, 1 - supplier.supplyShare) : 0;

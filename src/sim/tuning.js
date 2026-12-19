@@ -103,9 +103,6 @@
     GUN_COST: 200,             // points a battery costs (2,000 enemy troops killed)
     GUN_MAX: 8,                // most batteries a side can have on the field at once
     // (12-08) Storm of steel: for a short time a battery fires as fast as the crews can load, emptying its stock. All guesses.
-    // (12-08 Brian) Engineers wiring or bunkering a trench work in its cover: they keep at it under fire, slowly, and lose few men.
-    ENG_COVER: 0.15,           // share of normal losses (rifles and shells) they take while at work on the trench (guess for "minimal")
-    ENG_COVER_RATE: 0.25,      // work pace under fire (Brian)
     // (12-08, playtest 13) Batteries get out of the way of enemy infantry. Guesses.
     GUN_DANGER: 500,           // enemy infantry this close, with no friendly line between, makes a battery pull back (and stops one marching up)
     GUN_PULLBACK: 450,         // how far back it goes before deploying again
@@ -254,8 +251,15 @@
     WORKS_MAX: 60,             // abandoned trenches kept on the map (the oldest goes first)
     REOCCUPY: 90,              // an army told to dig in this close to an old trench moves into it instead
     REOCCUPY_DIG: 0.75,        // ... and starts with this share of the digging already done
-    COST_WIRE: 100,            // points to wire the front of one army's trench
-    COST_BUNKER: 200,          // points to build bunkers in one army's trench
+    // (Brian 12-19) Trench works are no longer bought: a trench improves itself the longer it is held.
+    // 1 the trench, 2 barbed wire, 3 a reinforced trench, 4 bunkers. Seconds dug in (guesses).
+    WORKS_WIRE_AT: 60,         // wire goes up after this long in the trench
+    WORKS_REINFORCED_AT: 150,  // the trench is reinforced after this long
+    WORKS_BUNKER_AT: 270,      // bunkers are built after this long
+    WORKS_UNDER_FIRE: 0.25,    // work goes on at this pace while the trench is shelled or charged (within TRENCH_REST)
+    WIRE_STRING: 40,           // seconds to string the wire from nothing to whole, and to restring what is cut (at the same pace as other work)
+    REINFORCED_COVER: 0.8,     // men in a reinforced trench take this share of the rifle fire they would otherwise take
+    REINFORCED_WEAR: 0.6,      // shells and charges wreck a reinforced trench at this share of the usual rate
     WIRE_DEPTH: 200,           // chargers are in the wire for this far in front of the trench (Brian 12-17: wire badly slows them in no man's land; was 130, guess)
     WIRE_SLOW: 0.85,           // whole wire slows them by this share of their speed (Brian 12-17: "massively"; was 0.6, guess)
     WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
@@ -339,8 +343,6 @@
     ENG_TRENCH: 45,            // seconds to dig an empty reserve trench
     ENG_TRENCH_WIDTH: 420,     // its length if you just click (the trench of about 1,900 men); drag to set it
     ENG_TRENCH_MAX: 700,
-    ENG_WIRE: 35, ENG_BUNKER: 60,            // seconds for engineers to wire a trench, or build its bunkers
-    ENG_WIRE_COST: 60, ENG_BUNKER_COST: 120, // ... and the points it costs (instant purchase is still 100 and 200)
     ENG_WRECK: 20,             // seconds to wreck a rail depot
     ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
     ENG_SITE: 45,              // engineers work within this distance of the job

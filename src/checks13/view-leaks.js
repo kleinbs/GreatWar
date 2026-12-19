@@ -91,7 +91,7 @@ function fillIn(watcher, view) {
 
 // What may be told of an enemy unit in sight (anything else is a leak).
 const ENEMY_KEYS = {
-  army: new Set(['id', 'side', 'seat', 'name', 'x', 'y', 'heading', 'facing', 'mode', 'width', 'depth', 'bend', 'alive', 'entrenched', 'digging', 'dig', 'digAt', 'leaving', 'trench', 'wire', 'bunker',
+  army: new Set(['id', 'side', 'seat', 'name', 'x', 'y', 'heading', 'facing', 'mode', 'width', 'depth', 'bend', 'alive', 'entrenched', 'digging', 'dig', 'digAt', 'leaving', 'trench', 'wire', 'bunker', 'reinforced',
     'firing', 'formed', 'suppression', 'hillHeight', 'wood', 'rubble', 'stream', 'rear', 'flanked', 'engineer', 'parent', 'near', 'targets', 'gunShots', 'shelled', 'dots', 'ranks', 'body', 'charge', 'rout', 'job', 'same']),
   gun: new Set(['id', 'gun', 'side', 'seat', 'name', 'x', 'y', 'heading', 'hp', 'state', 't', 'alive', 'firing', 'shotAt', 'underFire', 'shelled', 'stormUntil']),
   plane: new Set(['id', 'plane', 'side', 'seat', 'name', 'kind', 'x', 'y', 'heading', 'hp', 'state', 'alive', 'firing', 'firingAt', 'strafeAt', 'hit', 'target']),

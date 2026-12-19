@@ -46,6 +46,7 @@
     if (facesEnemy) { const point = army.near.mode === 'line' ? closestOnLine(army.near, army.x, army.y) : (army.nearPt || army.near); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
     else army.facing = army.side === 0 ? 0 : Math.PI;
     army.order = null; army.withdraw = false; army.digging = true; army.dig = 0; army.trench = 1;
+    army.trenchAge = 0; army.wire = 0; army.reinforced = false; army.bunker = false;   // a new trench starts bare (an old one taken below keeps its works)
     army.depth = C.TRENCH_DEPTH; army.bend = null; army.pin = null;
     const width = army.dots.length * C.DOT_SP * C.DOT_SP / C.TRENCH_DEPTH;
     const startX = army.x, startY = army.y;

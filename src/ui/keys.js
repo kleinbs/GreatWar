@@ -71,14 +71,10 @@
   $('charge').addEventListener('click', cmdCharge);
   $('retreat').addEventListener('click', cmdRetreat);
   $('fallback').addEventListener('click', () => arm('fallback'));
-  $('wire').addEventListener('click', () => cmdFortify('wire'));
-  $('bunker').addEventListener('click', () => cmdFortify('bunker'));
   $('mg').addEventListener('click', () => cmdFortify('mg'));
   $('engRoad').addEventListener('click', () => arm('road'));
   $('engRoadwork').addEventListener('click', () => arm('roadwork'));
   $('engTrench').addEventListener('click', () => arm('trench'));
-  $('engWire').addEventListener('click', () => arm('engwire'));
-  $('engBunker').addEventListener('click', () => arm('engbunker'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
   $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
@@ -164,10 +160,6 @@
     else if (k === 't') cmdCharge();
     else if (k === 'v') cmdRetreat();
     else if (k === 'z') arm('fallback');
-    else if (k === 'w' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engwire');
-    else if (k === 'k' && selectedArmies().length && selectedArmies().every(army => army.engineer)) arm('engbunker');
-    else if (k === 'w') cmdFortify('wire');
-    else if (k === 'k') cmdFortify('bunker');
     else if (k === 'c') cmdFortify('mg');
     else if (k === 'n') arm('road');
     else if (k === 'j') arm('roadwork');

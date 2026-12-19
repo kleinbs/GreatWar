@@ -129,7 +129,7 @@
       hits += shellCount * clamp(1.1 * C.GUN_BLAST / (scatter + C.GUN_BLAST * 0.6), 0.15, 0.95);
     }
     const wire = Math.max(0, (target.wire || 0) - hits * C.WIRE_SHELL);
-    const trench = Math.max(C.TRENCH_FLOOR, target.trench - hits * C.GUN_TRENCH);
+    const trench = Math.max(C.TRENCH_FLOOR, target.trench - trenchWear(target, hits * C.GUN_TRENCH));
     const rate = hits / duration;   // bursts a second on the stretch
     let pin = clamp(rate * C.SUPP_HIT * C.SUPP_DECAY * 0.7 * (target.bunker ? 0.5 : 1), 0, 1);
     if (spec.barrage === 'hurricane' && sim.time - (target.shelled || -999) > C.PLAN_SURPRISE_QUIET) pin = Math.min(1, pin * C.PLAN_SURPRISE);

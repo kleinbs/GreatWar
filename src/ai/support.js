@@ -66,14 +66,6 @@
         .sort((one, other) => one.intel.nearDist - other.intel.nearDist);
       if (front.length) { sendOrder('fortify', front[0], { what: 'mg' }); return; }
     }
-    // Works for the trenches in the firing line, once there are a few guns: bunkers where the shells are
-    // falling, wire where the enemy is close enough to charge. Never the last points needed for an army.
-    if (armies >= 4 && guns >= 3) {
-      for (const army of mine) if (army.entrenched && !army.parent) {
-        if (!army.bunker && sim.time - (army.shelled || -999) < 20 && !Sim.cantFortify(sim, army, 'bunker')) { sendOrder('fortify', army, { what: 'bunker' }); return; }
-        if (!(army.wire > 0.4) && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.COST_WIRE + 100 && !Sim.cantFortify(sim, army, 'wire')) { sendOrder('fortify', army, { what: 'wire' }); return; }
-      }
-    }
     // A fall-back line for every army in a trench: the nearest old trench behind it, well clear of the enemy.
     for (const army of mine) if (army.entrenched && !army.parent && !army.fallback) {
       const back = side === 1 ? 1 : -1; let best = null, bestDist = 1100;

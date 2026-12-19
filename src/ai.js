@@ -255,14 +255,6 @@ const AI = (() => {
         .sort((one, other) => one.intel.nearDist - other.intel.nearDist);
       if (front.length) { sendOrder('fortify', front[0], { what: 'mg' }); return; }
     }
-    // Works for the trenches in the firing line, once there are a few guns: bunkers where the shells are
-    // falling, wire where the enemy is close enough to charge. Never the last points needed for an army.
-    if (armies >= 4 && guns >= 3) {
-      for (const army of mine) if (army.entrenched && !army.parent) {
-        if (!army.bunker && sim.time - (army.shelled || -999) < 20 && !Sim.cantFortify(sim, army, 'bunker')) { sendOrder('fortify', army, { what: 'bunker' }); return; }
-        if (!(army.wire > 0.4) && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.COST_WIRE + 100 && !Sim.cantFortify(sim, army, 'wire')) { sendOrder('fortify', army, { what: 'wire' }); return; }
-      }
-    }
     // A fall-back line for every army in a trench: the nearest old trench behind it, well clear of the enemy.
     for (const army of mine) if (army.entrenched && !army.parent && !army.fallback) {
       const back = side === 1 ? 1 : -1; let best = null, bestDist = 1100;
@@ -457,7 +449,7 @@ const AI = (() => {
       // The weakest stretch: thinly held, worn, no bunkers.
       // A trench holding a bridge is worth more than any other: taking it opens the crossing.
       const onBridge = Sim.crossings(sim).some(bridge => bridge.owner === foe.side && Sim.dist(bridge.x, bridge.y, foe.x, foe.y) < C.BRIDGE_HOLD + 120);
-      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (foe.reinforced ? 0.85 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
       if (!best || score > best.score) best = { score: score, spec, foe };
     }
     if (!best) return;
@@ -479,7 +471,6 @@ const AI = (() => {
     for (const army of mine) {
       if (!army.concWarn || sim.time - army.concWarn > 5 || army.ai.concDone === army.concWarn) continue;
       army.ai.concDone = army.concWarn;
-      if (army.entrenched && !army.bunker && !Sim.cantFortify(sim, army, 'bunker')) sendOrder('fortify', army, { what: 'bunker' });
       const theirs = sim.guns.filter(gun => gun.alive && gun.side !== side && gun.state === 'deployed' && Sim.sees(sim, side, gun));
       let assigned = 0;
       for (const gun of sim.guns) if (gun.alive && ownedBy(ai, gun) && gun.state === 'deployed' && !Sim.unitPlan(sim, gun) && assigned < 2) {
@@ -577,15 +568,8 @@ const AI = (() => {
       // 5. A break on our side of the line: repair it. (Playtest 12) Only one the enemy made: a break we made ourselves
       // was meant to stay broken, and repairing it sent the company back and forth between breaking and repairing it.
       for (const roadBreak of sim.breaks) if (!done && roadBreak.side !== side && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
-      // 6. Works for a trench in the firing line: bunkers where the shells fall, wire where the enemy could charge.
-      const points = sim.points[side];
-      for (const army of mine) if (!done && army.entrenched && !army.parent && !army.engineer) {
-        // Only where the men can work out of rifle range of the enemy.
-        if (!safe(army.x + back * 40, army.y, C.FIRE + 80)) continue;
-        if (!army.bunker && sim.time - (army.shelled || -999) < 40 && points >= C.ENG_BUNKER_COST + 60) done = give(company, 'bunker', army.x, army.y);
-        else if (!(army.wire > 0.4) && army.intel && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.ENG_WIRE_COST + 60) done = give(company, 'wire', army.x, army.y);
-      }
-      // 7. A reserve trench behind the line, for the armies in front to fall back into (at most 3 at a time).
+      // (Wire and bunkers are no longer an engineers' job: trenches build their own, 12-19.)
+      // 6. A reserve trench behind the line, for the armies in front to fall back into (at most 3 at a time).
       const reserves = sim.works.filter(work => work.side === side && work.reserve).length;
       if (!done && reserves < 3) {
         const front = mine.filter(army => army.entrenched && !army.parent && !army.engineer && army.intel && army.intel.nearDist < 900)
@@ -596,7 +580,7 @@ const AI = (() => {
           if (x > 80 && x < C.W - 80 && safe(x, y, 450)) done = give(company, 'trench', x, y - half, x, y + half);
         }
       }
-      // 8. An enemy side road we can see, away from their troops: break it.
+      // 7. An enemy side road we can see, away from their troops: break it.
       // (Playtest 12) Only a stretch of the side road itself: on a stub one point long, the nearest road point was the
       // main road it starts from, so the company broke the main road instead.
       if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side && Math.floor(lane.built) >= 2

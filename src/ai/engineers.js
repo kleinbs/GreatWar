@@ -86,15 +86,8 @@
       // 5. A break on our side of the line: repair it. (Playtest 12) Only one the enemy made: a break we made ourselves
       // was meant to stay broken, and repairing it sent the company back and forth between breaking and repairing it.
       for (const roadBreak of sim.breaks) if (!done && roadBreak.side !== side && known(roadBreak.x, roadBreak.y) && safe(roadBreak.x, roadBreak.y, 420) && clearWay(company, roadBreak.x, roadBreak.y)) done = give(company, 'roadwork', roadBreak.x, roadBreak.y);
-      // 6. Works for a trench in the firing line: bunkers where the shells fall, wire where the enemy could charge.
-      const points = sim.points[side];
-      for (const army of mine) if (!done && army.entrenched && !army.parent && !army.engineer) {
-        // Only where the men can work out of rifle range of the enemy.
-        if (!safe(army.x + back * 40, army.y, C.FIRE + 80)) continue;
-        if (!army.bunker && sim.time - (army.shelled || -999) < 40 && points >= C.ENG_BUNKER_COST + 60) done = give(company, 'bunker', army.x, army.y);
-        else if (!(army.wire > 0.4) && army.intel && army.intel.near && army.intel.nearDist < C.CHARGE_RANGE && points >= C.ENG_WIRE_COST + 60) done = give(company, 'wire', army.x, army.y);
-      }
-      // 7. A reserve trench behind the line, for the armies in front to fall back into (at most 3 at a time).
+      // (Wire and bunkers are no longer an engineers' job: trenches build their own, 12-19.)
+      // 6. A reserve trench behind the line, for the armies in front to fall back into (at most 3 at a time).
       const reserves = sim.works.filter(work => work.side === side && work.reserve).length;
       if (!done && reserves < 3) {
         const front = mine.filter(army => army.entrenched && !army.parent && !army.engineer && army.intel && army.intel.nearDist < 900)
@@ -105,7 +98,7 @@
           if (x > 80 && x < C.W - 80 && safe(x, y, 450)) done = give(company, 'trench', x, y - half, x, y + half);
         }
       }
-      // 8. An enemy side road we can see, away from their troops: break it.
+      // 7. An enemy side road we can see, away from their troops: break it.
       // (Playtest 12) Only a stretch of the side road itself: on a stub one point long, the nearest road point was the
       // main road it starts from, so the company broke the main road instead.
       if (!done) for (const lane of sim.lanes) if (!done && lane.kind === 'engineer' && lane.side !== side && Math.floor(lane.built) >= 2

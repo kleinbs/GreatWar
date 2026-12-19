@@ -1,4 +1,4 @@
-  // FILE sim/engineers.js : engineering companies: buying them, their jobs (roads, breaks, repairs, reserve trenches, wire, bunkers, depots), and doing the work.
+  // FILE sim/engineers.js : engineering companies: buying them, their jobs (roads, breaks, repairs, reserve trenches, depots), and doing the work.
   /* ---------- engineers ---------- */
   // (Brian 12-07) An engineering company is about 500 men. It fights and can hold a trench like an army, but being
   // small it can only man a short one well (trench strength by density does that). It does not go over the top.
@@ -12,17 +12,9 @@
     sim.events.push({ t: sim.time, side, text: army.name + ' (500 men) is coming up the road from the supply base' });
     return army;
   }
-  const JOB_TIME = { blowBridge: C.ENG_BLOW_BRIDGE, fixBridge: C.ENG_FIX_BRIDGE, pontoon: C.ENG_PONTOON, break: C.ENG_BREAK, repair: C.ENG_REPAIR, trench: C.ENG_TRENCH, wire: C.ENG_WIRE, bunker: C.ENG_BUNKER, wreck: C.ENG_WRECK, fixDepot: C.ENG_FIX_DEPOT };
-  const JOB_COST = { wire: C.ENG_WIRE_COST, bunker: C.ENG_BUNKER_COST };
-  const JOB_NAME = { blowBridge: 'blowing a bridge', fixBridge: 'repairing a bridge', pontoon: 'floating a pontoon bridge', road: 'building a road', break: 'breaking a road', repair: 'repairing a road', trench: 'digging a reserve trench', wire: 'wiring a trench', bunker: 'building bunkers', wreck: 'wrecking a rail depot', fixDepot: 'repairing a rail depot' };
+  const JOB_TIME = { blowBridge: C.ENG_BLOW_BRIDGE, fixBridge: C.ENG_FIX_BRIDGE, pontoon: C.ENG_PONTOON, break: C.ENG_BREAK, repair: C.ENG_REPAIR, trench: C.ENG_TRENCH, wreck: C.ENG_WRECK, fixDepot: C.ENG_FIX_DEPOT };
+  const JOB_NAME = { blowBridge: 'blowing a bridge', fixBridge: 'repairing a bridge', pontoon: 'floating a pontoon bridge', road: 'building a road', break: 'breaking a road', repair: 'repairing a road', trench: 'digging a reserve trench', wreck: 'wrecking a rail depot', fixDepot: 'repairing a rail depot' };
 
-  // The friendly trench (a dug-in army, or an empty old or reserve trench) nearest a spot, within reach.
-  function trenchNear(sim, side, x, y, reach) {
-    let best = null, bestDist = reach;
-    for (const army of sim.armies) if (army.alive && army.side === side && !army.parent && army.entrenched) { const point = closestOnLine(army, x, y), d = dist(point.x, point.y, x, y); if (d < bestDist) { bestDist = d; best = { army }; } }
-    for (const work of sim.works) if (work.side === side || work.side == null) { const point = closestOnLine(work, x, y), d = dist(point.x, point.y, x, y); if (d < bestDist) { bestDist = d; best = { work }; } }
-    return best;
-  }
   const depotNear = (sim, x, y, reach) => { let best = null, bestDist = reach; for (const depot of sim.depots) { const d = dist(depot.x, depot.y, x, y); if (d < bestDist) { bestDist = d; best = depot; } } return best; };
 
   // (Brian 12-10) Where a new road should end when it is dragged to (x, y): it snaps onto the end of a bridge or
@@ -51,8 +43,7 @@
     return best;
   }
   // Work out a job from where it was asked for. kind: road (from x, y to x2, y2), roadwork (break the road at x, y,
-  // or repair the break there), trench (a reserve trench at x, y, along to x2, y2 if given), wire, bunker (the trench
-  // at x, y), depot (wreck the depot at x, y, or repair it if it is wrecked). Returns { job } or { why }.
+  // or repair the break there), trench (a reserve trench at x, y, along to x2, y2 if given), depot (wreck the depot at x, y, or repair it if it is wrecked). Returns { job } or { why }.
   function planJob(sim, army, kind, x, y, x2, y2) {
     if (!army || !army.alive || !army.engineer) return { why: 'Only engineers can do that' };
     if (army.rout) return { why: 'The company is running: it takes orders again when it has rallied' };
@@ -97,16 +88,6 @@
       centerX = clamp(centerX, 60, C.W - 60); centerY = clamp(centerY, 60, C.H - 60);
       return { job: { kind: 'trench', x: centerX, y: centerY, facing, width } };
     }
-    if (kind === 'wire' || kind === 'bunker') {
-      const found = trenchNear(sim, army.side, x, y, 90);
-      if (!found) return { why: 'Click one of your trenches: a dug-in army, or an empty old or reserve trench' };
-      const trench = found.army || found.work;
-      if (kind === 'wire' && trench.wire >= 0.95) return { why: 'The wire there is whole' };
-      if (kind === 'bunker' && trench.bunker) return { why: 'That trench has its bunkers' };
-      if (pointsFor(sim, army.side, seatOf(sim, army)) < JOB_COST[kind]) return { why: 'Needs ' + JOB_COST[kind] + ' points' };
-      const point = closestOnLine(trench, x, y);
-      return { job: { kind, armyId: found.army ? found.army.id : null, workId: found.work ? found.work.id : null, x: point.x, y: point.y } };
-    }
     if (kind === 'depot') {
       const depot = depotNear(sim, x, y, 120);
       if (!depot) return { why: 'Click a rail depot' };
@@ -124,7 +105,6 @@
     if (!fromQueue || !army.jobQueue) army.jobQueue = [];
     const job = Object.assign({ progress: 0, state: 'marching', since: sim.time }, plan.job);
     if (job.kind === 'road') { const lane = addLane(sim, 'engineer', army.side, job.points, true, 1); job.laneId = lane.id; delete job.points; }
-    if (JOB_COST[job.kind]) { pay(sim, army.side, seatOf(sim, army), JOB_COST[job.kind]); job.paid = JOB_COST[job.kind]; }
     army.job = job;
     return true;
   }
@@ -137,13 +117,6 @@
     for (const queued of army.jobQueue || []) if (queued.kind === 'road' && queued.x2 != null) ends.push(queued.end || { x: queued.x2, y: queued.y2 });
     return ends;
   }
-  // Reserve trenches the company is digging or has queued, so wire and bunkers for them can be queued too.
-  function pendingTrenches(army) {
-    const trenches = [];
-    if (army.job && army.job.kind === 'trench') trenches.push({ x: army.job.x, y: army.job.y, facing: army.job.facing, width: army.job.width, bend: null });
-    for (const queued of army.jobQueue || []) if (queued.kind === 'trench' && queued.width) trenches.push({ x: queued.siteX, y: queued.siteY, facing: queued.facing, width: queued.width, bend: null });
-    return trenches;
-  }
   // Can this job join the queue? '' if so. Same checks as giving it now, except that a road may start from the
   // end of a road the company has still to build, and points are only needed when the job starts.
   function cantQueue(sim, army, kind, x, y, x2, y2) {
@@ -153,7 +126,6 @@
       const end = pendingRoadEnds(sim, army).find(point => dist(point.x, point.y, x, y) < C.ENG_SNAP);
       if (end) return x2 == null || dist(end.x, end.y, x2, y2) < 80 ? 'Drag from a road to where the new road should go' : '';
     }
-    if ((kind === 'wire' || kind === 'bunker') && pendingTrenches(army).some(trench => { const point = closestOnLine(trench, x, y); return dist(point.x, point.y, x, y) < 90; })) return '';
     const why = planJob(sim, army, kind, x, y, x2, y2).why || '';
     return /^Needs \d+ points$/.test(why) ? '' : why;
   }
@@ -167,7 +139,6 @@
     else {
       const plan = planJob(sim, army, kind, x, y, x2, y2);
       if (plan.job) Object.assign(queued, { siteX: plan.job.x, siteY: plan.job.y, facing: plan.job.facing, width: plan.job.width });
-      else if (kind === 'wire' || kind === 'bunker') { const trench = pendingTrenches(army).find(other => { const point = closestOnLine(other, x, y); return dist(point.x, point.y, x, y) < 90; }); if (trench) { const point = closestOnLine(trench, x, y); queued.siteX = point.x; queued.siteY = point.y; } }
     }
     army.jobQueue.push(queued);
     return true;
@@ -178,18 +149,16 @@
       const next = army.jobQueue[0];
       if (next.kind === 'road' && sim.netDirty) return;              // wait for the road just finished to join the network
       const why = cantJob(sim, army, next.kind, next.x, next.y, next.x2, next.y2);
-      if (/^Needs \d+ points$/.test(why)) { army.jobWait = why.toLowerCase(); return; }   // wire and bunkers wait for the points
-      army.jobWait = null; army.jobQueue.shift();
+      army.jobQueue.shift();
       if (!why && engineerJob(sim, army, next.kind, next.x, next.y, next.x2, next.y2, true)) return;
       sim.events.push({ t: sim.time, side: army.side, text: army.name + ' skipped a queued job (' + JOB_NAME[next.kind === 'roadwork' ? 'break' : next.kind === 'depot' ? 'wreck' : next.kind] + '): ' + (why || 'it cannot be done now').replace(/^./, letter => letter.toLowerCase()), x: next.x, y: next.y });
     }
   }
-  // Stop the job. Points paid for work not done are given back; a road keeps the stretch already laid.
+  // Stop the job. A road keeps the stretch already laid.
   // The queue goes too, unless keepQueue (then the next job starts).
   function cancelJob(sim, army, quiet, keepQueue) {
-    if (army && !keepQueue) { army.jobQueue = []; army.jobWait = null; }
+    if (army && !keepQueue) army.jobQueue = [];
     const job = army && army.job; if (!job) return false;
-    if (job.paid) repay(sim, army.side, seatOf(sim, army), job.paid);
     if (job.kind === 'road') {
       const lane = sim.lanes.find(other => other.id === job.laneId);
       if (lane) { const built = Math.floor(lane.built + 1e-6); if (built < 2) sim.lanes.splice(sim.lanes.indexOf(lane), 1); else { lane.pts = lane.pts.slice(0, built); lane.built = built; lane.joinEnd = true; } sim.netDirty = true; }
@@ -204,13 +173,6 @@
     if (job.kind === 'road') { const lane = jobLane(sim, job); if (!lane) return null; const head = lane.pts[Math.min(lane.pts.length - 1, Math.floor(lane.built))]; return head; }
     if (job.kind === 'repair') return sim.breaks.some(roadBreak => roadBreak.id === job.breakId) ? job : null;
     if (job.kind === 'break') return breakNear(sim, job.x, job.y, C.BREAK_LEN / 2) ? null : job;
-    if (job.kind === 'wire' || job.kind === 'bunker') {
-      const trench = job.armyId != null ? sim.armies.find(other => other.id === job.armyId && other.alive && other.entrenched) : sim.works.find(work => work.id === job.workId);
-      if (!trench) return null;
-      // Work from just behind the trench line.
-      const point = closestOnLine(trench, army.x, army.y);
-      return { x: point.x - Math.cos(trench.facing) * 30, y: point.y - Math.sin(trench.facing) * 30, trench };
-    }
     if (job.kind === 'blowBridge' || job.kind === 'fixBridge') {
       const bridge = bridgeById(sim, job.bridgeId); if (!bridge || bridge.intact !== (job.kind === 'blowBridge')) return null;
       return bankSite(sim, army, bridge.ends[0], bridge.ends[1], bridge.angle);
@@ -230,30 +192,22 @@
     else if (job.kind === 'fixBridge') { const bridge = bridgeById(sim, job.bridgeId); setBridge(sim, bridge, true); say('has repaired ' + bridgeName(sim, bridge).replace(/^The/, 'the'), { big: true }); }
     else if (job.kind === 'pontoon') { if (buildPontoon(sim, army.side, { a: job.a, b: job.b })) say('has floated a pontoon bridge across the river', { big: true }); }
     else if (job.kind === 'trench') {
-      sim.works.push({ id: sim.nextWork++, x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH, trench: 1, wire: 0, bunker: false, side: army.side, t: sim.time, from: null, reserve: true });
+      sim.works.push({ id: sim.nextWork++, x: job.x, y: job.y, facing: job.facing, width: job.width, bend: null, depth: C.TRENCH_DEPTH, trench: 1, wire: 0, bunker: false, reinforced: false, trenchAge: 0, side: army.side, t: sim.time, from: null, reserve: true });
       if (sim.works.length > C.WORKS_MAX) sim.works.shift();
       say('has dug a reserve trench: any of your armies told to dig in there moves straight in');
-    } else if (job.kind === 'wire' || job.kind === 'bunker') {
-      const trench = site.trench;
-      if (job.kind === 'wire') trench.wire = 1; else trench.bunker = true;
-      say(job.kind === 'wire' ? 'has wired the trench' : 'has built bunkers in the trench');
     } else if (job.kind === 'wreck') {
       const depot = site; depot.wrecked = true; depot.wreckedBy = army.side;
       say('has wrecked the ' + depot.name + ': it pays nobody until engineers repair it', { big: true });
     } else if (job.kind === 'fixDepot') { const depot = site; depot.wrecked = false; say('has repaired the ' + depot.name, { big: true }); }
-    job.paid = 0;
   }
   function updateEngineers(sim, dt) {
     for (const army of sim.armies) if (army.alive && army.engineer && !army.job && army.jobQueue && army.jobQueue.length && !army.rout) startNextJob(sim, army);
-    for (const army of sim.armies) if (army.engineer) army.underCover = false;
     for (const army of sim.armies) if (army.alive && army.engineer && army.job) {
       const job = army.job, site = jobSite(sim, army, job);
       if (!site) { cancelJob(sim, army, false, true); continue; }
-      // No work while it is fighting, pinned down or running, except wiring or bunkering a trench: that goes on, slowly, in its cover.
+      // No work while it is fighting, pinned down or running, except repairing a bridge: (Brian 12-08) that goes on under fire, slowly.
       const fighting = army.firing || (army.near && army.nearDist < C.FIRE) || (army.suppression || 0) > 0.4;
-      const covered = job.kind === 'wire' || job.kind === 'bunker';
-      const underFireOk = covered || job.kind === 'fixBridge';             // (Brian 12-08) a bridge can be repaired under fire, slowly
-      if (army.rout || disordered(sim, army) || (fighting && !underFireOk)) { job.state = 'held up'; continue; }
+      if (army.rout || disordered(sim, army) || (fighting && job.kind !== 'fixBridge')) { job.state = 'held up'; continue; }
       if (army.entrenched) { if (army.leaving <= 0) entrench(sim, army); job.state = 'leaving its trench'; continue; }
       if (army.leaving > 0) { job.state = 'leaving its trench'; continue; }
       if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
@@ -273,9 +227,8 @@
         if (lane.built >= lane.pts.length) { army.job = null; army.order = null; sim.netDirty = true; sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has finished its road', x: site.x, y: site.y }); }
         continue;
       }
-      if (covered) { army.underCover = true; if (fighting) job.state = 'working under fire'; }
       if (job.kind === 'fixBridge' && fighting) job.state = 'repairing under fire';
-      job.progress += dt / JOB_TIME[job.kind] * (covered && fighting ? C.ENG_COVER_RATE : job.kind === 'fixBridge' && fighting ? C.ENG_FIRE_BRIDGE : 1);
+      job.progress += dt / JOB_TIME[job.kind] * (job.kind === 'fixBridge' && fighting ? C.ENG_FIRE_BRIDGE : 1);
       if (job.progress >= 1) { finishJob(sim, army, job, site); army.job = null; }
     }
   }
