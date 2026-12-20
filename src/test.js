@@ -4,8 +4,9 @@ const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
 const { Sim, AI } = ctx;
 const mode = process.argv[2] || 'aivai';
 const front = process.argv[3] || undefined;     // optional: western, eastern or italian (the default is the standard map)
+const month = +process.argv[4] || undefined;    // optional: 1 to 12 (November to March can bring snow)
 for (let seed = 1; seed <= 5; seed++) {
-  const sim = Sim.create(seed, { front });
+  const sim = Sim.create(seed, { front, month });
   const ais = [AI.create(sim, 1)];
   if (mode === 'aivai') ais.push(AI.create(sim, 0));
   if (mode === 'turtle') sim.armies.filter(a => a.side === 0).forEach(a => Sim.entrench(sim, a));

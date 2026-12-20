@@ -353,6 +353,7 @@
     noteMarks();
     if (marks) ctx.drawImage(marks.cv, 0, 0, C.W, C.H);               // craters sit under the contours so hill heights stay readable
     drawMarsh();                                                    // marshes (Eastern Front) under the woods
+    drawSnow();                                                     // (12-20) winter snow, under the woods so the trees stand out
     drawForest();                                                   // woods too: contours run over the trees, as on a staff map
     drawWater();                                                    // rivers and streams
     ctx.lineCap = 'round';
@@ -422,6 +423,44 @@
       sheet.moveTo(x, y); sheet.lineTo(x, y - 7);
       sheet.moveTo(x - 2.5, y); sheet.lineTo(x - 4.5, y - 5);
       sheet.moveTo(x + 2.5, y); sheet.lineTo(x + 4.5, y - 5);
+    }
+    sheet.stroke();
+    return sheetCanvas;
+  }
+  // FILE ui/snow.js : drawing the snow (late fall to early spring): a white cover, thick on the high ground, with a few
+  // drifts, drawn once a battle on its own sheet (the snow never changes during a battle).
+  /* ---------- snow ---------- */
+  const SNOW_SCALE = 0.5;                                      // pixels per world unit on the snow sheet
+  let snowSheet = null;
+  function drawSnow() {
+    const snow = sim.snow; if (!snow) return;
+    if (!snowSheet || snowSheet.snow !== snow) snowSheet = { snow, cv: paintSnow(snow) };
+    ctx.drawImage(snowSheet.cv, 0, 0, C.W, C.H);
+  }
+  function paintSnow(snow) {
+    const sheetCanvas = document.createElement('canvas'); sheetCanvas.width = Math.round(C.W * SNOW_SCALE); sheetCanvas.height = Math.round(C.H * SNOW_SCALE);
+    const sheet = sheetCanvas.getContext('2d'), cellSize = snow.st;
+    sheet.setTransform(SNOW_SCALE, 0, 0, SNOW_SCALE, 0, 0);
+    const hash = (i, j, salt) => { let bits = Math.imul(i * 374761393 + j * 668265263 + salt * 2246822519, 1274126177); bits ^= bits >>> 13; bits = Math.imul(bits, 1103515245); return ((bits >>> 8) & 65535) / 65535; };
+    // The cover: a cold white wash, whiter where it lies deeper. Painted one pixel a square, then stretched with
+    // smoothing, so its edge fades softly instead of showing the squares.
+    const small = document.createElement('canvas'); small.width = snow.nx; small.height = snow.ny;
+    const smallContext = small.getContext('2d'), pixels = smallContext.createImageData(snow.nx, snow.ny);
+    for (let cell = 0; cell < snow.d.length; cell++) {
+      const depth = snow.d[cell];
+      pixels.data[cell * 4] = 240; pixels.data[cell * 4 + 1] = 244; pixels.data[cell * 4 + 2] = 248;
+      pixels.data[cell * 4 + 3] = depth ? Math.round(255 * (0.2 + 0.62 * depth)) : 0;
+    }
+    smallContext.putImageData(pixels, 0, 0);
+    sheet.imageSmoothingEnabled = true; sheet.imageSmoothingQuality = 'high';
+    sheet.drawImage(small, 0, 0, snow.nx * cellSize, snow.ny * cellSize);
+    // Drifts: soft blue-grey shadows on the leeward side of little humps, where it lies deepest.
+    sheet.strokeStyle = 'rgba(150,170,196,0.45)'; sheet.lineWidth = 2; sheet.lineCap = 'round';
+    sheet.beginPath();
+    for (let j = 0; j < snow.ny; j++) for (let i = 0; i < snow.nx; i++) {
+      const depth = snow.d[j * snow.nx + i]; if (depth < 0.55 || hash(i, j, 1) > 0.16) continue;
+      const x = (i + hash(i, j, 2)) * cellSize, y = (j + hash(i, j, 3)) * cellSize, length = 8 + hash(i, j, 4) * 12;
+      sheet.moveTo(x - length, y); sheet.quadraticCurveTo(x, y + 4, x + length, y - 1);
     }
     sheet.stroke();
     return sheetCanvas;
@@ -2021,6 +2060,7 @@
     if (unit.suppression >= 0.4) warnings.push(['pinned', 'Pinned down by shellfire', 'mild']);
     if (unit.stamina < 0.25) warnings.push(['tired', 'Exhausted: fights much worse', 'mild']);
     else if (unit.stamina < 0.55) warnings.push(['tired', 'Tired: fights worse', 'mild']);
+    if (unit.snowMarch) warnings.push(['snow', 'Marching through snow: tiring', 'mild']);
     if (unit.rout) warnings.push(['routed', 'Retreating: takes no orders', 'bad']); else if (Sim.disordered(sim, unit)) warnings.push(['routed', 'Disordered', 'bad']);
     return warnings;
   }
@@ -3431,7 +3471,7 @@
   }
 
   // Changing the front or a nation can change the ground or the side the player fights from: the map behind the card
-  // is made again (same seed). The month changes nothing on the map.
+  // is made again (same seed). The month only lays or lifts the snow (sim/snow.js).
   // Puts the front right in the pick, keeping the player's nations where they fought there.
   function setPickedFront(front) {
     if (!Sim.FRONTS[front]) return false;
@@ -3449,8 +3489,9 @@
     } else if (which === 'month') {
       const month = Sim.monthFrom(value); if (!month) return;
       pickedNations.month = month;
-      if (battle) battle.month = month;
-      if (sim) sim.month = month;
+      // The map behind the card lays or lifts its snow for the month (the battle and the copy the player is shown).
+      if (battle) { battle.month = month; Sim.makeSnow(battle, mapSeed); }
+      if (sim && sim !== battle) { sim.month = month; Sim.makeSnow(sim, mapSeed); }
     } else if (which === 'mine') {
       if (Sim.sideOnFront(pickedNations.front, value) < 0) return;
       pickedNations.mine = value;
@@ -3477,7 +3518,7 @@
       '<b>' + frontName(front) + '</b><span>' + Sim.nationsOnFront(front).map(nationName).join(', ') + '</span></button>').join('');
   }
   const monthOptions = chosen => Sim.MONTHS.map((name, i) => '<option value="' + (i + 1) + '"' + (i + 1 === chosen ? ' selected' : '') + '>' + name + '</option>').join('');
-  const seasonText = month => month ? 'Season: ' + Sim.seasonOf(month) + '. Snow, rain and mud are coming; for now the time of year changes nothing.' : '';
+  const seasonText = month => !month ? '' : 'Season: ' + Sim.seasonOf(month) + '. ' + (Sim.C.SNOW_LINE[month] ? 'Snow may lie, on the high ground first. Marching through it tires the men.' : 'No snow this time of year.');
 
   // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster, and the colours.
   function refreshNations() {

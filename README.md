@@ -41,7 +41,7 @@ A new battle is set up in order, top to bottom on the new-battle screen:
    - **Western Front** (France and Flanders): flat farmland in a patchwork of fields and hedges, low hills, two or three roads, many villages (extra towns in both halves) and a better chance of a city, and few woods.
    - **Eastern Front** (Poland and Galicia): wide, empty country. Big forests, marshes, only one or two roads, few towns, and cities are rare.
    - **Italian Front** (the Isonzo): a river valley between two long ridges, crossed only at passes, with bare rock and cliffs up high. See [Mountains](#mountains-the-italian-front) below.
-2. **Time of year.** Pick the month the battle is fought in. It is kept with the battle and shown with the front ("Eastern Front, January"), ready for snow, rain and mud; for now it changes nothing.
+2. **Time of year.** Pick the month the battle is fought in. It is kept with the battle and shown with the front ("Eastern Front, January"). From November to March it can bring [snow](#snow).
 3. **Nations.** Only the nations that fought on that front are offered, and you pick your enemy from those across the line from yours. Each nation starts on the side of the map it held there:
    - **Western Front**: Britain or France in the west, Germany in the east.
    - **Eastern Front**: Germany or Austria-Hungary in the west, Russia in the east.
@@ -138,6 +138,24 @@ Trenches join up into one line that can run the width of the map. You can drag a
 Trenches stay on the map after an army leaves, with everything built in them. An army that moves into an old trench keeps its wire, reinforcement and bunkers; one that takes an enemy trench keeps all but the wire, which faced the other way, and strings its own. Reshaping a trench or turning it round leaves its wire behind. With an army selected, hover an old trench: it lights up and the cursor turns into a spade. Right click to march in and take it over, most of the digging already done.
 
 ![Hovering an old trench with an army selected: the trench lights up and the cursor changes](docs/screenshots/13-occupy-old-trench.jpg)
+
+### Snow
+
+Snow lies only from late fall to early spring (November to March). Each winter battle has its own snow line, a height on the map: the ground above it is white, the ground below it bare, with a patchy band of drifts between. The higher the ground, the more likely it is to be under snow:
+
+- **December, January and February**: the snow line comes down low. In the depth of winter the whole plain is often white; in a milder one only the slopes and hilltops are.
+- **November and March**: snow on the hilltops at most, and some battles have none.
+- On the Isonzo the high ridges are nearly always white in winter, and the valley floor only in deep cold.
+
+Roads, the railway and towns are trodden almost clear, and the rivers run dark through it.
+
+**Moving through snow is a morale hit.** An army marching, advancing or charging through snow tires: deep snow takes a fresh army to exhausted in about four minutes of moving, shallower snow more slowly, and it gets no rest while it is doing it. Tired men fight worse (see the stamina bar on each army card, and **Marching through snow: tiring** under its name). An army standing still or dug in, even in snow, is not hurt by it, and recovers as usual. Snow does not slow armies down. So in winter, march on the roads where you can, and think twice before sending a tired army over the top through a snowfield. The computer plays under the same snow.
+
+![A January battle on the Western Front: the plain under snow, the roads and towns trodden clear](docs/screenshots/51-winter-western.jpg)
+
+![December on the Isonzo: snow on the ridges, the valley floor bare](docs/screenshots/52-snow-on-the-heights.jpg)
+
+![An army marching up through the snow on a hillside: its card warns that it is tiring](docs/screenshots/53-marching-through-snow.jpg)
 
 ### Rivers, streams and bridges
 

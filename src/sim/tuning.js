@@ -209,6 +209,18 @@
     MARSH_CLEAR: 50,           // marshes keep this far from roads, the railway, towns and depots
     MARSH_LOW: 0.3,            // ... and lie only on low ground: no marsh above this height
 
+    // Snow (Brian 2026-12-20: snow from late fall to early spring, more likely the higher the ground, and a morale hit
+    // to men moving through it). Morale here is the stamina meter: marching in snow tires the men instead of resting them.
+    // All numbers first guesses.
+    SNOW_LINE: { 11: [0.45, 0.7], 12: [0.0, 0.55], 1: [-0.3, 0.55], 2: [-0.2, 0.55], 3: [0.4, 0.7] },   // month: [lowest snow line, + up to this]. Height 0 = plain, about 1 = a full hill
+    SNOW_FADE: 0.35,           // the snow thins from full to none over this much height around the line
+    SNOW_PATCHY: 0.25,         // drifts and bare patches: depth moves up or down by up to this
+    SNOW_ST: 20,               // size of the squares the snow is kept in
+    SNOW_TRODDEN: 0.25,        // roads, the railway and towns keep only this share of the snow around them
+    SNOW_CLEAR: 22,            // the railway is trodden clear this far either side
+    SNOW_TIRE: 240,            // seconds of moving through deep snow to go from fresh to exhausted (no rest while doing it)
+    SNOW_MOVING: 2,            // an army moving faster than this (world units a second) counts as moving through the snow
+
     // (Brian 2026-12-19) Each front grows its own ground. A front with no entry here (the Italian Front, until its
     // mountains are designed) uses the standard map, as does a battle made with no front at all (the headless checks).
     // hills: hills a half (mirrored); hillHeight: their height x this; forests: woods a half; forestSize: x their size;

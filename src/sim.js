@@ -217,6 +217,18 @@ const Sim = (() => {
     MARSH_CLEAR: 50,           // marshes keep this far from roads, the railway, towns and depots
     MARSH_LOW: 0.3,            // ... and lie only on low ground: no marsh above this height
 
+    // Snow (Brian 2026-12-20: snow from late fall to early spring, more likely the higher the ground, and a morale hit
+    // to men moving through it). Morale here is the stamina meter: marching in snow tires the men instead of resting them.
+    // All numbers first guesses.
+    SNOW_LINE: { 11: [0.45, 0.7], 12: [0.0, 0.55], 1: [-0.3, 0.55], 2: [-0.2, 0.55], 3: [0.4, 0.7] },   // month: [lowest snow line, + up to this]. Height 0 = plain, about 1 = a full hill
+    SNOW_FADE: 0.35,           // the snow thins from full to none over this much height around the line
+    SNOW_PATCHY: 0.25,         // drifts and bare patches: depth moves up or down by up to this
+    SNOW_ST: 20,               // size of the squares the snow is kept in
+    SNOW_TRODDEN: 0.25,        // roads, the railway and towns keep only this share of the snow around them
+    SNOW_CLEAR: 22,            // the railway is trodden clear this far either side
+    SNOW_TIRE: 240,            // seconds of moving through deep snow to go from fresh to exhausted (no rest while doing it)
+    SNOW_MOVING: 2,            // an army moving faster than this (world units a second) counts as moving through the snow
+
     // (Brian 2026-12-19) Each front grows its own ground. A front with no entry here (the Italian Front, until its
     // mountains are designed) uses the standard map, as does a battle made with no front at all (the headless checks).
     // hills: hills a half (mirrored); hillHeight: their height x this; forests: woods a half; forestSize: x their size;
@@ -613,7 +625,7 @@ const Sim = (() => {
   // options (all optional): seats, a list of { side } (the default is two seats, one a side; see sim/seats.js);
   // points, 'shared' (the default: one purse a side) or 'separate' (each seat its own);
   // front, 'western' | 'eastern' | 'italian' (sim/nations.js), the ground the map grows (none: the standard map);
-  // month, 1 to 12, the time of year (kept for weather to come; it changes nothing yet).
+  // month, 1 to 12, the time of year: from November to March it can bring snow (sim/snow.js).
   function create(seed, options) {
     options = options || {};
     const sim = {
@@ -664,6 +676,7 @@ const Sim = (() => {
     makeMarshes(sim);                     // only on fronts that have them (the Eastern Front)
     makeForests(sim);
     makeBuildings(sim);                   // every town's buildings, so shellfire can bring them down and their ruins give cover
+    makeSnow(sim, seed);                  // (Brian 12-20) late fall to early spring only, and the high ground first
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
       const own = sim.armies.filter(army => army.side === side), perRoad = sim.roads.map(() => 0);
@@ -1528,6 +1541,51 @@ const Sim = (() => {
   function armyMarsh(sim, army) {
     if (!army.body.length || !sim.marsh) return 0;
     let total = 0; for (const point of army.body) total += marshAt(sim, point.x, point.y);
+    return total / army.body.length;
+  }
+  // FILE sim/snow.js : seasonal snow (Brian 2026-12-20): which months bring it, where it lies (high ground first),
+  // and how it wears down the men who march through it.
+  /* ---------- snow ---------- */
+
+  // Snow falls only from late fall to early spring (C.SNOW_LINE lists the months). Each snowy battle rolls a snow line,
+  // a height on the map: above it the ground is white, below it bare, with a patchy band between. Deep winter brings the
+  // line down to the plain; November and March leave snow on the hilltops only, and sometimes none at all.
+  // Snow is a grid of squares like the marsh, each with a depth from 0 (none) to 1, and it never changes during a battle.
+  // It uses its own random roll (from the seed and month), so the rest of the map, and every battle out of season, is
+  // exactly as before. Main and side roads, the railway and towns are trodden clear. Out of season sim.snow is left unset.
+  function makeSnow(sim, seed) {
+    delete sim.snow;                     // (no key at all out of season, so those battles are exactly as before)
+    const season = sim.month && C.SNOW_LINE[sim.month]; if (!season) return;
+    const roll = seededRandom((((seed || 1) * 2654435761) ^ (sim.month * 40503 + 977)) >>> 0);
+    const snowLine = season[0] + roll() * season[1];
+    // Two waves of drifts, laid twice (once turned through the map centre) so neither side is favoured.
+    const waves = [0, 1, 2].map(() => ({ ax: 0.004 + roll() * 0.006, ay: 0.004 + roll() * 0.006, phase: roll() * 6.2832, turn: roll() * 3.1416 }));
+    const drift = (x, y) => { let total = 0; for (const wave of waves) total += Math.sin((x * Math.cos(wave.turn) - y * Math.sin(wave.turn)) * wave.ax + wave.phase) * Math.sin((x * Math.sin(wave.turn) + y * Math.cos(wave.turn)) * wave.ay + wave.phase * 0.7); return total / waves.length; };
+    const cellSize = C.SNOW_ST, cols = Math.ceil(C.W / cellSize), rows = Math.ceil(C.H / cellSize);
+    const depth = new Float32Array(cols * rows);
+    let covered = 0;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = (i + 0.5) * cellSize, y = (j + 0.5) * cellSize;
+      const patch = (drift(x, y) + drift(C.W - x, C.H - y)) * C.SNOW_PATCHY;
+      let value = clamp((heightAt(sim, x, y) - snowLine) / C.SNOW_FADE + 0.5 + patch, 0, 1);
+      if (!value) continue;
+      if (waterAt(sim, x, y) === WATER_RIVER) continue;              // the rivers run dark through it (streams and cliffs take snow)
+      if (onRoad(sim, x, y) || (sim.rail && Math.abs(x - railX(sim, y)) < C.SNOW_CLEAR)) value *= C.SNOW_TRODDEN;
+      else for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < (place.city ? C.CITY_RADIUS : 110)) { value *= C.SNOW_TRODDEN; break; }
+      if (value > 0.08) { depth[j * cols + i] = value; covered++; }
+    }
+    if (covered) sim.snow = { st: cellSize, nx: cols, ny: rows, d: depth, line: snowLine };
+  }
+  // How deep the snow is at (x, y), 0 to 1 (always 0 out of season).
+  function snowAt(sim, x, y) {
+    const snow = sim.snow; if (!snow) return 0;
+    const i = Math.floor(x / snow.st), j = Math.floor(y / snow.st);
+    return i >= 0 && j >= 0 && i < snow.nx && j < snow.ny ? snow.d[j * snow.nx + i] : 0;
+  }
+  // How much of an army stands in snow: the average depth along its line or column.
+  function armySnow(sim, army) {
+    if (!army.body.length || !sim.snow) return 0;
+    let total = 0; for (const point of army.body) total += snowAt(sim, point.x, point.y);
     return total / army.body.length;
   }
   // FILE sim/rivers.js : rivers, streams and bridges: laying them out, what they do to marching, trenches and supply, and who holds each bridge.
@@ -4307,6 +4365,12 @@ const Sim = (() => {
       else if (army.entrenched) change = (army.suppression || 0) >= 0.4 ? 0 : 1 / C.REST_TRENCH;     // no rest under shellfire, but it does not tire them either
       else if (army.firing || (army.gunShots && army.gunShots.length)) change = -1 / C.TIRE_OPEN;
       else change = 1 / C.REST_IDLE;
+      // (Brian 12-20) Moving through snow is a morale hit: it tires the men, on top of any fighting, and they get no rest.
+      if (sim.snow) {
+        const snowy = army.snow || 0;
+        army.snowMarch = snowy > 0.05 && Math.hypot(army.x - (army.px === undefined ? army.x : army.px), army.y - (army.py === undefined ? army.y : army.py)) > C.SNOW_MOVING * dt;
+        if (army.snowMarch) change = Math.min(change, 0) - snowy / C.SNOW_TIRE;
+      }
       army.stamina = clamp(army.stamina + change * dt, 0, 1); army.tiring = change < 0;
     }
   }
@@ -6600,7 +6664,7 @@ const Sim = (() => {
     if (sim.winner !== null) return;
     const living = sim.armies.filter(army => army.alive);
     for (const army of living) { capBend(army); fitToBanks(sim, army); }   // no spikes; lines and trenches stop at a river bank
-    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.rubble = armyRuins(sim, army); army.stream = armyStream(sim, army); if (sim.marsh) army.marsh = armyMarsh(sim, army); if (sim.heightGrid) army.rock = armyRock(sim, army); }
+    for (const army of living) { computeBody(army); army.hillHeight = armyHeight(sim, army); army.wood = armyWood(sim, army); army.rubble = armyRuins(sim, army); army.stream = armyStream(sim, army); if (sim.marsh) army.marsh = armyMarsh(sim, army); if (sim.snow) army.snow = armySnow(sim, army); if (sim.heightGrid) army.rock = armyRock(sim, army); }
     for (const army of living) {
       army.near = null; army.nearDist = Infinity; army.nearPt = null;
       // The nearest enemy battery, too: infantry fights guns it runs into like any other enemy.
@@ -6673,6 +6737,6 @@ const Sim = (() => {
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT,
     NATIONS, NATION_ORDER, DEFAULT_NATIONS, FRONTS, FRONT_ORDER, DEFAULT_FRONT, MONTHS, DEFAULT_MONTH, seasonOf, frontFrom, monthFrom, sideOnFront, nationsOnFront, frontNations, battleFrom,
-    canFight, foesOf, frontOf, nationsFrom, marshAt, landOf, onRock, gunGround, supplyReachAt, passMouth,
+    canFight, foesOf, frontOf, nationsFrom, marshAt, snowAt, makeSnow, landOf, onRock, gunGround, supplyReachAt, passMouth,
     metricsTracker, trackMetrics, matchMode, matchSummary, endReason, sideName, HEAT_LAYERS, HEAT_WEIGHTS, encodeHeat, decodeHeat, newHeat };
 })();
