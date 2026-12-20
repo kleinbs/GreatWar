@@ -29,6 +29,7 @@
     if (unit.suppression >= 0.4) warnings.push(['pinned', 'Pinned down by shellfire', 'mild']);
     if (unit.stamina < 0.25) warnings.push(['tired', 'Exhausted: fights much worse', 'mild']);
     else if (unit.stamina < 0.55) warnings.push(['tired', 'Tired: fights worse', 'mild']);
+    if (unit.snowMarch) warnings.push(['snow', 'Marching through snow: tiring', 'mild']);
     if (unit.rout) warnings.push(['routed', 'Retreating: takes no orders', 'bad']); else if (Sim.disordered(sim, unit)) warnings.push(['routed', 'Disordered', 'bad']);
     return warnings;
   }

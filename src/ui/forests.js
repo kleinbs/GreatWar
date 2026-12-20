@@ -56,6 +56,7 @@
     noteMarks();
     if (marks) ctx.drawImage(marks.cv, 0, 0, C.W, C.H);               // craters sit under the contours so hill heights stay readable
     drawMarsh();                                                    // marshes (Eastern Front) under the woods
+    drawSnow();                                                     // (12-20) winter snow, under the woods so the trees stand out
     drawForest();                                                   // woods too: contours run over the trees, as on a staff map
     drawWater();                                                    // rivers and streams
     ctx.lineCap = 'round';

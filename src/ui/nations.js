@@ -120,7 +120,7 @@
   }
 
   // Changing the front or a nation can change the ground or the side the player fights from: the map behind the card
-  // is made again (same seed). The month changes nothing on the map.
+  // is made again (same seed). The month only lays or lifts the snow (sim/snow.js).
   // Puts the front right in the pick, keeping the player's nations where they fought there.
   function setPickedFront(front) {
     if (!Sim.FRONTS[front]) return false;
@@ -138,8 +138,9 @@
     } else if (which === 'month') {
       const month = Sim.monthFrom(value); if (!month) return;
       pickedNations.month = month;
-      if (battle) battle.month = month;
-      if (sim) sim.month = month;
+      // The map behind the card lays or lifts its snow for the month (the battle and the copy the player is shown).
+      if (battle) { battle.month = month; Sim.makeSnow(battle, mapSeed); }
+      if (sim && sim !== battle) { sim.month = month; Sim.makeSnow(sim, mapSeed); }
     } else if (which === 'mine') {
       if (Sim.sideOnFront(pickedNations.front, value) < 0) return;
       pickedNations.mine = value;
@@ -166,7 +167,7 @@
       '<b>' + frontName(front) + '</b><span>' + Sim.nationsOnFront(front).map(nationName).join(', ') + '</span></button>').join('');
   }
   const monthOptions = chosen => Sim.MONTHS.map((name, i) => '<option value="' + (i + 1) + '"' + (i + 1 === chosen ? ' selected' : '') + '>' + name + '</option>').join('');
-  const seasonText = month => month ? 'Season: ' + Sim.seasonOf(month) + '. Snow, rain and mud are coming; for now the time of year changes nothing.' : '';
+  const seasonText = month => !month ? '' : 'Season: ' + Sim.seasonOf(month) + '. ' + (Sim.C.SNOW_LINE[month] ? 'Snow may lie, on the high ground first. Marching through it tires the men.' : 'No snow this time of year.');
 
   // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster, and the colours.
   function refreshNations() {

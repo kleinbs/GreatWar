@@ -104,6 +104,12 @@
       else if (army.entrenched) change = (army.suppression || 0) >= 0.4 ? 0 : 1 / C.REST_TRENCH;     // no rest under shellfire, but it does not tire them either
       else if (army.firing || (army.gunShots && army.gunShots.length)) change = -1 / C.TIRE_OPEN;
       else change = 1 / C.REST_IDLE;
+      // (Brian 12-20) Moving through snow is a morale hit: it tires the men, on top of any fighting, and they get no rest.
+      if (sim.snow) {
+        const snowy = army.snow || 0;
+        army.snowMarch = snowy > 0.05 && Math.hypot(army.x - (army.px === undefined ? army.x : army.px), army.y - (army.py === undefined ? army.y : army.py)) > C.SNOW_MOVING * dt;
+        if (army.snowMarch) change = Math.min(change, 0) - snowy / C.SNOW_TIRE;
+      }
       army.stamina = clamp(army.stamina + change * dt, 0, 1); army.tiring = change < 0;
     }
   }
