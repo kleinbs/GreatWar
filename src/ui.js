@@ -477,6 +477,11 @@
         ctx.strokeStyle = '#7a7672'; ctx.lineWidth = 1.2; ctx.beginPath();
         for (let along = -half; along < half; along += 8) { ctx.moveTo(along, -6); ctx.lineTo(along + 8, 6); ctx.moveTo(along + 8, -6); ctx.lineTo(along, 6); }
         ctx.stroke();
+      } else if (bridge.kind === 'foot' && standing) {
+        // (12-19) A footbridge: a narrow plank walk with a rail along each side.
+        ctx.fillStyle = '#a88b5e'; ctx.fillRect(-half, -3.5, bridge.length, 7);
+        ctx.strokeStyle = 'rgba(70,52,30,0.75)'; ctx.lineWidth = 0.8; ctx.beginPath(); for (let along = -half; along <= half; along += 4) { ctx.moveTo(along, -3.5); ctx.lineTo(along, 3.5); } ctx.stroke();
+        ctx.fillStyle = '#5a4630'; ctx.fillRect(-half, -5, bridge.length, 1.6); ctx.fillRect(-half, 3.4, bridge.length, 1.6);
       } else if (standing) {
         // A stone road bridge: a pale deck with a parapet on each side.
         ctx.fillStyle = '#d8cfb2'; ctx.fillRect(-half, -7, bridge.length, 14);
@@ -484,7 +489,7 @@
       } else {
         // Blown: the water shows through, stumps of the deck on each bank and rubble in the stream.
         ctx.fillStyle = WATER.river; ctx.fillRect(-half + 12, -10, bridge.length - 24, 20);
-        ctx.fillStyle = bridge.kind === 'rail' ? '#3b3a38' : '#7d7463'; ctx.fillRect(-half, -8, 14, 16); ctx.fillRect(half - 14, -8, 14, 16);
+        ctx.fillStyle = bridge.kind === 'rail' ? '#3b3a38' : bridge.kind === 'foot' ? '#5a4630' : '#7d7463'; ctx.fillRect(-half, -8, 14, 16); ctx.fillRect(half - 14, -8, 14, 16);
         ctx.fillStyle = '#5e574b'; for (const [x, y, r] of [[-half * 0.35, 3, 3.5], [-half * 0.1, -4, 2.6], [half * 0.2, 2, 3.2], [half * 0.45, -3, 2.2]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
       }
       ctx.restore();

@@ -197,6 +197,7 @@
   function makeBuildings(sim) {
     sim.townPlans = {};
     for (const town of sim.towns) townLayout(sim, town);
+    if (sim.water && sim.water.rivers) placeFootBridges(sim);     // (Brian 12-19) a town built on both banks gets a footbridge
     const cols = Math.ceil(C.W / C.RUIN_ST), rows = Math.ceil(C.H / C.RUIN_ST);
     sim.ruins = { st: C.RUIN_ST, nx: cols, ny: rows, d: new Float32Array(cols * rows) };   // how much rubble covers each square, 0 to 1
   }

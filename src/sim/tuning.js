@@ -427,11 +427,16 @@
     WATER_STREAMS_ONLY_SHARE: 0.25,  // ... with streams but no river (the rest have both)
     RIVER_MIDDLE_SHARE: 0.5,   // when there is a river: one winding down the middle (else one in each side's half)
     RIVER_WIDTH: 44,           // a river is this wide; men cannot wade it
+    RIVER_HILL_FOOT: 0.15,     // (Brian 12-19: rivers can't cross mountains) a river keeps below this height (a standard hilltop is 0.65 to 1.05) ...
+    RIVER_HILL_COST: 400,      // ... each 0.1 of height above it costs a river's path as much as 40 squares of plain (guess)
+    RIVER_ROAD_COST: 0.25,     // a river's path pays this x (90 - its distance from a road) a square near a road, so it crosses roads and does not run along them (was 1/18; guess)
     RIVER_KEEP_OFF: 820,       // rivers keep this far from the map edges where each side's armies start
     STREAM_WIDTH: 14,          // a stream is this wide
     STREAMS_MIN: 2, STREAMS_MAX: 4,  // streams in each half of the map, when there are streams
     STREAM_SLOW: 0.3,          // wading a stream: movement cut by 70% (Brian)
     STREAM_TRENCH: 0.4,        // a trench across a stream: losses up by this x the share of its line in the water
+    FOOTBRIDGE_HOUSES: 3,      // (Brian 12-19) a town with at least this many houses on each bank of a river gets a footbridge (a city two) (guess)
+    FOOTBRIDGE_APART: 90,      // a footbridge stands at least this far from any other bridge (guess)
     BRIDGE_DECK: 24,           // width of a bridge deck
     BRIDGE_HOLD: 220,          // a bridge belongs to the side with troops this close when the enemy has none
     ENG_BLOW_BRIDGE: 30,       // seconds for engineers to blow a bridge
