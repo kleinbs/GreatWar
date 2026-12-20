@@ -1,11 +1,11 @@
 // A battle made with no front must play exactly as before fronts existed. fingerprint.js hashes the tuning block too,
 // so any new tuning number changes its hash; this hashes the battle without the tuning block (C) and without the
-// settings a map is made from (front, month, land), so two builds can be compared when only tuning was added.
+// settings a map is made from (front, month, land, and the summit list, which is empty off the mountains), so two builds can be compared when only tuning was added.
 //   node checks16/same-play.js <dir of the old sim.js and ai.js> <dir of the new ones> [seeds] [seconds]
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 const [oldDir, newDir] = [process.argv[2], process.argv[3]], seeds = +process.argv[4] || 3, secs = +process.argv[5] || 600;
 const load = dir => { const ctx = {}; vm.createContext(ctx); vm.runInContext(fs.readFileSync(dir + '/sim.js', 'utf8') + '\n' + fs.readFileSync(dir + '/ai.js', 'utf8') + '\nthis.Sim=Sim;this.AI=AI;', ctx); return ctx; };
-const SKIP = new Set(['C', 'seat', 'seats', 'front', 'month', 'land']);
+const SKIP = new Set(['C', 'seat', 'seats', 'front', 'month', 'land', 'peaks']); // peaks: the summit list, empty off the mountains
 const hash = sim => {
   const seen = new WeakSet(), out = [];
   const walk = v => {

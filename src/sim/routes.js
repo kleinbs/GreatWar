@@ -40,10 +40,10 @@
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const start = cell(x0, y0); let goal = cell(x1, y1);
-    if (start === goal) return [{ x: x1, y: y1 }];
     const water = sim.nav.water, wet = square => (water && navBlocked(sim, square)) || (roadBound && heights[square] > C.MOUNTAIN_GROUND && roadYs[square] < 0);
-    // A destination out in a river: go to the bank instead.
-    if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
+    // A destination out in a river or on a cliff: go to the bank or the cliff's foot instead.
+    if (wet(goal) || (water && waterBlocked(sim, x1, y1))) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
+    if (start === goal) return [{ x: x1, y: y1 }];
     // Forest thickness of a route square: the mean of the forest squares inside it.
     const forest = sim.forest, woodCell = (i, j) => {
       if (!forest) return 0;

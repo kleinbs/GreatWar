@@ -83,7 +83,7 @@
   }
   const nearestRoad = (sim, place) => sim.roads.reduce((best, road) => Math.abs(roadY(road, place.x) - place.y) < Math.abs(roadY(best, place.x) - place.y) ? road : best, sim.roads[0]);
   // How close an army must come to a town (or the city, or a depot) to hold it, and how far a held one sees.
-  const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : C.TOWN_HOLD;
+  const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : place.isPeak ? C.SUMMIT_HOLD : C.TOWN_HOLD;
   const townSight = place => place.city ? C.VIS_CITY : C.VIS_TOWN;
   const townPoints = place => place.city ? C.CITY_POINTS : C.TOWN_POINTS;
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
@@ -163,6 +163,7 @@
       }
     };
     for (const place of sim.towns) settle(place, menNear(place, holdRadius(place)), (place.city ? 'city of ' : 'town of ') + place.name);
+    for (const place of sim.peaks || []) settle(place, menNear(place, C.SUMMIT_HOLD), 'summit of ' + place.name);   // (12-19) sim/peaks.js
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
       if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }

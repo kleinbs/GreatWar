@@ -1202,7 +1202,9 @@
   function drawTowns(ground) {
     const onePixel = 1 / cam.scale;
     const loneDepots = ground ? [] : sim.depots.filter(depot => depot.town == null).map(depot => ({ id: 'd' + depot.id, name: depot.name.replace(' depot', ''), x: depot.x, y: depot.y, owner: depot.owner, contested: depot.contested, isDepot: true }));
-    for (const town of [...sim.towns, ...loneDepots]) {
+    // (12-19) The Isonzo's named summits, flagged and labelled like towns (sim/peaks.js).
+    const peaks = ground ? [] : (sim.peaks || []).map(peak => ({ id: 'p' + peak.id, name: peak.name, x: peak.x, y: peak.y, owner: peak.owner, contested: peak.contested, isPeak: true }));
+    for (const town of [...sim.towns, ...loneDepots, ...peaks]) {
       // Who holds it as you know it (sim/view.js): your own towns always, losing one too (the log tells you), so a lost
       // town under fog no longer says "yours"; the enemy's as you last saw them.
       const owner = town.contested ? -2 : town.owner;     // -2: contested
@@ -1274,7 +1276,7 @@
         for (const side of [0, 1]) { ctx.fillStyle = COLOURS.side[side]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight * (side ? 0.78 : 1)); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * (side ? 0.56 : 0.78)); ctx.closePath(); ctx.fill(); }
         ctx.strokeStyle = 'rgba(242,194,48,' + (0.35 + 0.25 * Math.sin(performance.now() / 300)) + ')'; ctx.lineWidth = Math.max(2, 2 * onePixel); ctx.setLineDash([10 * onePixel, 8 * onePixel]); ctx.beginPath(); ctx.arc(town.x, town.y, Sim.holdRadius(town), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       } else { ctx.fillStyle = owner < 0 ? '#e9e4d0' : COLOURS.side[owner]; ctx.beginPath(); ctx.moveTo(flagX, flagY - flagHeight); ctx.lineTo(flagX + flagHeight * 0.7, flagY - flagHeight * 0.78); ctx.lineTo(flagX, flagY - flagHeight * 0.56); ctx.closePath(); ctx.fill(); }
-      const text = town.name + (town.city ? ' · city' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? (watching ? ' · ' + sideWord(mySide) : ' · yours') : owner === enemySide() ? (watching ? ' · ' + sideWord(enemySide()) : ' · enemy') : '');
+      const text = town.name + (town.city ? ' · city' : '') + (town.isPeak ? ' · summit' : '') + (town.isDepot ? ' · rail depot' : sim.depots.some(depot => depot.town === town.id) ? ' · rail depot' : '') + (owner === -2 ? ' · contested' : owner === mySide ? (watching ? ' · ' + sideWord(mySide) : ' · yours') : owner === enemySide() ? (watching ? ' · ' + sideWord(enemySide()) : ' · enemy') : '');
       ctx.font = '600 ' + Math.max(11, 11 * onePixel) + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
       const width = ctx.measureText(text).width + 10 * onePixel, labelHeight = Math.max(15, 15 * onePixel), labelY = town.y + 44;
       ctx.fillStyle = 'rgba(22,27,23,0.78)'; ctx.fillRect(town.x - width / 2, labelY, width, labelHeight);
@@ -2269,6 +2271,8 @@
     const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === mySide ? Sim.townPoints(town) : 0), 0);
     const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
     $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
+    // (12-19) Summits held, on the Isonzo.
+    if (sim.peaks && sim.peaks.length) { const peaksHeld = sim.peaks.filter(peak => Sim.holderOf(peak) === mySide).length; $('supply').textContent += ' · summits ' + peaksHeld + ' of ' + sim.peaks.length + (peaksHeld ? ' (+' + peaksHeld * C.SUMMIT_POINTS + ' points a convoy, guns spotted below them)' : ''); }
     $('supply').classList.toggle('warn', shortOf > 0);
     // Separate points: this commander's own purse (the side's total is the sum of its commanders' purses).
     const points = Math.floor(myPoints());

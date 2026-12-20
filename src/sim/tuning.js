@@ -64,6 +64,8 @@
     CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
+    RIVER_GIVE_UP: 8,          // (12-19) seconds a column keeps walking into water it cannot cross before it ends its march there
+    CHARGE_NARROW: 0.33,       // (12-19) chargers bunch up to this share of their natural width to keep off a neighbouring trench
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
     MASH_DEPTH: 60,            // (Brian 12-17) in an open-field hand-to-hand fight both sides' men mix over this depth of ground (guess)
     MASH_SPREAD: 14,           // ... and this far either way along it from their place in the line (guess)
@@ -265,6 +267,15 @@
     CREST_MARGIN: 0.04,        // a crest hides what is behind it only if it stands this much above both ends
     SIGHT_SNAP: 30,            // what can be seen from a spot is worked out from the nearest point of a grid this fine, and kept
     SIGHT_CACHE: 1500,         // ... for this many spots at most (then the store starts afresh)
+    // (Brian 12-19) Named summits on the Isonzo, worth holding (sim/peaks.js). Guesses.
+    PEAKS_PER_RIDGE: 2,        // named summits on each ridge
+    PEAK_APART: 500,           // at least this far apart
+    SUMMIT_HOLD: 170,          // an army this close to a summit, with no enemy as close, holds it
+    SUMMIT_POINTS: 15,         // points a held summit pays with every convoy (a town pays 12)
+    SUMMIT_SIGHT: 900,         // how far a held summit sees, over the crests
+    SUMMIT_SPOT: 1100,         // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it
+    AI_SUMMIT_GUARD: 1500,     // the computer puts an army on a summit of its own once an enemy is this close to it
+    AI_SUMMIT_REACH: 2200,     // and sends one no further than this to a summit
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
     PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
@@ -327,6 +338,11 @@
     WIRE_STRING: 40,           // seconds to string the wire from nothing to whole, and to restring what is cut (at the same pace as other work)
     REINFORCED_COVER: 0.8,     // men in a reinforced trench take this share of the rifle fire they would otherwise take
     REINFORCED_WEAR: 0.6,      // shells and charges wreck a reinforced trench at this share of the usual rate
+    // (Brian 12-19, playtest of the fronts) Upgrades make a trench a bit harder to charge, not only to shell. Guesses.
+    WIRE_EXPOSED: 0.6,         // chargers caught in whole wire take this much more fire (less as the wire is cut)
+    REINFORCED_MELEE: 0.75,    // defenders' losses hand to hand in a reinforced trench (stage 3) ...
+    BUNKER_MELEE: 0.8,         // ... and again once it has bunkers (stage 4): 0.6 in all
+    BUNKER_HOLD: 1.25,         // defenders with bunkers are driven out only after this many times the usual losses (TRENCH_BREAK)
     WIRE_DEPTH: 200,           // chargers are in the wire for this far in front of the trench (Brian 12-17: wire badly slows them in no man's land; was 130, guess)
     WIRE_SLOW: 0.85,           // whole wire slows them by this share of their speed (Brian 12-17: "massively"; was 0.6, guess)
     WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
