@@ -2321,10 +2321,22 @@ const Sim = (() => {
       const bridge = water && sim.nav.bridgeOf[square] ? bridgeById(sim, sim.nav.bridgeOf[square]) : null; if (!bridge) return null;
       const centerX = (square % cols + 0.5) * cellSize, centerY = (((square / cols) | 0) + 0.5) * cellSize, [from, to] = bridge.ends, dx = to.x - from.x, dy = to.y - from.y;
       const t = clamp(((centerX - from.x) * dx + (centerY - from.y) * dy) / (dx * dx + dy * dy), 0, 1);
-      return { x: from.x + dx * t, y: from.y + dy * t, c: cost[square], road: true };
+      return { x: from.x + dx * t, y: from.y + dy * t, c: cost[square], road: true, bridge };
     };
-    const points = cells.map(square => { const deck = onDeck(square); if (deck) return deck; const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
-    points[0] = { x: x0, y: y0, c: 0, road: false }; points[points.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
+    const squarePoints = cells.map(square => { const deck = onDeck(square); if (deck) return deck; const i = square % cols, j = (square / cols) | 0; return { x: roadYs[square] >= 0 && sim.nav.roadX ? sim.nav.roadX[square] : (i + 0.5) * cellSize, y: roadYs[square] >= 0 ? roadYs[square] : (j + 0.5) * cellSize, c: cost[square], road: roadYs[square] >= 0 }; });
+    squarePoints[0] = { x: x0, y: y0, c: 0, road: false }; squarePoints[squarePoints.length - 1] = { x: x1, y: y1, c: cost[goal], road: false };
+    // (12-20) A route square counts as bridged if any of it is under the deck, so stepping from the square before
+    // straight to the point on the deck can cut across open water beside the bridge (a column stood at the bank for
+    // good, seed 2's Mardeville bridge 2). Go on and off a bridge by its ends instead: they are on dry ground.
+    const points = [];
+    squarePoints.forEach((point, k) => {
+      const before = squarePoints[k - 1], after = squarePoints[k + 1], bridge = point.bridge;
+      // The end on this bank: one that can be walked to without wading (the other end may be nearer, on a skew bridge).
+      const endNearest = other => bridge.ends.slice().sort((first, second) => (water && waterBetween(sim, other.x, other.y, first.x, first.y)) - (water && waterBetween(sim, other.x, other.y, second.x, second.y)) || dist(first.x, first.y, other.x, other.y) - dist(second.x, second.y, other.x, other.y))[0];
+      if (bridge && before && before.bridge !== bridge) { const end = endNearest(before); points.push({ x: end.x, y: end.y, c: point.c, road: true }); }
+      points.push(point);
+      if (bridge && after && after.bridge !== bridge) { const end = endNearest(after); points.push({ x: end.x, y: end.y, c: point.c, road: true }); }
+    });
     // Straighten: skip ahead to the furthest point that can be reached directly at no real loss of time.
     const paceGrid = (x, y, ux, uy) => {
       const square = cell(x, y);
@@ -2342,6 +2354,18 @@ const Sim = (() => {
       let j = i + 1;
       for (const hop of [64, 32, 16, 8, 4, 2]) { const ahead = Math.min(points.length - 1, i + hop); if (ahead > j && direct(points[i], points[ahead]) <= (points[ahead].c - points[i].c) * 1.03 + 2) { j = ahead; break; } }
       path.push({ x: points[j].x, y: points[j].y }); i = j;
+    }
+    // (12-20) The first step is taken whatever lies between; from a spot tucked in by the bank it can cut a corner of
+    // the river, and the column would stand there for good. Then go by the middle of a route square nearby that is
+    // dry both ways.
+    if (water && path.length && waterBetween(sim, x0, y0, path[0].x, path[0].y)) {
+      const startCol = start % cols, startRow = (start / cols) | 0; let via = null, shortest = Infinity;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const x = (startCol + di + 0.5) * cellSize, y = (startRow + dj + 0.5) * cellSize;
+        if (waterBlocked(sim, x, y) || waterBetween(sim, x0, y0, x, y) || waterBetween(sim, x, y, path[0].x, path[0].y)) continue;
+        const length = dist(x0, y0, x, y) + dist(x, y, path[0].x, path[0].y); if (length < shortest) { shortest = length; via = { x, y }; }
+      }
+      if (via) path.unshift(via);
     }
     return path;
   }
