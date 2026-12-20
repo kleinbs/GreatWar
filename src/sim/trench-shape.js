@@ -148,14 +148,22 @@
     }
     computeBody(army);
   }
+  // An enemy line's shape as it stands now. A column that turned into a line this very tick still
+  // carries its column-shaped body until its next update, so lay its line out afresh without touching it.
+  function enemyLineBody(enemy) {
+    const fresh = Object.assign({}, enemy, { body: [] });
+    computeBody(fresh);
+    return fresh.body;
+  }
   // Last line of defence for the rule that opposing trenches never cross: if this trench still runs
   // through an enemy one, flatten its curve, and if that is not enough give up the part beyond the crossing.
   function crossesEnemy(sim, army) {
     computeBody(army);
     const body = army.body, pointCount = body.length;
     for (const enemy of sim.armies) {
-      if (!enemy.alive || enemy.side === army.side || enemy.mode !== 'line' || !(enemy.entrenched || enemy.digging)) continue;
-      const enemyBody = enemy.digAt && enemy.laidBody ? enemy.laidBody : enemy.body;
+      // Every enemy line is a hard boundary, dug in or not (a plain deployed line too); only a charging party is let through.
+      if (!enemy.alive || enemy.side === army.side || enemy.mode !== 'line' || enemy.charge) continue;
+      const enemyBody = enemy.digAt && enemy.laidBody ? enemy.laidBody : enemyLineBody(enemy);
       for (let i = 0; i + 1 < pointCount; i++) for (let j = 0; j + 1 < enemyBody.length; j++) {
         const along = crossingAt(body[i], body[i + 1], enemyBody[j], enemyBody[j + 1]);
         if (along !== null) return ((i + along) / (pointCount - 1) - 0.5) * army.width;
