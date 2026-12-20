@@ -75,7 +75,10 @@
         if (i === 0 || i === points.length - 1) return point;
         const before = points[i - 1], after = points[i + 1], dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
         travelled += dist(point.x, point.y, before.x, before.y);
-        const push = Math.sin(phase + travelled * rate) * meander.size * Math.min(1, travelled / 200, (total - travelled) / 200);   // straight at both ends, so mouths meet cleanly
+        let push = Math.sin(phase + travelled * rate) * meander.size * Math.min(1, travelled / 200, (total - travelled) / 200);   // straight at both ends, so mouths meet cleanly
+        // (12-19) A bend never carries the water up a hillside: where the push would climb, it bends less.
+        const ground = heightAt(sim, point.x, point.y);
+        for (let tries = 0; tries < 3 && heightAt(sim, point.x - dy / length * push, point.y + dx / length * push) > ground + 0.04; tries++) push *= 0.4;
         return { x: point.x - dy / length * push, y: point.y + dx / length * push };
       });
       points = smoothLine(points, 1);
@@ -104,11 +107,14 @@
   function riverCost(sim, random) {
     const wander = wanderField(random);
     return (from, to) => {
-      let cost = 1 + 14 * heightAt(sim, to.x, to.y) + 0.6 * (1 + wander(to.x, to.y));
+      const height = heightAt(sim, to.x, to.y);
+      // (Brian 12-19: "rivers can't cross mountains") Above the foot of a hill the ground is all but closed to a river.
+      let cost = 1 + 14 * height + C.RIVER_HILL_COST * Math.max(0, height - C.RIVER_HILL_FOOT) + 0.6 * (1 + wander(to.x, to.y));
       for (const depot of sim.depots || []) { const d = dist(to.x, to.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
       if (to.x < C.RIVER_KEEP_OFF || to.x > C.W - C.RIVER_KEEP_OFF) cost += 6;
       // A river crosses a road; it does not run along beside it.
-      for (const point of [to, mirrorPoint(to)]) for (const road of sim.roads) { const gap = Math.abs(point.y - roadY(road, point.x)); if (gap < 90) cost += (90 - gap) / 18; }
+      // (12-19) Dearer now that hills squeeze rivers and roads into the same valleys: a river crossing costs a few squares, running along one costs far more.
+      for (const point of [to, mirrorPoint(to)]) for (const road of sim.roads) { const gap = Math.abs(point.y - roadY(road, point.x)); if (gap < 90) cost += (90 - gap) * C.RIVER_ROAD_COST; }
       // (the river's other half is this one turned round, so keep that half off the railway too)
       if (sim.rail) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
       for (const depot of sim.depots || []) { const mirrored = mirrorPoint(to), d = dist(mirrored.x, mirrored.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
@@ -120,7 +126,9 @@
   // stays fair: the second half is the first turned round.
   function layRivers(sim, random) {
     const meander = { size: 38, rate: 0.01 };
-    if (sim.land.mountains || random() < C.RIVER_MIDDLE_SHARE) {
+    // A river down the middle must pass through the very middle of the map (its two halves meet there); where a
+    // hill stands on it, the river runs in each side's half instead.
+    if (sim.land.mountains || (random() < C.RIVER_MIDDLE_SHARE && heightAt(sim, C.W / 2, C.H / 2) < C.RIVER_HILL_FOOT)) {
       const startX = C.W * (0.39 + random() * 0.06), middle = { x: C.W / 2, y: C.H / 2 };
       const half = waterCourse(sim, random, startX, -40, (x, y) => dist(x, y, middle.x, middle.y) < C.WATER_PLAN, riverCost(sim, random), meander);
       if (!half) return;
@@ -242,6 +250,67 @@
     for (const lane of sim.lanes) bridgesAlong(sim, lane.pts, 'road', { lane: lane.id });
     markNavWater(sim);
     nameBridges(sim);
+  }
+  // (Brian 12-19) "Towns can span rivers, but if they do add at least one walking bridge over the river (separate from
+  // the train bridge)." A town with houses on both banks of a river gets a footbridge across it, as near its middle as
+  // there is room for one away from the other bridges; a city gets two. A lane runs up to it on each bank and no house
+  // stands in its way. It carries men like any bridge (and engineers can blow it), but no road runs over it.
+  // Laid once the towns' houses are (sim/buildings.js), since they say which towns stand on both banks.
+  function placeFootBridges(sim) {
+    for (const town of sim.towns || []) {
+      const plan = sim.townPlans[town.id]; if (!plan || !plan.houses.length) continue;
+      const reach = Math.max(...plan.houses.map(house => dist(house.x, house.y, town.x, town.y)));
+      for (const waterway of sim.waterways) {
+        if (waterway.kind !== 'river') continue;
+        // Which bank each house is on: the side of the river's nearest stretch.
+        const bankOf = (x, y) => {
+          let best = Infinity, side = 0;
+          for (let k = 1; k < waterway.pts.length; k++) {
+            const from = waterway.pts[k - 1], to = waterway.pts[k], d = pointSegmentDist(x, y, from, to);
+            if (d < best) { best = d; side = Math.sign((to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x)); }
+          }
+          return best < reach * 2 ? side : 0;
+        };
+        const banks = [0, 0]; for (const house of plan.houses) { const side = bankOf(house.x, house.y); if (side) banks[side > 0 ? 1 : 0]++; }
+        if (Math.min(banks[0], banks[1]) < C.FOOTBRIDGE_HOUSES) continue;
+        // Spots on the river's middle line among the houses, nearest the town's middle first.
+        const spots = [];
+        for (let k = 1; k + 1 < waterway.pts.length; k++) { const point = waterway.pts[k], d = dist(point.x, point.y, town.x, town.y); if (d < reach + 60) spots.push({ point, before: waterway.pts[k - 1], after: waterway.pts[k + 1], d }); }
+        spots.sort((first, second) => first.d - second.d);
+        const wanted = town.city ? 2 : 1, placed = [];
+        // Well clear of the other bridges if there is room; closer (but still apart) if not. (A spot just past the last
+        // house will do: the river may only clip the town's edge.)
+        for (const apart of [C.FOOTBRIDGE_APART, C.FOOTBRIDGE_APART / 2]) for (const spot of spots) {
+          if (apart === C.FOOTBRIDGE_APART && spot.d > reach) continue;
+          if (placed.length >= wanted || (placed.length && apart < C.FOOTBRIDGE_APART)) break;
+          if (placed.some(bridge => dist(bridge.x, bridge.y, spot.point.x, spot.point.y) < C.FOOTBRIDGE_APART * 2.5)) continue;
+          if (sim.bridges.some(bridge => dist(bridge.x, bridge.y, spot.point.x, spot.point.y) < apart)) continue;
+          const bridge = footBridgeAt(sim, spot, town); if (bridge) placed.push(bridge);
+        }
+      }
+    }
+    markNavWater(sim);
+    sim.netDirty = true;
+  }
+  // A footbridge straight across the river at this spot (square to the water, out to dry ground on each bank), and its lanes.
+  function footBridgeAt(sim, spot, town) {
+    const flowX = spot.after.x - spot.before.x, flowY = spot.after.y - spot.before.y, flow = Math.hypot(flowX, flowY) || 1;
+    const acrossX = -flowY / flow, acrossY = flowX / flow;
+    const bankAt = sign => { for (let out = 0; out < 120; out += 3) { const x = spot.point.x + acrossX * out * sign, y = spot.point.y + acrossY * out * sign; if (waterKindRaw(sim, x, y) !== WATER_RIVER) return { x, y }; } return null; };
+    const bankA = bankAt(-1), bankB = bankAt(1);
+    if (!bankA || !bankB) return null;
+    const bridge = addBridge(sim, 'foot', bankA, bankB, { town: town.id });
+    if (!bridge) return null;
+    const count = sim.bridges.filter(other => other.kind === 'foot' && other.town === town.id).length + 1;
+    bridge.town = town.id; bridge.name = town.name + ' footbridge' + (count > 1 ? ' ' + count : '');
+    const plan = sim.townPlans[town.id], dirX = Math.cos(bridge.angle), dirY = Math.sin(bridge.angle);
+    for (const [end, sign] of [[bridge.ends[0], -1], [bridge.ends[1], 1]]) {
+      let length = 0; while (length < 60 && !waterKindRaw(sim, end.x + dirX * sign * (length + 4), end.y + dirY * sign * (length + 4))) length += 4;
+      const from = { x: end.x, y: end.y }, to = { x: end.x + dirX * sign * length, y: end.y + dirY * sign * length };
+      if (length > 8) plan.streets.push([from.x, from.y, to.x, to.y]);
+      for (let i = plan.houses.length - 1; i >= 0; i--) { const house = plan.houses[i]; if (pointSegmentDist(house.x, house.y, bridge.ends[0], bridge.ends[1]) < 14 || pointSegmentDist(house.x, house.y, from, to) < 12) plan.houses.splice(i, 1); }
+    }
+    return bridge;
   }
   // "Altmuhl bridge" for the bridge nearest a town on the river; the rest by where they are: "North bridge", "South railway bridge".
   function nameBridges(sim) {
