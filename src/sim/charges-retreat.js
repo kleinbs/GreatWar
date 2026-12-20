@@ -90,10 +90,26 @@
     }
     army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
   }
+  // (Playtest of the fronts, 12-19) A charge is aimed at one trench. Where that trench meets the next one along the line
+  // at an angle, chargers spread as wide as their own line lay across the neighbour's trench, which no line may cross.
+  // They bunch up instead: the line narrows (to a third of its natural width at most) until it clears every other trench.
+  function chargeClear(sim, army, attack) {
+    const others = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.id !== attack.target && enemy.mode === 'line' && (enemy.entrenched || enemy.digging) && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 100);
+    if (!others.length) return;
+    const minWidth = naturalWidth(army.dots.length) * C.CHARGE_NARROW;
+    computeBody(army);
+    while (army.width > minWidth && others.some(enemy => linesCross(army.body, enemy.body))) { army.width = Math.max(minWidth, army.width * 0.85); computeBody(army); }
+    // Bunched as tight as they can be and still across another trench: they have run into the wrong trench, a wall, and fall back.
+    if (attack.phase !== 'retreat' && others.some(enemy => linesCross(army.body, enemy.body))) {
+      attack.phase = 'retreat';
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has run into another trench and is falling back', x: army.x, y: army.y });
+    }
+  }
   function updateCharge(sim, army, dt, speed) {
     const attack = army.charge, home = attack.home;
     const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
     attack.morale = clamp(1 - (army.lost - attack.lost0) / ((attack.breakShare || C.CHARGE_BREAK) * attack.startDots), 0, 1);
+    if (sim.time - (attack.clearAt || -99) >= 0.5) { attack.clearAt = sim.time; chargeClear(sim, army, attack); }
     if (attack.phase !== 'retreat' && attack.morale <= 0) {
       attack.phase = 'retreat';
       sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has broken off its charge and is falling back' });
@@ -213,9 +229,11 @@
         // (Brian 12-17) Who holds the trench, for the bar over the fight: each side's fight left before it breaks (the
         // defenders are thrown out at TRENCH_BREAK of their men lost, the chargers fall back when their morale is gone),
         // as the chargers' share. It fills to 1 as the defenders are driven out and empties to 0 as the chargers break.
-        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, C.TRENCH_BREAK * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
+        // (Brian 12-19) Men with bunkers to hold out in take more to throw out.
+        const breakShare = C.TRENCH_BREAK * (target.bunker ? C.BUNKER_HOLD : 1);
+        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, breakShare * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
         attack.fight.control = chargersLeft + defendersLeft > 0 ? chargersLeft / (chargersLeft + defendersLeft) : 0.5;
-        if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+        if (target.lost - target.storm.lost0 >= breakShare * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
           tallyLoss(sim, army.side, 'chargesWon');
           sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
           // Every party in that trench stops fighting; this one holds it until the army can move up.
@@ -296,7 +314,7 @@
     const fallback = army.fallback, goal = fallback || roadEnd(sim, army);
     army.fallback = null;
     army.rout = { until: sim.time + C.ROUT_CONTROL, x: goal.x, y: goal.y, line: !!fallback };
-    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; army.withdraw = true;
+    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; marchEnd(army.order); army.withdraw = true;
     toColumn(army);
     return true;
   }

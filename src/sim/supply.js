@@ -74,6 +74,7 @@
     }
     // Towns pay their holder with every convoy.
     for (const town of sim.towns) if (holderOf(town) === side) sim.points[side] += townPoints(town);
+    for (const peak of sim.peaks || []) if (holderOf(peak) === side) sim.points[side] += C.SUMMIT_POINTS;   // (12-19) summits pay too
     const bonus = railBonus(sim, side);
     if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }

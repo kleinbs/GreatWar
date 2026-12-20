@@ -18,15 +18,14 @@
   // held there: on the Western Front Britain and France hold the west and Germany the east; on the Eastern Front
   // Germany and Austria-Hungary hold the west and Russia the east; on the Italian Front Italy (with the British and
   // French divisions sent in 1917-18) holds the west, Austria-Hungary and Germany the east. Each front grows its own
-  // ground (FRONT_LAND in tuning.js); the Italian Front's mountains are still being designed, so for now it uses the
-  // standard map (no FRONT_LAND entry).
+  // ground (FRONT_LAND in tuning.js); the Italian Front's is the Isonzo valley between two ridges (sim/mountains.js).
   const FRONTS = {
     western: { id: 'western', name: 'Western Front', west: ['britain', 'france'], east: ['germany'],
       about: 'France and Flanders: flat farmland, many villages and roads, few woods.' },
     eastern: { id: 'eastern', name: 'Eastern Front', west: ['germany', 'austria'], east: ['russia'],
       about: 'Poland and Galicia: wide, empty country with big forests, marshes and few roads.' },
     italian: { id: 'italian', name: 'Italian Front', west: ['italy', 'britain', 'france'], east: ['austria', 'germany'],
-      about: 'The Alps and the Isonzo. Mountain ground is still being designed: for now this front uses the standard map.' },
+      about: 'The Isonzo: a river valley between two mountain ridges, crossed by passes, with cliffs and bare rock up high.' },
   };
   const FRONT_ORDER = ['western', 'eastern', 'italian'];
   const DEFAULT_FRONT = 'western';

@@ -203,6 +203,66 @@ const AI = (() => {
     const sim = ai.sim;
     return (army.entrenched || army.digging) && !!sim.passes && sim.passes.some(pass => { const spot = Sim.passMouth(sim, pass); return Sim.dist(army.x, army.y, spot.x, spot.y) < 260; });
   }
+  // (Brian 12-19) The Isonzo's named summits (sim/peaks.js): whoever holds one has an observation post for its guns, a
+  // long view and points. The computer keeps an army dug in on each of its own, and goes up to take any other it can
+  // reach first. An enemy already sitting on one is left to the planned offensives, which favour it as a target.
+  // At most half its armies are tied down at summits, passes and bridges together. Returns a summit or null.
+  function pickPeak(ai, army, mine, foes) {
+    const sim = ai.sim; if (!sim.peaks || !sim.peaks.length) return null;
+    const tied = mine.filter(friend => friend !== army && (friend.ai.peak != null || friend.ai.bridge != null || friend.ai.pass != null || holdsPeak(ai, friend) || holdsBridge(ai, friend) || holdsPass(ai, friend))).length;
+    if (tied >= Math.ceil(mine.length / 2)) return null;
+    let best = null, bestScore = Infinity;
+    for (const peak of sim.peaks) {
+      if (army.ai.peakTried && army.ai.peakTried[peak.id] > sim.time) continue;
+      if (mine.some(friend => friend !== army && (friend.ai.peak === peak.id || ((friend.entrenched || friend.digging) && Sim.dist(friend.x, friend.y, peak.x, peak.y) < C.SUMMIT_HOLD + 60)))) continue;
+      const myDist = Sim.dist(army.x, army.y, peak.x, peak.y); if (myDist > 2000) continue;
+      const seen = placeAsSeen(ai, peak, 'p' + peak.id), ours = seen.owner === ai.side && !seen.contested;
+      const enemyDist = foeDist(foes, peak.x, peak.y);
+      if (ours && enemyDist > 1200) continue;                                    // ours and nobody coming: no need to sit on it yet
+      if (!ours && enemyDist < 300) continue;                                    // an enemy sitting on it: that is for an offensive
+      const score = myDist - (ours ? 300 : 600);
+      if (score < bestScore) { bestScore = score; best = peak; }
+    }
+    return best;
+  }
+  // (12-19) Most of the time every army is dug in along the river, so a summit is not left to whichever army happens
+  // to be marching by: every 15 s each summit is looked at. One of ours with the enemy within SUMMIT_GUARD and no army
+  // of ours on it gets one; one of theirs (or nobody's) with no enemy known to be sitting on it gets an army sent to
+  // take it. The army is the nearest one free to go: not fighting, not in a plan, not holding a bridge, pass or summit,
+  // and not needed to keep the line closed. A dug-in army climbs out first.
+  function peakStep(ai, mine, foes, front) {
+    const sim = ai.sim; if (!sim.peaks || !sim.peaks.length || sim.time < (ai.nextPeakStep || 0)) return;
+    ai.nextPeakStep = sim.time + 15;
+    for (const peak of sim.peaks) {
+      if (mine.some(friend => friend.ai.peakWant === peak.id || ((friend.entrenched || friend.digging) && Sim.dist(friend.x, friend.y, peak.x, peak.y) < C.SUMMIT_HOLD + 60))) continue;
+      const seen = placeAsSeen(ai, peak, 'p' + peak.id), ours = seen.owner === ai.side && !seen.contested, enemyDist = foeDist(foes, peak.x, peak.y);
+      if (ours && enemyDist > C.AI_SUMMIT_GUARD) continue;
+      if (!ours && enemyDist < 350) continue;                                     // an enemy sitting on it: that is for an offensive
+      const free = mine.filter(army => !army.engineer && !army.parent && !army.charge && !army.rout && !army.firing && !army.digging && army.leaving <= 0 && army.dots.length >= 100
+        && army.ai.peakWant == null && !army.ai.raid && !army.ai.plug && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army)
+        && !holdsBridge(ai, army) && !holdsPass(ai, army) && !holdsPeak(ai, army) && !(army.entrenched && neededInLine(ai, army, front, foes))
+        && Sim.dist(army.x, army.y, peak.x, peak.y) < C.AI_SUMMIT_REACH)
+        .sort((first, second) => Sim.dist(first.x, first.y, peak.x, peak.y) - Sim.dist(second.x, second.y, peak.x, peak.y));
+      const army = free[0]; if (!army) continue;
+      army.ai.peakWant = peak.id; army.ai.peakUntil = sim.time + 300; army.ai.target = null; army.ai.plan = null;
+      if (army.entrenched) sendOrder('entrench', army);                          // climb out first
+    }
+  }
+  // An army sent up to a summit: march there and dig in on top. Done once it is dug in there, it meets the enemy on
+  // the way, or it has taken too long. Returns true while it is busy with that.
+  function peakGo(ai, army) {
+    const sim = ai.sim, notes = army.ai, peak = (sim.peaks || []).find(other => other.id === notes.peakWant);
+    if (!peak || sim.time > notes.peakUntil || army.charge || army.rout || (army.mode === 'line' && army.firing && !army.entrenched)) { notes.peakWant = null; return false; }
+    if (army.entrenched || army.digging) { if (Sim.dist(army.x, army.y, peak.x, peak.y) < C.SUMMIT_HOLD + 60) { notes.peakWant = null; return false; } return true; }   // still climbing out, or there
+    if (army.leaving > 0) return true;
+    if (!army.order || Sim.dist(army.order.x, army.order.y, peak.x, peak.y) > 120) sendOrder('orderMove', army, { x: peak.x, y: peak.y, digIn: true });
+    return true;
+  }
+  // Is this army holding a summit (dug in on it)?
+  function holdsPeak(ai, army) {
+    const sim = ai.sim;
+    return (army.entrenched || army.digging) && (sim.peaks || []).some(peak => Sim.dist(army.x, army.y, peak.x, peak.y) < C.SUMMIT_HOLD + 60);
+  }
   // Where to dig in to hold a bridge: off the end of it on the bank the army is on.
   function bridgeSpot(ai, army, bridge) {
     const sim = ai.sim, ends = bridge.ends.map((end, k) => { const sign = k === 0 ? -1 : 1; return { x: end.x + Math.cos(bridge.angle) * sign * 70, y: end.y + Math.sin(bridge.angle) * sign * 70 }; });
@@ -445,7 +505,7 @@ const AI = (() => {
     for (const army of mine) {
       if (army.parent || army.charge || army.leaving > 0 || army.order || army.digging) continue;
       // An army dug in at a town stays to hold it. Any other comes out and moves on.
-      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) sendOrder('entrench', army); continue; }
+      if (army.entrenched) { if (![...sim.towns, ...sim.depots, ...(sim.peaks || [])].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) sendOrder('entrench', army); continue; }
       const town = pickTown(ai, army, mine, []);
       if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; sendOrder('orderMove', army, { x: town.x - forward * 60, y: town.y, digIn: true }); continue; }
       const x = Math.max(260, Math.min(C.W - 260, army.x + forward * 500));
@@ -493,7 +553,9 @@ const AI = (() => {
       // The weakest stretch: thinly held, worn, no bunkers.
       // A trench holding a bridge is worth more than any other: taking it opens the crossing.
       const onBridge = Sim.crossings(sim).some(bridge => bridge.owner === foe.side && Sim.dist(bridge.x, bridge.y, foe.x, foe.y) < C.BRIDGE_HOLD + 120);
-      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (foe.reinforced ? 0.85 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
+      // (12-19) So is one holding a summit: taking it takes the observation post.
+      const onPeak = (sim.peaks || []).some(peak => Sim.dist(peak.x, peak.y, foe.x, foe.y) < C.SUMMIT_HOLD + 120);
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (foe.reinforced ? 0.85 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1) * (onPeak ? 1.6 : 1);
       if (!best || score > best.score) best = { score: score, spec, foe };
     }
     if (!best) return;
@@ -502,7 +564,7 @@ const AI = (() => {
     const reserve = holding.filter(army => !assault.includes(army.id) && !army.ai.raid && (!army.intel.near || army.intel.nearDist > 700) && !Sim.planWhy(sim, side, foe, army, 'follow'))[0];
     if (reserve) {
       best.spec.follow = reserve.id;
-      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: placeAsSeen(ai, target, 't' + target.id).owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: placeAsSeen(ai, depot, 'd' + depot.id).owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })));
+      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: placeAsSeen(ai, target, 't' + target.id).owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: placeAsSeen(ai, depot, 'd' + depot.id).owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })), (sim.peaks || []).map(peak => ({ x: peak.x, y: peak.y, owner: placeAsSeen(ai, peak, 'p' + peak.id).owner })));
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }
@@ -948,6 +1010,7 @@ const AI = (() => {
     plugGaps(ai, mine, foes);
     const front = frontArmies(mine);
     flankStrike(ai, mine, foes, front, !softNear.length, elapsed);
+    peakStep(ai, mine, foes, front);                 // (12-19) the Isonzo's summits: guard ours, take theirs when open
     if (stalemate && ai.dugFor > 120 && sim.time > (ai.nextRoadRaid || 0) && holding.length >= 3 && !holding.some(army => army.ai.raid)) {
       ai.nextRoadRaid = sim.time + 60;
       const raider = holding.filter(army => army.entrenched && army.dots.length >= 100 && !Sim.detOf(sim, army) && !neededInLine(ai, army, front, foes)).sort((p, q) => p.dots.length - q.dots.length)[0];
@@ -965,6 +1028,7 @@ const AI = (() => {
       if (Sim.unitPlan(sim, army)) { if (army.firing) anyEngaged = true; continue; }   // in an offensive: the plan gives its orders
       if (army.charge) { anyEngaged = true; continue; }
       if (notes.raid && raidStep(ai, army)) continue;
+      if (notes.peakWant != null && peakGo(ai, army)) continue;
       if (notes.plug && plugStep(ai, army)) continue;
 
       if (army.entrenched) {
@@ -979,6 +1043,7 @@ const AI = (() => {
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
         const keepBridge = ((holdsBridge(ai, army) || holdsPass(ai, army)) && army.intel.nearDist < 1400)          // a bridge or a pass is held while the enemy is about
+          || holdsPeak(ai, army)                                                          // (12-19) a summit is held for good
           || neededInLine(ai, army, front, foes);                                         // and so is a stretch of line that would leave a gap
         if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { sendOrder('entrench', army); notes.target = null; }
         // Dug in out of reach of everyone, with nothing to hold the place for: come out and move up to the fighting.
@@ -1018,6 +1083,16 @@ const AI = (() => {
       }
       if (army.withdraw || (army.order && army.order.entrench)) continue;
 
+      // (12-19) Summits first, on the Isonzo: an observation post over the valley, held for good.
+      if (notes.peak != null) notes.peak = null;
+      if (army.mode === 'column' && !notes.flank && (!army.intel.near || army.intel.nearDist > 420)) {
+        const peak = pickPeak(ai, army, mine, foes);
+        if (peak) {
+          notes.peak = peak.id; (notes.peakTried = notes.peakTried || {})[peak.id] = sim.time + 150; notes.target = null; notes.plan = null;
+          sendOrder('orderMove', army, { x: peak.x, y: peak.y, digIn: true });
+          continue;
+        }
+      }
       // Bridges first: whoever holds the crossings can supply and attack over the river.
       if (notes.bridge != null) notes.bridge = null;                               // the last attempt is over, one way or another
       if (army.mode === 'column' && !notes.flank && (!army.intel.near || army.intel.nearDist > 420)) {

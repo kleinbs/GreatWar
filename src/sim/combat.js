@@ -49,12 +49,17 @@
       if (enemy.onDeck) exposure *= C.BRIDGE_ASSAULT_EXPOSED;                 // crowded onto a bridge deck: every shot finds someone
       // A wrecked trench has lost its wire and firing steps: the men storming it cross more cheaply.
       if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched) exposure -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
+      // (Brian 12-19) Caught in the wire in front of it, the chargers are cut down as well as slowed.
+      if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched && enemyCharge.inWire) exposure *= 1 + C.WIRE_EXPOSED * (army.wire || 0);
     }
     else if (ownCharge && ownCharge.phase === 'melee') {
       // Hand to hand the trench gives no cover from fire, only an edge that shrinks as it is wrecked.
       // The state of the trench matters to the chargers alone: everyone else still shoots at full cover.
       const intact = enemy.entrenched ? clamp((enemy.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
       exposure = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * intact;
+      // (Brian 12-19) The later works help hand to hand too: a reinforced trench, and bunkers the men hold out in.
+      if (enemy.entrenched && enemy.reinforced) exposure *= C.REINFORCED_MELEE;
+      if (enemy.entrenched && enemy.bunker) exposure *= C.BUNKER_MELEE;
       if (ownCharge.open && !enemy.entrenched && !enemy.digging) exposure = C.OPEN_MELEE;   // caught in the open hand to hand
       if (enemy.entrenched || enemy.digging) {
         // A trench has only so much frontage, shared between every party storming it.

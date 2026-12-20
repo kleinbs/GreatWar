@@ -475,9 +475,16 @@
       return;
     }
     army.x = oldX; army.y = oldY;
-    if (army.mode === 'column' && army.order && sim.time - (army.rerouteAt || -99) > 2) {
-      army.rerouteAt = sim.time;
-      army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y);
+    if (army.mode === 'column' && army.order) {
+      // (Playtest of the fronts, 12-19) A column that keeps walking into the same water (its way across went, or the
+      // route and the bank disagree) gives up after a few seconds rather than stand at the edge for good: it ends its
+      // march where it is, and digs in there if it was told to.
+      if (!army.bounce || sim.time - army.bounce.last > 1) army.bounce = { since: sim.time, last: sim.time }; else army.bounce.last = sim.time;
+      if (sim.time - army.bounce.since > C.RIVER_GIVE_UP) { const dig = army.order.entrench && !army.rout; army.order = null; army.withdraw = false; army.bounce = null; if (dig) entrench(sim, army, true); return; }
+      if (sim.time - (army.rerouteAt || -99) > 2) {
+        army.rerouteAt = sim.time;
+        army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y); marchEnd(army.order);
+      }
     }
   }
   function nearestDry(sim, x, y) {

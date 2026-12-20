@@ -2,12 +2,20 @@
   /* ---------- commands (used by both the player and the computer) ---------- */
 
   // digIn: entrench on arrival. Meeting the enemy on the way cancels it.
+  // (Playtest of the fronts, 12-19) Where a march really ends: the last point of its route. A spot on a cliff or out in a
+  // river can never be reached, and a column sent there stood at the edge for good; the route stops at the bank or the
+  // cliff's foot (or where the army stands, if there is no way at all), so the march ends there and digs in if told to.
+  function marchEnd(order) {
+    const end = order.path && order.path.length ? order.path[order.path.length - 1] : null;
+    if (end) { order.x = end.x; order.y = end.y; }
+  }
   function orderMove(sim, army, x, y, digIn) {
     if (army.rout) return false;                                     // running: it takes no orders
     if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null; army.occupyShare = null;
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false;
+    marchEnd(army.order); army.chase = null; army.occupyShare = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {

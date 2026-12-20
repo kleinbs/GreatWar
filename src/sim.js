@@ -72,6 +72,8 @@ const Sim = (() => {
     CHARGE_BREAK: 0.30,        // charge morale hits zero at this share of casualties
     CHARGE_RANGE: 700,         // furthest enemy an army can be sent over the top against
     CHARGE_SUPPORT: 0.25,      // an army firing on chargers who are storming someone else's trench fires at this share of its strength
+    RIVER_GIVE_UP: 8,          // (12-19) seconds a column keeps walking into water it cannot cross before it ends its march there
+    CHARGE_NARROW: 0.33,       // (12-19) chargers bunch up to this share of their natural width to keep off a neighbouring trench
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
     MASH_DEPTH: 60,            // (Brian 12-17) in an open-field hand-to-hand fight both sides' men mix over this depth of ground (guess)
     MASH_SPREAD: 14,           // ... and this far either way along it from their place in the line (guess)
@@ -261,6 +263,15 @@ const Sim = (() => {
     CREST_MARGIN: 0.04,        // a crest hides what is behind it only if it stands this much above both ends
     SIGHT_SNAP: 30,            // what can be seen from a spot is worked out from the nearest point of a grid this fine, and kept
     SIGHT_CACHE: 1500,         // ... for this many spots at most (then the store starts afresh)
+    // (Brian 12-19) Named summits on the Isonzo, worth holding (sim/peaks.js). Guesses.
+    PEAKS_PER_RIDGE: 2,        // named summits on each ridge
+    PEAK_APART: 500,           // at least this far apart
+    SUMMIT_HOLD: 170,          // an army this close to a summit, with no enemy as close, holds it
+    SUMMIT_POINTS: 15,         // points a held summit pays with every convoy (a town pays 12)
+    SUMMIT_SIGHT: 900,         // how far a held summit sees, over the crests
+    SUMMIT_SPOT: 1100,         // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it
+    AI_SUMMIT_GUARD: 1500,     // the computer puts an army on a summit of its own once an enemy is this close to it
+    AI_SUMMIT_REACH: 2200,     // and sends one no further than this to a summit
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
     PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
@@ -323,6 +334,11 @@ const Sim = (() => {
     WIRE_STRING: 40,           // seconds to string the wire from nothing to whole, and to restring what is cut (at the same pace as other work)
     REINFORCED_COVER: 0.8,     // men in a reinforced trench take this share of the rifle fire they would otherwise take
     REINFORCED_WEAR: 0.6,      // shells and charges wreck a reinforced trench at this share of the usual rate
+    // (Brian 12-19, playtest of the fronts) Upgrades make a trench a bit harder to charge, not only to shell. Guesses.
+    WIRE_EXPOSED: 0.6,         // chargers caught in whole wire take this much more fire (less as the wire is cut)
+    REINFORCED_MELEE: 0.75,    // defenders' losses hand to hand in a reinforced trench (stage 3) ...
+    BUNKER_MELEE: 0.8,         // ... and again once it has bunkers (stage 4): 0.6 in all
+    BUNKER_HOLD: 1.25,         // defenders with bunkers are driven out only after this many times the usual losses (TRENCH_BREAK)
     WIRE_DEPTH: 200,           // chargers are in the wire for this far in front of the trench (Brian 12-17: wire badly slows them in no man's land; was 130, guess)
     WIRE_SLOW: 0.85,           // whole wire slows them by this share of their speed (Brian 12-17: "massively"; was 0.6, guess)
     WIRE_SHELL: 0.032,          // every shell burst on the trench cuts this much of its wire
@@ -486,15 +502,14 @@ const Sim = (() => {
   // held there: on the Western Front Britain and France hold the west and Germany the east; on the Eastern Front
   // Germany and Austria-Hungary hold the west and Russia the east; on the Italian Front Italy (with the British and
   // French divisions sent in 1917-18) holds the west, Austria-Hungary and Germany the east. Each front grows its own
-  // ground (FRONT_LAND in tuning.js); the Italian Front's mountains are still being designed, so for now it uses the
-  // standard map (no FRONT_LAND entry).
+  // ground (FRONT_LAND in tuning.js); the Italian Front's is the Isonzo valley between two ridges (sim/mountains.js).
   const FRONTS = {
     western: { id: 'western', name: 'Western Front', west: ['britain', 'france'], east: ['germany'],
       about: 'France and Flanders: flat farmland, many villages and roads, few woods.' },
     eastern: { id: 'eastern', name: 'Eastern Front', west: ['germany', 'austria'], east: ['russia'],
       about: 'Poland and Galicia: wide, empty country with big forests, marshes and few roads.' },
     italian: { id: 'italian', name: 'Italian Front', west: ['italy', 'britain', 'france'], east: ['austria', 'germany'],
-      about: 'The Alps and the Isonzo. Mountain ground is still being designed: for now this front uses the standard map.' },
+      about: 'The Isonzo: a river valley between two mountain ridges, crossed by passes, with cliffs and bare rock up high.' },
   };
   const FRONT_ORDER = ['western', 'eastern', 'italian'];
   const DEFAULT_FRONT = 'western';
@@ -664,6 +679,7 @@ const Sim = (() => {
     makeMarshes(sim);                     // only on fronts that have them (the Eastern Front)
     makeForests(sim);
     makeBuildings(sim);                   // every town's buildings, so shellfire can bring them down and their ruins give cover
+    makePeaks(sim, seed);                 // (12-19) the Isonzo's named summits (none on other fronts)
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
       const own = sim.armies.filter(army => army.side === side), perRoad = sim.roads.map(() => 0);
@@ -825,7 +841,7 @@ const Sim = (() => {
   }
   const nearestRoad = (sim, place) => sim.roads.reduce((best, road) => Math.abs(roadY(road, place.x) - place.y) < Math.abs(roadY(best, place.x) - place.y) ? road : best, sim.roads[0]);
   // How close an army must come to a town (or the city, or a depot) to hold it, and how far a held one sees.
-  const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : C.TOWN_HOLD;
+  const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : place.isPeak ? C.SUMMIT_HOLD : C.TOWN_HOLD;
   const townSight = place => place.city ? C.VIS_CITY : C.VIS_TOWN;
   const townPoints = place => place.city ? C.CITY_POINTS : C.TOWN_POINTS;
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
@@ -905,6 +921,7 @@ const Sim = (() => {
       }
     };
     for (const place of sim.towns) settle(place, menNear(place, holdRadius(place)), (place.city ? 'city of ' : 'town of ') + place.name);
+    for (const place of sim.peaks || []) settle(place, menNear(place, C.SUMMIT_HOLD), 'summit of ' + place.name);   // (12-19) sim/peaks.js
     // A depot in a town goes with the town. One out on the line is held the same way as a town.
     for (const place of sim.depots) {
       if (place.town != null) { const town = sim.towns.find(candidate => candidate.id === place.town); place.owner = town.owner; place.contested = !!town.contested; continue; }
@@ -1408,6 +1425,47 @@ const Sim = (() => {
     cache.set(key, list);
     return list;
   }
+  // FILE sim/peaks.js : the Italian Front's named summits: high points worth holding.
+  /* ---------- summits (the Isonzo) ---------- */
+  // (Brian 12-19, playtest of the fronts) On the Isonzo both sides marched straight down to the river and left the ridges
+  // empty: nothing up there was worth having. Each ridge now has named summits. A summit is held like a town (an army
+  // beside it and no enemy as close), and whoever holds it gets three things:
+  //   - an observation post: its batteries shoot as if a scout were spotting for them at anything within SUMMIT_SPOT,
+  //   - a long view: it sees SUMMIT_SIGHT all round, over the crests (it is the top),
+  //   - points: SUMMIT_POINTS with every convoy, like a town.
+  // Each side starts holding the summits of its own ridge; the enemy has to come up and take them.
+  const PEAK_NAMES = [['Monte Sabotino', 'Monte Santo', 'Monte Kuk', 'Monte Nero', 'Monte Vodice', 'Monte Cucco'],
+    ['Monte San Michele', 'Monte Hermada', 'Monte San Gabriele', 'Monte Mrzli', 'Monte Podgora', 'Monte Sei Busi']];
+  function makePeaks(sim, seed) {
+    sim.peaks = [];
+    if (!sim.passes) return;
+    const random = seededRandom(((seed || 1) * 2654435761 + 97) >>> 0);   // its own roll, so the rest of the map is unchanged
+    // The western ridge's highest summits, kept apart and off the passes; the eastern ridge's are the same ones turned.
+    const tops = [];
+    const mounds = sim.hills.filter(hill => hill.ridge && hill.x < C.W / 2 && hill.y > 220 && hill.y < C.H - 220)
+      .sort((first, second) => heightAt(sim, second.x, second.y) - heightAt(sim, first.x, first.y));
+    for (const mound of mounds) {
+      if (tops.length >= C.PEAKS_PER_RIDGE) break;
+      // The very top, near the mound's middle, that is not cliff.
+      let best = null;
+      for (let dy = -80; dy <= 80; dy += 10) for (let dx = -80; dx <= 80; dx += 10) {
+        const x = mound.x + dx, y = mound.y + dy, height = heightAt(sim, x, y);
+        if (waterAt(sim, x, y) || waterAt(sim, C.W - x, C.H - y)) continue;
+        if (!best || height > best.h) best = { x, y, h: height };
+      }
+      if (!best || best.h < C.ROCK_LINE) continue;
+      if (sim.passes.some(pass => Math.abs(pass.y - best.y) < pass.width * 1.5 && pass.side === 0)) continue;
+      if (tops.some(top => dist(top.x, top.y, best.x, best.y) < C.PEAK_APART)) continue;
+      tops.push(best);
+    }
+    const names = PEAK_NAMES.map(list => { const left = list.slice(); return () => left.splice(Math.floor(random() * left.length), 1)[0]; });
+    tops.forEach((top, k) => {
+      sim.peaks.push({ id: k * 2, name: names[0](), x: top.x, y: top.y, h: top.h, ridge: 0, owner: 0, isPeak: true });
+      sim.peaks.push({ id: k * 2 + 1, name: names[1](), x: C.W - top.x, y: C.H - top.y, h: top.h, ridge: 1, owner: 1, isPeak: true });
+    });
+  }
+  // Does this side's battery have a summit of its own looking down on (x, y)?
+  const peakSpots = (sim, side, x, y) => (sim.peaks || []).some(peak => holderOf(peak) === side && dist(peak.x, peak.y, x, y) < C.SUMMIT_SPOT);
   // FILE sim/forests.js : forests: where the woods are, the cover they give, and shellfire stripping them.
   /* ---------- forests ---------- */
 
@@ -2007,9 +2065,16 @@ const Sim = (() => {
       return;
     }
     army.x = oldX; army.y = oldY;
-    if (army.mode === 'column' && army.order && sim.time - (army.rerouteAt || -99) > 2) {
-      army.rerouteAt = sim.time;
-      army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y);
+    if (army.mode === 'column' && army.order) {
+      // (Playtest of the fronts, 12-19) A column that keeps walking into the same water (its way across went, or the
+      // route and the bank disagree) gives up after a few seconds rather than stand at the edge for good: it ends its
+      // march where it is, and digs in there if it was told to.
+      if (!army.bounce || sim.time - army.bounce.last > 1) army.bounce = { since: sim.time, last: sim.time }; else army.bounce.last = sim.time;
+      if (sim.time - army.bounce.since > C.RIVER_GIVE_UP) { const dig = army.order.entrench && !army.rout; army.order = null; army.withdraw = false; army.bounce = null; if (dig) entrench(sim, army, true); return; }
+      if (sim.time - (army.rerouteAt || -99) > 2) {
+        army.rerouteAt = sim.time;
+        army.order.path = route(sim, army.x, army.y, army.order.x, army.order.y); marchEnd(army.order);
+      }
     }
   }
   function nearestDry(sim, x, y) {
@@ -2151,10 +2216,10 @@ const Sim = (() => {
     const { st: cellSize, nx: cols, ny: rows, H: heights, road: roadYs } = sim.nav, cellCount = cols * rows;
     const cell = (x, y) => clamp(Math.floor(y / cellSize), 0, rows - 1) * cols + clamp(Math.floor(x / cellSize), 0, cols - 1);
     const start = cell(x0, y0); let goal = cell(x1, y1);
-    if (start === goal) return [{ x: x1, y: y1 }];
     const water = sim.nav.water, wet = square => (water && navBlocked(sim, square)) || (roadBound && heights[square] > C.MOUNTAIN_GROUND && roadYs[square] < 0);
-    // A destination out in a river: go to the bank instead.
-    if (wet(goal)) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
+    // A destination out in a river or on a cliff: go to the bank or the cliff's foot instead.
+    if (wet(goal) || (water && waterBlocked(sim, x1, y1))) { const bank = nearestDry(sim, x1, y1); if (bank) { x1 = bank.x; y1 = bank.y; goal = cell(x1, y1); } }
+    if (start === goal) return [{ x: x1, y: y1 }];
     // Forest thickness of a route square: the mean of the forest squares inside it.
     const forest = sim.forest, woodCell = (i, j) => {
       if (!forest) return 0;
@@ -2299,6 +2364,7 @@ const Sim = (() => {
     }
     // Towns pay their holder with every convoy.
     for (const town of sim.towns) if (holderOf(town) === side) sim.points[side] += townPoints(town);
+    for (const peak of sim.peaks || []) if (holderOf(peak) === side) sim.points[side] += C.SUMMIT_POINTS;   // (12-19) summits pay too
     const bonus = railBonus(sim, side);
     if (total || cutArmies) sim.events.push({ t: sim.time, side, text: 'reinforcements: +' + (total * C.MEN_PER_DOT) + ' troops' + (bonus > 1 ? ' (+' + Math.round((bonus - 1) * 100) + '% from the railway)' : '') + (cutArmies ? ' (' + cutArmies + (cutArmies === 1 ? ' army is' : ' armies are') + ' short of supply)' : '') });
   }
@@ -2917,12 +2983,20 @@ const Sim = (() => {
   /* ---------- commands (used by both the player and the computer) ---------- */
 
   // digIn: entrench on arrival. Meeting the enemy on the way cancels it.
+  // (Playtest of the fronts, 12-19) Where a march really ends: the last point of its route. A spot on a cliff or out in a
+  // river can never be reached, and a column sent there stood at the edge for good; the route stops at the bank or the
+  // cliff's foot (or where the army stands, if there is no way at all), so the march ends there and digs in if told to.
+  function marchEnd(order) {
+    const end = order.path && order.path.length ? order.path[order.path.length - 1] : null;
+    if (end) { order.x = end.x; order.y = end.y; }
+  }
   function orderMove(sim, army, x, y, digIn) {
     if (army.rout) return false;                                     // running: it takes no orders
     if (army.alive && army.charge) { fallBack(sim, army); return true; }   // any move order calls the charge off
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
-    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false; army.chase = null; army.occupyShare = null;
+    army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false;
+    marchEnd(army.order); army.chase = null; army.occupyShare = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {
@@ -3494,10 +3568,26 @@ const Sim = (() => {
     }
     army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
   }
+  // (Playtest of the fronts, 12-19) A charge is aimed at one trench. Where that trench meets the next one along the line
+  // at an angle, chargers spread as wide as their own line lay across the neighbour's trench, which no line may cross.
+  // They bunch up instead: the line narrows (to a third of its natural width at most) until it clears every other trench.
+  function chargeClear(sim, army, attack) {
+    const others = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.id !== attack.target && enemy.mode === 'line' && (enemy.entrenched || enemy.digging) && enemy.body.length > 1 && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 100);
+    if (!others.length) return;
+    const minWidth = naturalWidth(army.dots.length) * C.CHARGE_NARROW;
+    computeBody(army);
+    while (army.width > minWidth && others.some(enemy => linesCross(army.body, enemy.body))) { army.width = Math.max(minWidth, army.width * 0.85); computeBody(army); }
+    // Bunched as tight as they can be and still across another trench: they have run into the wrong trench, a wall, and fall back.
+    if (attack.phase !== 'retreat' && others.some(enemy => linesCross(army.body, enemy.body))) {
+      attack.phase = 'retreat';
+      sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has run into another trench and is falling back', x: army.x, y: army.y });
+    }
+  }
   function updateCharge(sim, army, dt, speed) {
     const attack = army.charge, home = attack.home;
     const parentArmy = army.parent ? sim.armies.find(other => other.id === army.parent && other.alive) : null;
     attack.morale = clamp(1 - (army.lost - attack.lost0) / ((attack.breakShare || C.CHARGE_BREAK) * attack.startDots), 0, 1);
+    if (sim.time - (attack.clearAt || -99) >= 0.5) { attack.clearAt = sim.time; chargeClear(sim, army, attack); }
     if (attack.phase !== 'retreat' && attack.morale <= 0) {
       attack.phase = 'retreat';
       sim.events.push({ t: sim.time, side: army.side, text: army.name + ' has broken off its charge and is falling back' });
@@ -3617,9 +3707,11 @@ const Sim = (() => {
         // (Brian 12-17) Who holds the trench, for the bar over the fight: each side's fight left before it breaks (the
         // defenders are thrown out at TRENCH_BREAK of their men lost, the chargers fall back when their morale is gone),
         // as the chargers' share. It fills to 1 as the defenders are driven out and empties to 0 as the chargers break.
-        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, C.TRENCH_BREAK * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
+        // (Brian 12-19) Men with bunkers to hold out in take more to throw out.
+        const breakShare = C.TRENCH_BREAK * (target.bunker ? C.BUNKER_HOLD : 1);
+        const defendersLeft = clamp(1 - (target.lost - target.storm.lost0) / Math.max(1, breakShare * target.storm.startDots), 0, 1), chargersLeft = attack.morale;
         attack.fight.control = chargersLeft + defendersLeft > 0 ? chargersLeft / (chargersLeft + defendersLeft) : 0.5;
-        if (target.lost - target.storm.lost0 >= C.TRENCH_BREAK * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
+        if (target.lost - target.storm.lost0 >= breakShare * target.storm.startDots && !target.takenBy && driveOut(sim, target, parentArmy || home)) {
           tallyLoss(sim, army.side, 'chargesWon');
           sim.events.push({ t: sim.time, side: target.side, text: target.name + ' has been driven out of its trench', big: true });
           // Every party in that trench stops fighting; this one holds it until the army can move up.
@@ -3700,7 +3792,7 @@ const Sim = (() => {
     const fallback = army.fallback, goal = fallback || roadEnd(sim, army);
     army.fallback = null;
     army.rout = { until: sim.time + C.ROUT_CONTROL, x: goal.x, y: goal.y, line: !!fallback };
-    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; army.withdraw = true;
+    army.order = { x: goal.x, y: goal.y, entrench: !!fallback, path: route(sim, army.x, army.y, goal.x, goal.y) }; marchEnd(army.order); army.withdraw = true;
     toColumn(army);
     return true;
   }
@@ -4257,12 +4349,17 @@ const Sim = (() => {
       if (enemy.onDeck) exposure *= C.BRIDGE_ASSAULT_EXPOSED;                 // crowded onto a bridge deck: every shot finds someone
       // A wrecked trench has lost its wire and firing steps: the men storming it cross more cheaply.
       if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched) exposure -= (C.CHARGE_EXPOSED - C.CHARGE_WRECKED) * (1 - clamp((army.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1));
+      // (Brian 12-19) Caught in the wire in front of it, the chargers are cut down as well as slowed.
+      if (enemyCharge.phase === 'advance' && enemyCharge.target === army.id && army.entrenched && enemyCharge.inWire) exposure *= 1 + C.WIRE_EXPOSED * (army.wire || 0);
     }
     else if (ownCharge && ownCharge.phase === 'melee') {
       // Hand to hand the trench gives no cover from fire, only an edge that shrinks as it is wrecked.
       // The state of the trench matters to the chargers alone: everyone else still shoots at full cover.
       const intact = enemy.entrenched ? clamp((enemy.trench - C.TRENCH_FLOOR) / (1 - C.TRENCH_FLOOR), 0, 1) : 0;
       exposure = C.CHARGE_DEFENDER - (C.CHARGE_DEFENDER - C.MELEE_INTACT) * intact;
+      // (Brian 12-19) The later works help hand to hand too: a reinforced trench, and bunkers the men hold out in.
+      if (enemy.entrenched && enemy.reinforced) exposure *= C.REINFORCED_MELEE;
+      if (enemy.entrenched && enemy.bunker) exposure *= C.BUNKER_MELEE;
       if (ownCharge.open && !enemy.entrenched && !enemy.digging) exposure = C.OPEN_MELEE;   // caught in the open hand to hand
       if (enemy.entrenched || enemy.digging) {
         // A trench has only so much frontage, shared between every party storming it.
@@ -4366,7 +4463,7 @@ const Sim = (() => {
       if (gun.state !== 'limbered') { gun.next = { x, y, deploy: !!deploy }; return true; }
     }
     x = clamp(x, 30, C.W - 30); y = clamp(y, 30, C.H - 30);
-    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) };
+    gun.order = { x, y, deploy: !!deploy, path: route(sim, gun.x, gun.y, x, y, true) }; marchEnd(gun.order);
     return true;
   }
   function gunDeploy(sim, gun) {
@@ -4465,7 +4562,7 @@ const Sim = (() => {
   }
   function gaussian(sim) { let sum = 0; for (let i = 0; i < 4; i++) sum += sim.rand(); return (sum - 2) * 1.73; }  // about normal, sd 1
   function fireGun(sim, gun, target) {
-    gun.spotted = spotted(sim, gun.side, target.x, target.y);
+    gun.spotted = spotted(sim, gun.side, target.x, target.y) || peakSpots(sim, gun.side, target.x, target.y);   // a scout overhead, or (12-19) a summit of ours looking down
     const range = dist(gun.x, gun.y, target.x, target.y), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * range) * 0.8 * gunSpread(gun) / (gun.spotted ? C.SPOT_GAIN : 1);
     const x = clamp(target.x + gaussian(sim) * scatter, 0, C.W), y = clamp(target.y + gaussian(sim) * scatter, 0, C.H);
     gun.heading = Math.atan2(target.y - gun.y, target.x - gun.x);
@@ -5713,6 +5810,7 @@ const Sim = (() => {
     for (const train of sim.trains || []) if (train.alive && train.side === side && train.kind === 'armoured' && train.y > 0 && train.y < C.H) stamp(train.x, train.y, C.VIS_TRAIN);
     for (const place of sim.towns || []) if (holderOf(place) === side) stamp(place.x, place.y, townSight(place));
     for (const place of sim.depots || []) if (holderOf(place) === side) stamp(place.x, place.y, C.VIS_TOWN);
+    for (const place of sim.peaks || []) if (holderOf(place) === side) stamp(place.x, place.y, C.SUMMIT_SIGHT);   // (12-19) from the top: over every crest
     for (const plane of sim.planes) if (plane.alive && plane.side === side && plane.state !== 'landed') { stamp(plane.x, plane.y, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER); stamp(plane.x, plane.y, Math.min(C.VIS_WOOD_AIR, plane.kind === 'scout' ? C.VIS_SCOUT : C.VIS_FIGHTER), 2); }
     const roadReach = sim.roads.map(road => {
       // The furthest forward point where one of this side's armies touches the road.
@@ -6245,7 +6343,7 @@ const Sim = (() => {
       if (report.front) copy.front = copyKeys(report.front, SEEN_FRONT_KEYS);
       copy.i = memory.reportCursor; view.reports.push(copy);
     }
-    leaveOutSame(memory, view, ['sight', 'stats', 'wrecks', 'works', 'towns', 'depots']);
+    leaveOutSame(memory, view, ['sight', 'stats', 'wrecks', 'works', 'towns', 'depots', 'peaks']);
     return view;
   }
 
@@ -6278,6 +6376,7 @@ const Sim = (() => {
       return memory.places.get(key).held;
     };
     view.towns = sim.towns.map(town => ({ id: town.id, held: placeKnown('t' + town.id, town) }));
+    view.peaks = (sim.peaks || []).map(peak => ({ id: peak.id, held: placeKnown('p' + peak.id, peak) }));   // (12-19) summits, like towns
     // A depot in a town goes with the town. Whether a depot is wrecked or shut you know only of your own, or one in sight.
     view.depots = sim.depots.map(depot => {
       const held = depot.town != null ? memory.places.get('t' + depot.town).held : placeKnown('d' + depot.id, depot);
@@ -6429,6 +6528,7 @@ const Sim = (() => {
 
     // Who holds the towns, depots and bridges, as this side knows it.
     for (const place of view.towns || []) { const town = target.towns.find(other => other.id === place.id); if (town) { town.contested = place.held === -2; town.owner = place.held === -2 ? -1 : place.held; } }
+    for (const place of view.peaks || []) { const peak = (target.peaks || []).find(other => other.id === place.id); if (peak) { peak.contested = place.held === -2; peak.owner = place.held === -2 ? -1 : place.held; } }
     for (const place of view.depots || []) { const depot = target.depots.find(other => other.id === place.id); if (depot) { depot.contested = place.held === -2; depot.owner = place.held === -2 ? -1 : place.held; depot.wrecked = place.wrecked; depot.why = place.why; } }
     let bridgeSign = '';
     for (const data of view.bridges || []) {
@@ -6666,7 +6766,7 @@ const Sim = (() => {
 
   return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, trenchEndSnap, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, trenchStage, nextStageIn, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, trainCars, trainById, trainDist, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, trenchStage, nextStageIn, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, peakSpots, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
