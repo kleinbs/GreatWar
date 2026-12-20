@@ -126,7 +126,7 @@
   }
   function gaussian(sim) { let sum = 0; for (let i = 0; i < 4; i++) sum += sim.rand(); return (sum - 2) * 1.73; }  // about normal, sd 1
   function fireGun(sim, gun, target) {
-    gun.spotted = spotted(sim, gun.side, target.x, target.y);
+    gun.spotted = spotted(sim, gun.side, target.x, target.y) || peakSpots(sim, gun.side, target.x, target.y);   // a scout overhead, or (12-19) a summit of ours looking down
     const range = dist(gun.x, gun.y, target.x, target.y), scatter = (C.GUN_SCATTER + C.GUN_SCATTER_K * range) * 0.8 * gunSpread(gun) / (gun.spotted ? C.SPOT_GAIN : 1);
     const x = clamp(target.x + gaussian(sim) * scatter, 0, C.W), y = clamp(target.y + gaussian(sim) * scatter, 0, C.H);
     gun.heading = Math.atan2(target.y - gun.y, target.x - gun.x);

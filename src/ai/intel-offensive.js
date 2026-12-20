@@ -31,7 +31,7 @@
     for (const army of mine) {
       if (army.parent || army.charge || army.leaving > 0 || army.order || army.digging) continue;
       // An army dug in at a town stays to hold it. Any other comes out and moves on.
-      if (army.entrenched) { if (![...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) sendOrder('entrench', army); continue; }
+      if (army.entrenched) { if (![...sim.towns, ...sim.depots, ...(sim.peaks || [])].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place))) sendOrder('entrench', army); continue; }
       const town = pickTown(ai, army, mine, []);
       if (town) { army.ai.town = town.id; (army.ai.townTried = army.ai.townTried || {})[town.id] = sim.time + 120; sendOrder('orderMove', army, { x: town.x - forward * 60, y: town.y, digIn: true }); continue; }
       const x = Math.max(260, Math.min(C.W - 260, army.x + forward * 500));
@@ -79,7 +79,9 @@
       // The weakest stretch: thinly held, worn, no bunkers.
       // A trench holding a bridge is worth more than any other: taking it opens the crossing.
       const onBridge = Sim.crossings(sim).some(bridge => bridge.owner === foe.side && Sim.dist(bridge.x, bridge.y, foe.x, foe.y) < C.BRIDGE_HOLD + 120);
-      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (foe.reinforced ? 0.85 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1);
+      // (12-19) So is one holding a summit: taking it takes the observation post.
+      const onPeak = (sim.peaks || []).some(peak => Sim.dist(peak.x, peak.y, foe.x, foe.y) < C.SUMMIT_HOLD + 120);
+      const score = forecast.score * (foe.bunker ? 0.8 : 1) * (foe.reinforced ? 0.85 : 1) * (2 - Sim.trenchHold(foe)) * (onBridge ? 1.6 : 1) * (onPeak ? 1.6 : 1);
       if (!best || score > best.score) best = { score: score, spec, foe };
     }
     if (!best) return;
@@ -88,7 +90,7 @@
     const reserve = holding.filter(army => !assault.includes(army.id) && !army.ai.raid && (!army.intel.near || army.intel.nearDist > 700) && !Sim.planWhy(sim, side, foe, army, 'follow'))[0];
     if (reserve) {
       best.spec.follow = reserve.id;
-      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: placeAsSeen(ai, target, 't' + target.id).owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: placeAsSeen(ai, depot, 'd' + depot.id).owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })));
+      const sites = sim.towns.map(target => ({ x: target.x, y: target.y, owner: placeAsSeen(ai, target, 't' + target.id).owner })).concat(sim.depots.map(depot => ({ x: depot.x, y: depot.y, owner: placeAsSeen(ai, depot, 'd' + depot.id).owner })), Sim.crossings(sim).filter(bridge => bridge.known[side]).map(bridge => ({ x: bridge.x, y: bridge.y, owner: bridge.owner })), (sim.peaks || []).map(peak => ({ x: peak.x, y: peak.y, owner: placeAsSeen(ai, peak, 'p' + peak.id).owner })));
       const goal = sites.filter(target => target.owner !== side && Sim.dist(target.x, target.y, foe.x, foe.y) < 700).sort((p, q) => Sim.dist(p.x, p.y, foe.x, foe.y) - Sim.dist(q.x, q.y, foe.x, foe.y))[0];
       if (goal) best.spec.followTo = { x: goal.x, y: goal.y };
     }

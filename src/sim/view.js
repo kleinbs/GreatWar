@@ -340,7 +340,7 @@
       if (report.front) copy.front = copyKeys(report.front, SEEN_FRONT_KEYS);
       copy.i = memory.reportCursor; view.reports.push(copy);
     }
-    leaveOutSame(memory, view, ['sight', 'stats', 'wrecks', 'works', 'towns', 'depots']);
+    leaveOutSame(memory, view, ['sight', 'stats', 'wrecks', 'works', 'towns', 'depots', 'peaks']);
     return view;
   }
 
@@ -373,6 +373,7 @@
       return memory.places.get(key).held;
     };
     view.towns = sim.towns.map(town => ({ id: town.id, held: placeKnown('t' + town.id, town) }));
+    view.peaks = (sim.peaks || []).map(peak => ({ id: peak.id, held: placeKnown('p' + peak.id, peak) }));   // (12-19) summits, like towns
     // A depot in a town goes with the town. Whether a depot is wrecked or shut you know only of your own, or one in sight.
     view.depots = sim.depots.map(depot => {
       const held = depot.town != null ? memory.places.get('t' + depot.town).held : placeKnown('d' + depot.id, depot);
@@ -524,6 +525,7 @@
 
     // Who holds the towns, depots and bridges, as this side knows it.
     for (const place of view.towns || []) { const town = target.towns.find(other => other.id === place.id); if (town) { town.contested = place.held === -2; town.owner = place.held === -2 ? -1 : place.held; } }
+    for (const place of view.peaks || []) { const peak = (target.peaks || []).find(other => other.id === place.id); if (peak) { peak.contested = place.held === -2; peak.owner = place.held === -2 ? -1 : place.held; } }
     for (const place of view.depots || []) { const depot = target.depots.find(other => other.id === place.id); if (depot) { depot.contested = place.held === -2; depot.owner = place.held === -2 ? -1 : place.held; depot.wrecked = place.wrecked; depot.why = place.why; } }
     let bridgeSign = '';
     for (const data of view.bridges || []) {

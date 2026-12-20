@@ -9,6 +9,7 @@
   "sim/buildings.js",
   "sim/hills.js",
   "sim/mountains.js",
+  "sim/peaks.js",
   "sim/forests.js",
   "sim/marshes.js",
   "sim/rivers.js",

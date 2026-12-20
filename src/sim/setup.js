@@ -113,6 +113,7 @@
     makeMarshes(sim);                     // only on fronts that have them (the Eastern Front)
     makeForests(sim);
     makeBuildings(sim);                   // every town's buildings, so shellfire can bring them down and their ruins give cover
+    makePeaks(sim, seed);                 // (12-19) the Isonzo's named summits (none on other fronts)
     // Every army starts on a road, in column, the first ones furthest forward.
     for (const side of [0, 1]) {
       const own = sim.armies.filter(army => army.side === side), perRoad = sim.roads.map(() => 0);

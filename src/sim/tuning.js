@@ -255,6 +255,15 @@
     CREST_MARGIN: 0.04,        // a crest hides what is behind it only if it stands this much above both ends
     SIGHT_SNAP: 30,            // what can be seen from a spot is worked out from the nearest point of a grid this fine, and kept
     SIGHT_CACHE: 1500,         // ... for this many spots at most (then the store starts afresh)
+    // (Brian 12-19) Named summits on the Isonzo, worth holding (sim/peaks.js). Guesses.
+    PEAKS_PER_RIDGE: 2,        // named summits on each ridge
+    PEAK_APART: 500,           // at least this far apart
+    SUMMIT_HOLD: 170,          // an army this close to a summit, with no enemy as close, holds it
+    SUMMIT_POINTS: 15,         // points a held summit pays with every convoy (a town pays 12)
+    SUMMIT_SIGHT: 900,         // how far a held summit sees, over the crests
+    SUMMIT_SPOT: 1100,         // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it
+    AI_SUMMIT_GUARD: 1500,     // the computer puts an army on a summit of its own once an enemy is this close to it
+    AI_SUMMIT_REACH: 2200,     // and sends one no further than this to a summit
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
     PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill

@@ -62,7 +62,7 @@ for (let y = 200; y < C.H - 200; y += 100) {
   const crest = spineAt(y); if (crest.h < 1) continue;
   tried++;
   const viewer = { x: crest.x + 330, y }, target = { x: crest.x - 250, y };
-  const one = Object.assign({}, sim, { armies: [{ alive: true, side: 0, body: [viewer], x: viewer.x, y: viewer.y, dots: [] }], guns: [], planes: [], towns: [], depots: [], roads: [], trains: [] });
+  const one = Object.assign({}, sim, { armies: [{ alive: true, side: 0, body: [viewer], x: viewer.x, y: viewer.y, dots: [] }], guns: [], planes: [], towns: [], peaks: [], depots: [], roads: [], trains: [] });
   const sight = Sim.vision(one, 0, null, true);
   if (Sim.dist(viewer.x, viewer.y, target.x, target.y) < C.VIS_ARMY && Sim.heightAt(sim, target.x, target.y) < crest.h - 0.2 && !Sim.seen(sight, target.x, target.y)) hidden++;
 }
