@@ -90,6 +90,21 @@
     }
     army.body.length = 0; for (const point of oldBody) army.body.push(point);   // the rest of this tick still sees last tick's body
   }
+  // (Playtest of the trench fix, 12-20) Last word for a charging party, each tick once every rule has moved it (a river
+  // bank can shift its line too): if its line still cuts an enemy line it is not fighting hand to hand in, it closes up,
+  // down to a knot, then turns square to that line. cross.js used to catch parties for a tick or two as they advanced
+  // or fell back past a trench edge or off a bridge.
+  function keepPartyClear(sim, army) {
+    const attack = army.charge;
+    if (!attack || army.mode !== 'line') return;
+    const storming = enemy => attack.phase === 'melee' && enemy.id === attack.target;
+    const enemyLines = sim.armies.filter(enemy => enemy.alive && enemy.side !== army.side && enemy.mode === 'line' && !enemy.charge && !enemy.rout && enemy.body.length > 1 && !storming(enemy) && dist(enemy.x, enemy.y, army.x, army.y) < enemy.width / 2 + army.width / 2 + 100);
+    if (!enemyLines.length) return;
+    const crossed = () => { computeBody(army); return enemyLines.find(enemy => linesCross(army.body, enemy.body)); };
+    let line = crossed();
+    while (line && army.width > C.RETREAT_KNOT) { army.width = Math.max(C.RETREAT_KNOT, army.width * 0.8); line = crossed(); }
+    if (line) { const before = army.facing; army.facing = line.facing + Math.PI; if (crossed()) { army.facing = before; computeBody(army); } }
+  }
   // (Playtest of the fronts, 12-19) A charge is aimed at one trench. Where that trench meets the next one along the line
   // at an angle, chargers spread as wide as their own line lay across the neighbour's trench, which no line may cross.
   // They bunch up instead: the line narrows (to a third of its natural width at most) until it clears every other trench.
@@ -190,7 +205,12 @@
     if (distance > 1) {
       // Come in square to the enemy line, so the two lines meet front to front instead of crossing.
       let want = Math.atan2(dy, dx);
-      if (target.mode === 'line' && distance < 260) { const opposite = target.facing + Math.PI; want = Math.cos(want - opposite) >= 0 ? opposite : target.facing; }
+      // (Playtest of the trench fix, 12-20) Not when the party has come round the end of the line and stands beside its tip:
+      // squaring up to the trench's own facing there turned it side on, its back half to the enemy, and wrapBend then
+      // pulled its line back along the trench. There it simply faces the tip it is making for.
+      const alongX = -Math.sin(target.facing), alongY = Math.cos(target.facing);
+      const beyondTip = Math.abs((army.x - target.x) * alongX + (army.y - target.y) * alongY) > target.width / 2;
+      if (target.mode === 'line' && distance < 260 && !beyondTip) { const opposite = target.facing + Math.PI; want = Math.cos(want - opposite) >= 0 ? opposite : target.facing; }
       army.facing = turnToward(army.facing, want, 1.5 * dt);
     }
     const rightX = -Math.sin(target.facing), rightY = Math.cos(target.facing);
@@ -356,6 +376,13 @@
     const [first, second] = homeward ? [over.far, over.near] : [over.near, over.far];
     const stage = homeward ? over.homeStage || 0 : over.stage || 0;
     if (stage >= 2) return false;
+    // (Playtest of the trench fix, 12-20) A trench dug at the far end of the bridge is reached from the deck: the party
+    // stops there and fights for it, rather than walking on to the deck's end through the trench.
+    if (!homeward && stage === 1 && army.near && army.near.side !== army.side && army.nearDist <= C.CHARGE_REACH + 5) {
+      over.stage = 2; over.homeStage = 1;            // still on the deck: if beaten, straight back off it the way they came
+      if (attack.target !== army.near.id) attack.target = army.near.id;
+      return false;
+    }
     const goal = stage === 0 ? first : second, dx = goal.x - army.x, dy = goal.y - army.y, distance = Math.hypot(dx, dy);
     const step = Math.min(speed * C.CHARGE_SPEED * (stage === 1 ? 0.8 : 1) * dt, distance);
     if (distance > 1) { army.facing = turnToward(army.facing, Math.atan2(dy, dx), 3 * dt); army.x += dx / distance * step; army.y += dy / distance * step; }

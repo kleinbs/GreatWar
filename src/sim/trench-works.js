@@ -49,15 +49,24 @@
   // Machine guns fire only from a trench the army is in (not while digging, leaving or charging; the half left behind keeps them).
   const gunsInTrench = army => !!army.machineGuns && army.entrenched && !army.charge && !(army.leaving > 0) && !army.rout;
   // For each stretch of a charging line: how far it must hang back to stay CHARGE_REACH short of any enemy.
+  // (Playtest of the trench fix, 12-20) A stretch hangs back at most CHARGE_WRAP_BACK of the party's own width (or
+  // CHARGE_WRAP_MIN, if more), and stops as soon as stepping back brings it nearer some enemy: a party that came round
+  // a trench's tip once pulled one end 324 back, straight through the next enemy trench behind it.
   function wrapBend(sim, army, pointCount) {
     const frontX = Math.cos(army.facing), frontY = Math.sin(army.facing), bend = new Array(pointCount), keepOff = C.CHARGE_REACH - 12;
+    const maxBack = Math.max(C.CHARGE_WRAP_MIN, C.CHARGE_WRAP_BACK * army.width);
     for (let k = 0; k < pointCount; k++) {
       // Tested at the point itself and half a step to either side, so a trench met end on cannot slip between two points.
       const half = army.width / (pointCount - 1) / 2;
       let offset = 0, guard = 40;
       for (const shift of [0, -half, half]) {
         const lateral = clamp((k / (pointCount - 1) - 0.5) * army.width + shift, -army.width / 2, army.width / 2), baseX = army.x - frontY * lateral, baseY = army.y + frontX * lateral;
-        while (guard-- > 0 && enemyClear(sim, army.side, baseX + frontX * offset, baseY + frontY * offset) < keepOff) offset -= 12;
+        let clearance = enemyClear(sim, army.side, baseX + frontX * offset, baseY + frontY * offset);
+        while (guard-- > 0 && clearance < keepOff && offset - 12 >= -maxBack) {
+          const further = enemyClear(sim, army.side, baseX + frontX * (offset - 12), baseY + frontY * (offset - 12));
+          if (further < clearance) break;                     // backing into another enemy: no further
+          offset -= 12; clearance = further;
+        }
       }
       bend[k] = offset;
     }

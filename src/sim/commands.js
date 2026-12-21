@@ -105,11 +105,36 @@
       // stands, straight, so it never sets off on a walk it cannot finish. The banks are fitted once it is there.
       if (waterBetween(sim, startX, startY, army.x, army.y)) { army.x = startX; army.y = startY; army.bend = null; army.pin = null; layInPlace(sim, army, width); army.x = startX; army.y = startY; }
     }
+    if (army.width < width * C.DIG_ROOM_SHARE) roomierDig(sim, army, width, startX, startY);
     trimFriendly(sim, army); trimEnemy(sim, army);
     computeBody(army);      // so anyone else laying a trench this same moment sees this one
     // If the trench is to be dug somewhere else, the army walks there first.
     if (dist(startX, startY, army.x, army.y) > 30) { computeBody(army); army.laidBody = army.body.slice(); army.body = []; army.digAt = { x: army.x, y: army.y }; army.x = startX; army.y = startY; computeBody(army); }
     return true;
+  }
+
+  // (Playtest of the trench fix, 12-20) About 1 in 6 dig-ins near the enemy came out a stub: a river bank cut the trench
+  // down to the stretch round the army, or an army standing on a friendly trench had no room beside it. Before settling
+  // for a stub, try the trench slid along its line (never so far that it stops covering where the army stands) and a
+  // step or two back, each laid, bent, fitted to the banks and trimmed like any trench; keep the widest that the army
+  // can walk to without crossing water. If none is wider, the stub stays.
+  function roomierDig(sim, army, width, startX, startY) {
+    const keys = ['x', 'y', 'width', 'bend', 'pin'], save = () => { const state = {}; for (const key of keys) state[key] = army[key]; return state; };
+    const facing = army.facing, rightX = -Math.sin(facing), rightY = Math.cos(facing), frontX = Math.cos(facing), frontY = Math.sin(facing);
+    let best = save();
+    for (let back = 0; back <= 2; back++) for (const slide of [0, -0.25, 0.25, -0.5, 0.5]) {
+      if (back === 0 && slide === 0) continue;
+      const lateral = slide * width, behind = back * (C.TRENCH_GAP + 25);
+      const x = clamp(startX + rightX * lateral - frontX * behind, 30, C.W - 30), y = clamp(startY + rightY * lateral - frontY * behind, 30, C.H - 30);
+      if (waterBlocked(sim, x, y) || waterBetween(sim, startX, startY, x, y)) continue;
+      army.x = x; army.y = y; army.facing = facing; army.bend = null; army.pin = null;
+      layInPlace(sim, army, width); autoBend(sim, army); fitToBanks(sim, army, { x, y });
+      if (waterBetween(sim, startX, startY, army.x, army.y)) continue;
+      trimFriendly(sim, army); trimEnemy(sim, army);
+      if (army.width > best.width + 40) best = save();
+    }
+    Object.assign(army, best); army.facing = facing;
+    computeBody(army);
   }
 
   // A trench as it will be once dug: an army still walking to its dig site counts at the site.
