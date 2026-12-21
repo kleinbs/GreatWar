@@ -73,6 +73,25 @@
     root.setProperty('--blue', nationColours(nationOf(mySide)).alt);
     root.setProperty('--mineBar', nationColours(nationOf(mySide)).alt); root.setProperty('--foeBar', nationColours(nationOf(enemySide())).alt);
   }
+  // (Brian 12-21) The headings, titles and big numbers (the --display face: the bar's title, the new-battle card,
+  // the store, the points) are set in a face of the player's own nation. Britain: IM Fell English, from the Fell types
+  // cut for Oxford. Germany: Fraktur, the blackletter of German print until 1941. France: a Didone like Didot's.
+  // Austria-Hungary: Federo, in the line of the Vienna Secession's lettering. Russia: Ruslan Display, from old
+  // Russian lettering. Italy: Bodoni, cut in Parma. The body text and the map labels keep their plain face.
+  const NATION_FONTS = {
+    britain: '"IM Fell English SC", Georgia, serif',
+    germany: '"UnifrakturMaguntia", "Old English Text MT", Georgia, serif',
+    france: '"Playfair Display SC", Didot, Georgia, serif',
+    austria: '"Federo", Georgia, serif',
+    russia: '"Ruslan Display", Georgia, serif',
+    italy: '"Bodoni Moda", "Bodoni 72", Didot, Georgia, serif',
+  };
+  const DEFAULT_DISPLAY_FONT = '"Special Elite", "Courier New", monospace';
+  // Watching a battle shows the plain typewriter face: the watcher fights for neither nation.
+  function applyNationFont() {
+    const font = watching ? DEFAULT_DISPLAY_FONT : NATION_FONTS[nationOf(mySide)] || DEFAULT_DISPLAY_FONT;
+    document.documentElement.style.setProperty('--display', font);
+  }
   // An army's colour: your own in your nation's primary colour, a teammate's in its alternate. On a side you do not
   // command (or watch), its first commander's units are primary and any other commander's alternate.
   function armyColour(army) {
@@ -171,7 +190,7 @@
 
   // Everywhere the nations show: the new-battle picker, the flags in the bar and above the roster, and the colours.
   function refreshNations() {
-    applyNationColours();
+    applyNationColours(); applyNationFont();
     const ours = nationOf(mySide), theirs = nationOf(enemySide()), picked = pickedNations, side = pickedSide();
     if ($('ngFronts')) $('ngFronts').innerHTML = frontButtons(picked.front, 'front');
     if ($('ngFrontAbout')) $('ngFrontAbout').textContent = Sim.FRONTS[picked.front].about;

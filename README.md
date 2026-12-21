@@ -54,6 +54,10 @@ A new battle is set up in order, top to bottom on the new-battle screen:
 
 **Nations and colours.** Each side fights under its flag as it flew in 1914-18 (in the header, on every army's label, above your roster and on the end card) and in its nation's colour on the map: Britain red, France blue, Italy light blue, Russia teal, Germany field grey, Austria-Hungary black. Each nation also has an alternate colour (Britain orange, France pale blue, Italy sky blue, Russia pale teal, Germany light grey, Austria-Hungary gold): when a side has more than one commander, your own armies are drawn in the primary colour and your teammates' in the alternate, so you can tell them apart. The game remembers your front, month and nations in this browser.
 
+**Nation lettering.** The headings, titles and big numbers (the game's name in the top bar, the new-battle card, the store, your points) are set in a typeface of your own nation: an old English face for Britain, Fraktur blackletter for Germany, a Didot-style face for France, Vienna Secession lettering for Austria-Hungary, old Russian poster lettering for Russia and Bodoni for Italy. Ordinary text and the map labels keep their plain face. When you watch a network battle, the headings stay in the typewriter face.
+
+![The heading face for each nation: Britain, Germany, France (top), Austria-Hungary, Russia, Italy (bottom)](docs/screenshots/56-nation-fonts.jpg)
+
 When you play a friend, the host picks the front, the month and both nations in the room (**Front**, **Month**, **West fights for**, **East fights for**), and everyone sees them.
 
 ![Setting up a battle on the Eastern Front: front, month, nations, then the map](docs/screenshots/44-pick-a-front.jpg)
