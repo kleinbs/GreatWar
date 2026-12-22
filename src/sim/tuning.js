@@ -275,7 +275,8 @@
     SUMMIT_HOLD: 170,          // an army this close to a summit, with no enemy as close, holds it
     SUMMIT_POINTS: 15,         // points a held summit pays with every convoy (a town pays 12)
     SUMMIT_SIGHT: 900,         // how far a held summit sees, over the crests
-    SUMMIT_SPOT: 1100,         // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it
+    SUMMIT_SPOT: 600,          // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it (Brian 12-22: cut
+                               // from 1100, which covered the whole valley; 600 is its own slope and the near valley)
     AI_SUMMIT_GUARD: 1500,     // the computer puts an army on a summit of its own once an enemy is this close to it
     AI_SUMMIT_REACH: 2200,     // and sends one no further than this to a summit
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)

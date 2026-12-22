@@ -6,7 +6,8 @@
   //   - an observation post: its batteries shoot as if a scout were spotting for them at anything within SUMMIT_SPOT,
   //   - a long view: it sees SUMMIT_SIGHT all round, over the crests (it is the top),
   //   - points: SUMMIT_POINTS with every convoy, like a town.
-  // Each side starts holding the summits of its own ridge; the enemy has to come up and take them.
+  // (Brian 12-22) Nobody holds a summit at the start: each has to be climbed and taken, by either side. (They used to
+  // start with the side whose ridge they stood on, so each side just kept its own and they decided nothing.)
   const PEAK_NAMES = [['Monte Sabotino', 'Monte Santo', 'Monte Kuk', 'Monte Nero', 'Monte Vodice', 'Monte Cucco'],
     ['Monte San Michele', 'Monte Hermada', 'Monte San Gabriele', 'Monte Mrzli', 'Monte Podgora', 'Monte Sei Busi']];
   function makePeaks(sim, seed) {
@@ -33,8 +34,8 @@
     }
     const names = PEAK_NAMES.map(list => { const left = list.slice(); return () => left.splice(Math.floor(random() * left.length), 1)[0]; });
     tops.forEach((top, k) => {
-      sim.peaks.push({ id: k * 2, name: names[0](), x: top.x, y: top.y, h: top.h, ridge: 0, owner: 0, isPeak: true });
-      sim.peaks.push({ id: k * 2 + 1, name: names[1](), x: C.W - top.x, y: C.H - top.y, h: top.h, ridge: 1, owner: 1, isPeak: true });
+      sim.peaks.push({ id: k * 2, name: names[0](), x: top.x, y: top.y, h: top.h, ridge: 0, owner: -1, isPeak: true });
+      sim.peaks.push({ id: k * 2 + 1, name: names[1](), x: C.W - top.x, y: C.H - top.y, h: top.h, ridge: 1, owner: -1, isPeak: true });
     });
   }
   // Does this side's battery have a summit of its own looking down on (x, y)?

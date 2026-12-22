@@ -283,7 +283,8 @@ const Sim = (() => {
     SUMMIT_HOLD: 170,          // an army this close to a summit, with no enemy as close, holds it
     SUMMIT_POINTS: 15,         // points a held summit pays with every convoy (a town pays 12)
     SUMMIT_SIGHT: 900,         // how far a held summit sees, over the crests
-    SUMMIT_SPOT: 1100,         // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it
+    SUMMIT_SPOT: 600,          // its holder's batteries are spotted for (SPOT_GAIN) at anything this close to it (Brian 12-22: cut
+                               // from 1100, which covered the whole valley; 600 is its own slope and the near valley)
     AI_SUMMIT_GUARD: 1500,     // the computer puts an army on a summit of its own once an enemy is this close to it
     AI_SUMMIT_REACH: 2200,     // and sends one no further than this to a summit
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
@@ -1406,17 +1407,30 @@ const Sim = (() => {
   const gunGround = (sim, x, y) => !sim.heightGrid || heightAt(sim, x, y) <= C.MOUNTAIN_GROUND + C.GUN_FOOT || onRoad(sim, x, y);
   // How far from a road an army can still be supplied: as far as anywhere on the valley floor, less up a slope, least on rock.
   const supplyReachAt = (sim, x, y) => { if (!sim.heightGrid) return Infinity; const height = heightAt(sim, x, y); return height > C.ROCK_LINE ? C.SUPPLY_REACH_ROCK : height > C.MOUNTAIN_GROUND ? C.SUPPLY_REACH_SLOPE : Infinity; };
-  // Ridges block sight: a unit on the ground sees out to `radius`, but not past a crest that stands higher than both it and
-  // the ground beyond (aircraft see over them). The ground never changes, so what can be seen from a spot is worked out
+  // Ridges and hills block sight: a unit on the ground sees out to `radius`, but not past a crest that stands higher than
+  // both it and the ground beyond (aircraft see over them). The ground never changes, so what can be seen from a spot is worked out
   // once and kept: the spot is taken to the nearest SIGHT_SNAP, rays are cast out from there over coarse squares, and
   // each coarse square is in sight while nothing on the way to it rises above both ends. Returns the sight squares
   // (cellSize, cols, rows) in sight, each as square * 2 + 1 when close enough to see into woods too.
   const viewsheds = new WeakMap();
+  // The heights sight is judged on: the mountains' own grid, or (12-22) on other maps the hills baked onto a grid once
+  // per battle, kept beside the battle (keyed on its hill list) so the battle itself is unchanged.
+  const hillGrids = new WeakMap();
+  function sightHeights(sim) {
+    if (sim.heightGrid) return sim.heightGrid;
+    let grid = hillGrids.get(sim.hills); if (grid) return grid;
+    const cellSize = C.HEIGHT_CELL, cols = Math.ceil(C.W / cellSize) + 1, rows = Math.ceil(C.H / cellSize) + 1, heights = new Float32Array(cols * rows);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) heights[j * cols + i] = heightAt(sim, i * cellSize, j * cellSize);
+    grid = { st: cellSize, nx: cols, ny: rows, h: heights };
+    hillGrids.set(sim.hills, grid);
+    return grid;
+  }
   function viewshed(sim, x, y, radius, cellSize, cols, rows) {
     const snap = C.SIGHT_SNAP, sx = Math.round(x / snap) * snap, sy = Math.round(y / snap) * snap, key = sx + ',' + sy + ',' + radius + ',' + cellSize;
-    let cache = viewsheds.get(sim.heightGrid); if (!cache) viewsheds.set(sim.heightGrid, cache = new Map());   // kept beside the battle, not in it
+    const grid = sightHeights(sim);
+    let cache = viewsheds.get(grid); if (!cache) viewsheds.set(grid, cache = new Map());   // kept beside the battle, not in it
     let list = cache.get(key); if (list) return list;
-    const grid = sim.heightGrid, coarse = cellSize * 2, coarseCols = Math.ceil(C.W / coarse), coarseRows = Math.ceil(C.H / coarse), open = new Uint8Array(coarseCols * coarseRows);
+    const coarse = cellSize * 2, coarseCols = Math.ceil(C.W / coarse), coarseRows = Math.ceil(C.H / coarse), open = new Uint8Array(coarseCols * coarseRows);
     const eye = gridHeight(grid, sx, sy) + C.EYE_HEIGHT, rays = Math.ceil(2 * Math.PI * radius / (coarse * 0.7)), step = coarse * 0.6;
     for (let ray = 0; ray < rays; ray++) {
       const angle = ray / rays * 2 * Math.PI, ux = Math.cos(angle), uy = Math.sin(angle);
@@ -1448,7 +1462,8 @@ const Sim = (() => {
   //   - an observation post: its batteries shoot as if a scout were spotting for them at anything within SUMMIT_SPOT,
   //   - a long view: it sees SUMMIT_SIGHT all round, over the crests (it is the top),
   //   - points: SUMMIT_POINTS with every convoy, like a town.
-  // Each side starts holding the summits of its own ridge; the enemy has to come up and take them.
+  // (Brian 12-22) Nobody holds a summit at the start: each has to be climbed and taken, by either side. (They used to
+  // start with the side whose ridge they stood on, so each side just kept its own and they decided nothing.)
   const PEAK_NAMES = [['Monte Sabotino', 'Monte Santo', 'Monte Kuk', 'Monte Nero', 'Monte Vodice', 'Monte Cucco'],
     ['Monte San Michele', 'Monte Hermada', 'Monte San Gabriele', 'Monte Mrzli', 'Monte Podgora', 'Monte Sei Busi']];
   function makePeaks(sim, seed) {
@@ -1475,8 +1490,8 @@ const Sim = (() => {
     }
     const names = PEAK_NAMES.map(list => { const left = list.slice(); return () => left.splice(Math.floor(random() * left.length), 1)[0]; });
     tops.forEach((top, k) => {
-      sim.peaks.push({ id: k * 2, name: names[0](), x: top.x, y: top.y, h: top.h, ridge: 0, owner: 0, isPeak: true });
-      sim.peaks.push({ id: k * 2 + 1, name: names[1](), x: C.W - top.x, y: C.H - top.y, h: top.h, ridge: 1, owner: 1, isPeak: true });
+      sim.peaks.push({ id: k * 2, name: names[0](), x: top.x, y: top.y, h: top.h, ridge: 0, owner: -1, isPeak: true });
+      sim.peaks.push({ id: k * 2 + 1, name: names[1](), x: C.W - top.x, y: C.H - top.y, h: top.h, ridge: 1, owner: -1, isPeak: true });
     });
   }
   // Does this side's battery have a summit of its own looking down on (x, y)?
@@ -5954,9 +5969,11 @@ const Sim = (() => {
       for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * cellSize - y; for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * cellSize - x; if (cx * cx + cy * cy <= radius * radius && grid[j * cols + i] < level) grid[j * cols + i] = level; } }
     };
     // (12-19) In the mountains a unit on the ground does not see past a crest (sim/mountains.js); it looks out from fewer
-    // points of its line, as each look is dearer there.
+    // points of its line, as each look is dearer there. (Brian 12-22) The same on every map with hills: a hill hides
+    // what is behind it from anyone who cannot see round it.
+    const hilly = !!sim.heightGrid || sim.hills.length > 0;
     const look = (x, y, radius) => {
-      if (!sim.heightGrid) { stamp(x, y, radius); stamp(x, y, C.VIS_WOOD_ARMY, 2); return; }
+      if (!hilly) { stamp(x, y, radius); stamp(x, y, C.VIS_WOOD_ARMY, 2); return; }
       const list = viewshed(sim, x, y, radius, cellSize, cols, rows);
       for (let k = 0; k < list.length; k++) { const entry = list[k], cell = entry >> 1, level = (entry & 1) + 1; if (grid[cell] < level) grid[cell] = level; }
     };
