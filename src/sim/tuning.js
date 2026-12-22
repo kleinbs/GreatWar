@@ -38,6 +38,7 @@
     TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
     TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
+    DIG_ROOM_SHARE: 0.5,       // (12-21) a trench laid shorter than this share of the army's frontage looks for more room along its line or a little back first (guess)
     CLEAR: 100,                // trenches and lines keep at least this far from any enemy formation
     CHARGE_SPEED: 0.7,         // chargers cross open ground at this share of march speed
     SUPPORT_RANGE: 520,        // an idle line steps forward to help when an enemy this close is shooting
@@ -67,6 +68,7 @@
     RIVER_GIVE_UP: 8,          // (12-19) seconds a column keeps walking into water it cannot cross before it ends its march there
     CHARGE_NARROW: 0.33,       // (12-19) chargers bunch up to this share of their natural width to keep off a neighbouring trench
     CHARGE_REACH: 55,          // chargers stop this close to the enemy line
+    CHARGE_WRAP_BACK: 1, CHARGE_WRAP_MIN: 60,   // (12-21) a charging line laps round a trench by pulling a stretch back at most this share of its width (or this far, if more) (guess)
     MASH_DEPTH: 60,            // (Brian 12-17) in an open-field hand-to-hand fight both sides' men mix over this depth of ground (guess)
     MASH_SPREAD: 14,           // ... and this far either way along it from their place in the line (guess)
     MASH_REACH: 60,            // the men of a charged line this close to the chargers' line join the scrum (guess)
