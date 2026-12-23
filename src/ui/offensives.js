@@ -7,7 +7,7 @@
   const unitById = id => sim.armies.find(army => army.id === id && army.alive) || sim.guns.find(gun => gun.id === id && gun.alive) || sim.planes.find(plane => plane.id === id && plane.alive);
   const planTarget = () => draft && draft.target != null ? sim.armies.find(army => army.id === draft.target && army.alive) : null;
   function planStart() {
-    if (!started) return;
+    if (!started || watching) return;       // a spectator plans nothing
     const block = Sim.planBlock(sim, mySide);
     if (block) { toast(block + '.'); return; }
     if (armed === 'plan') { arm(null); return; }
@@ -125,8 +125,8 @@
     const steps = PHASES.map(([phaseKey, phaseName]) => '<span class="ph' + (phaseKey === currentPhase ? ' on' : '') + '">' + phaseName + '</span>').join('<i>›</i>');
     const isFirst = Sim.plansOf(sim, mySide)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
     return '<div class="pbrow' + (plan.held ? ' held' : '') + '"><span class="nm">Offensive on ' + plan.targetName.replace(' Army', '') + (plan.held ? ' · <b>held</b>' : '') + '</span>' + steps + '<span class="left">' + status + '</span>'
-      + (plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
-      + '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button></div>';
+      + (watching ? '' : plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
+      + (watching ? '' : '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button>') + '</div>';   // a spectator only watches
   }
   // id: which offensive; without it the first one (the keys act on that).
   function planCmd(command, id) {

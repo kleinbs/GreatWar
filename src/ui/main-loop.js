@@ -17,7 +17,7 @@
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
       // Only here, and in sendOrder, is the real battle touched: the computer's turn, then a tick of the rules.
-      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
+      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); if (watchAi) AI.update(watchAi, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
       if (steps === 16) pendingTime = 0;
       refreshShown();
       if (steps) { runQueues(); analyticsTick(); }
@@ -44,6 +44,13 @@
       : sim.winner !== enemySide() ? 'Both armies are destroyed. Nobody is left standing'
       : ours + ' destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
+    if (watching && !networkGame) {       // computer vs computer: nobody here won or lost
+      const winner = sim.winner === 0 || sim.winner === 1 ? sim.winner : null;
+      $('endTitle').textContent = winner !== null ? nationName(nationOf(winner)) + ' wins (the ' + sideWord(winner) + ')' : 'Mutual ruin';
+      $('endBody').textContent = (winner !== null ? 'The ' + sideWord(1 - winner) + '\'s army is destroyed. The ' + sideWord(winner) + ' has ' + men(Sim.strength(battle, winner)) + ' troops left standing'
+        : 'Both armies are destroyed. Nobody is left standing') + ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
+      $('endSame').textContent = 'Watch again'; refreshPrompt();
+    } else $('endSame').textContent = 'Same map again';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here
     $('end').hidden = false; refreshBar(); refreshBanner();

@@ -8,6 +8,7 @@
     { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
   ];
   function toggleStore(open) {
+    if (watching) open = false;             // a spectator buys nothing
     const el = $('store'); el.hidden = open === undefined ? !el.hidden : !open;
     $('storeBtn').setAttribute('aria-expanded', !el.hidden);
     if (!el.hidden) { refreshStore(); if (!$('keys').hidden) toggleKeys(false); }

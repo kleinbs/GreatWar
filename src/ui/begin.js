@@ -26,8 +26,11 @@
   // In single player the side follows the nation picked (ui/nations.js, pickedSide): Germany on the Western Front
   // fights from the east, against the computer in the west.
   let mySeat = 0, mySide = 0;
-  // A spectator (network game only): mySeat is null, mySide is the side watched, and nothing can be ordered.
+  // A spectator: nothing can be ordered, and mySide is the side watched. In a network game mySeat is null; in a
+  // computer-vs-computer battle on this page (ui/watch.js) the computer plays both sides and watchAi is the one
+  // playing the side watched (ai plays the other).
   let watching = false;
+  let watchComputers = false, watchAi = null, watchWholeMap = true, watchNations = null;
   const enemySide = () => 1 - mySide;
   // A unit this screen commands: its own seat's. A teammate's is on our side but not ours to order.
   const mine = unit => !!unit && !watching && unit.side === mySide && Sim.seatOf(sim, unit) === mySeat;
@@ -36,6 +39,7 @@
   const myPoints = () => watching ? sim.points[mySide] || 0 : Sim.pointsFor(sim, mySide, mySeat);
   // Who commands a teammate's unit, by the name of their seat (or "the computer").
   function commanderName(unit) {
+    if (watchComputers) return 'Computer';
     const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
     return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
   }
@@ -129,15 +133,17 @@
       // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
       // view will be), so nothing of the enemy shows before the server's views come in.
       networkGame = true; mySeat = network.seat; mySide = network.side; watching = network.seat == null;
+      watchComputers = false; watchAi = null; watchNations = null;
       battle = null; ai = null; viewMemory = {}; viewAt = -1;
       sim = Sim.create(mapSeed, { seats: network.seats, points: network.points, front: network.front, month: network.month });
       Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
     } else {
-      watching = false;
+      watching = watchComputers;
       const setup = battleSetup();       // the front and month picked (or the room's, behind the Play a friend card)
       battle = Sim.create(mapSeed, setup);
       ai = AI.create(battle, enemySide());
-      sim = Sim.create(mapSeed, setup); viewMemory = {}; viewAt = -1;
+      watchAi = watching ? AI.create(battle, mySide) : null;     // computer vs computer: the side watched is the computer's too
+      sim = Sim.create(mapSeed, setup); viewMemory = { seeAll: watching && watchWholeMap }; viewAt = -1;
       refreshShown(true);
     }
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
@@ -147,5 +153,6 @@
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
     fit(); refreshPanel(); refreshBar(); refreshMapSeed(); refreshNations();
+    if (!networkGame) refreshWatchPrompt();
   }
 

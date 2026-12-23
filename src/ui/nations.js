@@ -128,6 +128,7 @@
   // The nation a side fights for, in this page's battle.
   function nationOf(side) {
     if (networkNations) return networkNations[side === 1 ? 1 : 0];
+    if (watchNations) return watchNations[side === 1 ? 1 : 0];     // computer vs computer: fixed, whichever side is watched
     return side === mySide ? pickedNations.mine : pickedNations.foe;
   }
   const frontName = front => Sim.FRONTS[front] ? Sim.FRONTS[front].name : '';

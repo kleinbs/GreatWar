@@ -70,6 +70,12 @@ When you play a friend, the host picks the front, the month and both nations in 
 
 ![Italian armies on the march, each label carrying the Italian flag](docs/screenshots/43-flags-on-the-map.jpg)
 
+### Watch the computers
+
+**Watch the computers** on the new-battle card starts the map behind the card with the computer playing both sides, using the nations you picked, and you just watch. Each side's computer still plays under its own fog and gives its orders the same way it does against you. A card at the top of the map picks what you see: **Whole map** lifts the fog so every unit of both sides shows, while **West's view** and **East's view** show the battle as that side sees it, through its fog, with its forces, points and log. Pause and the speed buttons work as usual, and you can click any unit to see what it is doing. You can't give orders, buy anything or plan offensives. At the end the card says which nation won, with **Watch again** for another go on the same map. Opening **New battle** takes you back to playing.
+
+![Watching the computers fight with the whole map shown: both sides' armies, a barrage under way and the view card at the top](docs/screenshots/59-watch-the-computers.jpg)
+
 ### Play a friend
 
 Two people can fight each other, each on their own computer or phone, through the game's server on the internet. Each of you commands one side and sees only what your own troops, aircraft and roads can see, exactly as against the computer.

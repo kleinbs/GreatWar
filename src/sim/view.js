@@ -231,7 +231,11 @@
   function viewFor(sim, side, memory) {
     memory = viewMemory(memory || {}, sim, side);
     const over = sim.winner !== null, enemy = 1 - side;
-    const sight = vision(sim, side, null, true), canSee = (x, y) => seen(sight, x, y);
+    // memory.seeAll (a spectator of a computer-vs-computer battle who lifted the fog): the whole map counts as in
+    // sight, so every unit and mark is sent as if seen. Plans, points and reports stay the side's own.
+    const seeAll = !!memory.seeAll, sideSight = vision(sim, side, null, true);
+    const sight = seeAll ? { st: sideSight.st, nx: sideSight.nx, ny: sideSight.ny, v: new Uint8Array(sideSight.v.length).fill(2), forest: sideSight.forest } : sideSight;
+    const canSee = (x, y) => seen(sight, x, y);
     // seq numbers the views to one viewer, so applyView can tell the same view laid twice (its moves must not move twice).
     const view = { format: VIEW_FORMAT, seq: ++memory.views, side, time: sim.time, winner: sim.winner, over };
     view.sight = { st: sight.st, nx: sight.nx, ny: sight.ny, runs: packGrid(sight.v) };
@@ -390,7 +394,7 @@
         if (!memory.pontoons.has(bridge.id) && !seenNow) continue;
         memory.pontoons.set(bridge.id, true);
       }
-      const out = { id: bridge.id, intact: over ? bridge.intact : bridge.known[side], owner: bridge.owner === side || seenNow ? bridge.owner : -1 };
+      const out = { id: bridge.id, intact: over || memory.seeAll ? bridge.intact : bridge.known[side], owner: bridge.owner === side || seenNow ? bridge.owner : -1 };
       if (bridge.kind === 'pontoon') Object.assign(out, copyKeys(bridge, ['kind', 'x', 'y', 'angle', 'ends', 'length', 'side', 'builtAt']));
       view.bridges.push(out);
     }
