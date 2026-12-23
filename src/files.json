@@ -82,6 +82,7 @@
   "ui/analytics.js",
   "ui/net.js",
   "ui/lobby.js",
+  "ui/watch.js",
   "ui/smooth.js",
   "ui/sound.js",
   "ui/main-loop.js"

@@ -152,7 +152,7 @@
       if (networkGame || !battle) return;
       if (!playedMatch) {
         playedMatch = { seed: mapSeed, seedSource, startedAt: Date.now(), tracker: Sim.metricsTracker(), trackedAt: 0 };
-        Analytics.capture('match started', { mode: 'single player', seed: mapSeed, seed_source: seedSource, side: Sim.sideName(mySide) });
+        Analytics.capture('match started', { mode: watching ? 'computer vs computer' : 'single player', seed: mapSeed, seed_source: seedSource, side: Sim.sideName(mySide) });
       }
       if (battle.time - playedMatch.trackedAt >= 1) { playedMatch.trackedAt = battle.time; Sim.trackMetrics(playedMatch.tracker, battle); }
     } catch (err) { /* statistics never break the game */ }
@@ -166,8 +166,8 @@
       Sim.trackMetrics(match.tracker, battle);
       const winner = battle.winner === 0 || battle.winner === 1 ? battle.winner : null;
       Analytics.capture('match ended', Object.assign({
-        mode: 'single player', seed: match.seed, seed_source: match.seedSource, side: Sim.sideName(mySide),
-        end_reason: reason || Sim.endReason(battle), winner: Sim.sideName(winner), result: reason === 'abandoned' ? 'abandoned' : winner === null ? 'draw' : winner === mySide ? 'won' : 'lost',
+        mode: watching ? 'computer vs computer' : 'single player', seed: match.seed, seed_source: match.seedSource, side: Sim.sideName(mySide),
+        end_reason: reason || Sim.endReason(battle), winner: Sim.sideName(winner), result: reason === 'abandoned' ? 'abandoned' : watching ? 'watched' : winner === null ? 'draw' : winner === mySide ? 'won' : 'lost',
         real_minutes: Math.round((Date.now() - match.startedAt) / 6000) / 10,
       }, Sim.matchSummary(battle, match.tracker)));
       return match.tracker.heat;

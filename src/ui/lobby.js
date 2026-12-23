@@ -484,7 +484,8 @@
   // The small card under the banner: answer a speed request, or claim the win when the other side has left.
   function refreshPrompt() {
     const el = $('netPrompt');
-    if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
+    if (!networkGame) { refreshWatchPrompt(); return; }     // computer vs computer on this page (ui/watch.js)
+    if (networkEnded || !matchState) { hidePrompt(); return; }
     // The win can be claimed only when every person on the other side has been gone long enough.
     const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
     // By the clock as well as the server's word, so a missed claimable message cannot hide the button (playtest, 12-14).
@@ -520,6 +521,7 @@
   $('netPrompt').addEventListener('click', e => {
     const choice = e.target.closest('[data-np]'); if (!choice) return;
     const what = choice.dataset.np;
+    if (!networkGame) { watchChoice(what); canvas.focus(); return; }
     if (what === 'yes' || what === 'no') { Net.answerSpeed(what === 'yes'); if (matchState && matchState.proposal && what === 'yes') matchState.proposal.accepted.push(mySeat); }
     else if (what === 'claim') Net.claimWin();
     else if (what === 'later') claimLater = true;

@@ -76,6 +76,7 @@
     $('newgame').hidden = false;
     Analytics.capture('new battle screen opened');
     $('ngInput').value = ''; $('ngError').textContent = '';
+    if (leaveWatching()) newGame(mapSeed);     // the map behind the card is one to fight on, not a computer battle
     if (seed) showMap(seed); else refreshMapSeed();
     refreshBanner();
   }
@@ -142,5 +143,5 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });
   $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
-  $('endSame').addEventListener('click', () => { $('end').hidden = true; seedSource = 'same map again'; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
+  $('endSame').addEventListener('click', () => { $('end').hidden = true; seedSource = 'same map again'; newGame(mapSeed); started = true; setPaused(!watchComputers); canvas.focus(); });
   $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });

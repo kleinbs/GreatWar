@@ -15,9 +15,11 @@
       for (let j = j0; j <= j1; j++) { const cy = (j + 0.5) * cellSize - y; for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * cellSize - x; if (cx * cx + cy * cy <= radius * radius && grid[j * cols + i] < level) grid[j * cols + i] = level; } }
     };
     // (12-19) In the mountains a unit on the ground does not see past a crest (sim/mountains.js); it looks out from fewer
-    // points of its line, as each look is dearer there.
+    // points of its line, as each look is dearer there. (Brian 12-22) The same on every map with hills: a hill hides
+    // what is behind it from anyone who cannot see round it.
+    const hilly = !!sim.heightGrid || sim.hills.length > 0;
     const look = (x, y, radius) => {
-      if (!sim.heightGrid) { stamp(x, y, radius); stamp(x, y, C.VIS_WOOD_ARMY, 2); return; }
+      if (!hilly) { stamp(x, y, radius); stamp(x, y, C.VIS_WOOD_ARMY, 2); return; }
       const list = viewshed(sim, x, y, radius, cellSize, cols, rows);
       for (let k = 0; k < list.length; k++) { const entry = list[k], cell = entry >> 1, level = (entry & 1) + 1; if (grid[cell] < level) grid[cell] = level; }
     };

@@ -27,8 +27,11 @@
   // In single player the side follows the nation picked (ui/nations.js, pickedSide): Germany on the Western Front
   // fights from the east, against the computer in the west.
   let mySeat = 0, mySide = 0;
-  // A spectator (network game only): mySeat is null, mySide is the side watched, and nothing can be ordered.
+  // A spectator: nothing can be ordered, and mySide is the side watched. In a network game mySeat is null; in a
+  // computer-vs-computer battle on this page (ui/watch.js) the computer plays both sides and watchAi is the one
+  // playing the side watched (ai plays the other).
   let watching = false;
+  let watchComputers = false, watchAi = null, watchWholeMap = true, watchNations = null;
   const enemySide = () => 1 - mySide;
   // A unit this screen commands: its own seat's. A teammate's is on our side but not ours to order.
   const mine = unit => !!unit && !watching && unit.side === mySide && Sim.seatOf(sim, unit) === mySeat;
@@ -37,6 +40,7 @@
   const myPoints = () => watching ? sim.points[mySide] || 0 : Sim.pointsFor(sim, mySide, mySeat);
   // Who commands a teammate's unit, by the name of their seat (or "the computer").
   function commanderName(unit) {
+    if (watchComputers) return 'Computer';
     const seat = lobbyRoom && lobbyRoom.seats ? lobbyRoom.seats.find(entry => entry.seat === Sim.seatOf(sim, unit)) : null;
     return seat ? (seat.kind === 'computer' ? 'Computer' : seat.name || 'Ally') : 'Ally';
   }
@@ -130,15 +134,17 @@
       // No battle on this page: only the map, laid over with this side's view of the start (the same the server's first
       // view will be), so nothing of the enemy shows before the server's views come in.
       networkGame = true; mySeat = network.seat; mySide = network.side; watching = network.seat == null;
+      watchComputers = false; watchAi = null; watchNations = null;
       battle = null; ai = null; viewMemory = {}; viewAt = -1;
       sim = Sim.create(mapSeed, { seats: network.seats, points: network.points, front: network.front, month: network.month });
       Sim.applyView(sim, JSON.parse(JSON.stringify(Sim.viewFor(sim, mySide, {}))));
     } else {
-      watching = false;
+      watching = watchComputers;
       const setup = battleSetup();       // the front and month picked (or the room's, behind the Play a friend card)
       battle = Sim.create(mapSeed, setup);
       ai = AI.create(battle, enemySide());
-      sim = Sim.create(mapSeed, setup); viewMemory = {}; viewAt = -1;
+      watchAi = watching ? AI.create(battle, mySide) : null;     // computer vs computer: the side watched is the computer's too
+      sim = Sim.create(mapSeed, setup); viewMemory = { seeAll: watching && watchWholeMap }; viewAt = -1;
       refreshShown(true);
     }
     selected.clear(); inspected = null; eventCursor = 0; toasts.length = 0;
@@ -148,6 +154,7 @@
     $('end').hidden = true; draft = null; reportsSeen = 0; trackSeen.clear(); reportHide = 0; if ($('planReport')) $('planReport').hidden = true;
     buildTerrain();
     fit(); refreshPanel(); refreshBar(); refreshMapSeed(); refreshNations();
+    if (!networkGame) refreshWatchPrompt();
   }
 
   // FILE ui/terrain.js : the topographic map sheet, drawn once per battle.
@@ -2257,7 +2264,7 @@
     // The enemy's side of the bar counts only what you can see through the fog right now, never their true total.
     const blueCount = Sim.strength(sim, mySide), gameOver = sim.winner !== null;
     const redCount = gameOver ? Sim.strength(sim, enemySide()) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== mySide && spottedIds.has(army.id) ? army.dots.length : 0), 0);
-    const showRed = gameOver || showEnemyNumbers;
+    const showRed = gameOver || showEnemyNumbers || watching;
     $('blueMen').textContent = men(blueCount); $('redMen').textContent = !showRed ? '?' : gameOver ? men(redCount) : redCount ? men(redCount) + ' in sight' : 'none in sight';
     $('redMen').title = gameOver ? '' : showRed ? 'Enemy troops you can see right now. The rest are hidden in the fog.' : 'Tick "Enemy numbers" to count the enemy troops you can see.';
     $('balance').style.setProperty('--blue', (showRed && redCount ? blueCount / (blueCount + redCount) * 100 : 50) + '%');
@@ -2282,7 +2289,7 @@
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = networkGame ? networkPauseLabel() : paused ? 'Resume' : 'Pause';
-    $('pause').disabled = watching; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
+    $('pause').disabled = watching && networkGame; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
     $('pause').setAttribute('aria-pressed', paused);
     document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
   }
@@ -2609,7 +2616,7 @@
     else if (armed && ENG_MODES[armed]) html = '<b>' + ENG_TITLE[armed] + '</b>' + ENG_HINT[armed];
     else if (armed) html = '<b>' + ARM_TITLE[armed] + '</b>' + ARM_HINT[armed];
     else if (network) { html = network.html; cls = network.cls; }
-    else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on · you can still give orders'; cls = 'paused'; }
+    else if (started && paused && $('intro').hidden && $('newgame').hidden && $('end').hidden) { html = '<b>PAUSED</b>Space or Resume to carry on' + (watching ? '' : ' · you can still give orders'); cls = 'paused'; }
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html; el.className = cls;
   }
@@ -2690,6 +2697,7 @@
     { item: 'engineers', name: 'Engineering company', text: '500 men who build, break and repair roads, dig reserve trenches, and wreck or repair rail depots. They fight, but only hold a short trench well.' }
   ];
   function toggleStore(open) {
+    if (watching) open = false;             // a spectator buys nothing
     const el = $('store'); el.hidden = open === undefined ? !el.hidden : !open;
     $('storeBtn').setAttribute('aria-expanded', !el.hidden);
     if (!el.hidden) { refreshStore(); if (!$('keys').hidden) toggleKeys(false); }
@@ -2796,7 +2804,7 @@
   const unitById = id => sim.armies.find(army => army.id === id && army.alive) || sim.guns.find(gun => gun.id === id && gun.alive) || sim.planes.find(plane => plane.id === id && plane.alive);
   const planTarget = () => draft && draft.target != null ? sim.armies.find(army => army.id === draft.target && army.alive) : null;
   function planStart() {
-    if (!started) return;
+    if (!started || watching) return;       // a spectator plans nothing
     const block = Sim.planBlock(sim, mySide);
     if (block) { toast(block + '.'); return; }
     if (armed === 'plan') { arm(null); return; }
@@ -2914,8 +2922,8 @@
     const steps = PHASES.map(([phaseKey, phaseName]) => '<span class="ph' + (phaseKey === currentPhase ? ' on' : '') + '">' + phaseName + '</span>').join('<i>›</i>');
     const isFirst = Sim.plansOf(sim, mySide)[0] === plan, keyHint = keyName => isFirst ? ' (' + keyName + ')' : '';
     return '<div class="pbrow' + (plan.held ? ' held' : '') + '"><span class="nm">Offensive on ' + plan.targetName.replace(' Army', '') + (plan.held ? ' · <b>held</b>' : '') + '</span>' + steps + '<span class="left">' + status + '</span>'
-      + (plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
-      + '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button></div>';
+      + (watching ? '' : plan.phase === 'moving' || plan.phase === 'barrage' ? '<button type="button" data-plan="hold" data-id="' + plan.id + '">' + (plan.held ? 'Resume' : 'Hold') + keyHint('P') + '</button><button type="button" data-plan="go" data-id="' + plan.id + '">Go now' + keyHint('Enter') + '</button>' : '')
+      + (watching ? '' : '<button type="button" data-plan="off" data-id="' + plan.id + '">Call off</button>') + '</div>';   // a spectator only watches
   }
   // id: which offensive; without it the first one (the keys act on that).
   function planCmd(command, id) {
@@ -3483,6 +3491,7 @@
   // The nation a side fights for, in this page's battle.
   function nationOf(side) {
     if (networkNations) return networkNations[side === 1 ? 1 : 0];
+    if (watchNations) return watchNations[side === 1 ? 1 : 0];     // computer vs computer: fixed, whichever side is watched
     return side === mySide ? pickedNations.mine : pickedNations.foe;
   }
   const frontName = front => Sim.FRONTS[front] ? Sim.FRONTS[front].name : '';
@@ -3653,6 +3662,7 @@
     $('newgame').hidden = false;
     Analytics.capture('new battle screen opened');
     $('ngInput').value = ''; $('ngError').textContent = '';
+    if (leaveWatching()) newGame(mapSeed);     // the map behind the card is one to fight on, not a computer battle
     if (seed) showMap(seed); else refreshMapSeed();
     refreshBanner();
   }
@@ -3719,7 +3729,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });
   $('endSave').addEventListener('click', () => { if (!savedMap(mapSeed)) saveShownMap(''); else openSaveCard(); });
-  $('endSame').addEventListener('click', () => { $('end').hidden = true; seedSource = 'same map again'; newGame(mapSeed); started = true; setPaused(true); canvas.focus(); });
+  $('endSame').addEventListener('click', () => { $('end').hidden = true; seedSource = 'same map again'; newGame(mapSeed); started = true; setPaused(!watchComputers); canvas.focus(); });
   $('saveMap').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSaveCard(); } });
   // FILE ui/keys.js : hover tips, the key card, speed and pause, and keyboard shortcuts.
   /* ---------- buttons and keys ---------- */
@@ -4056,7 +4066,7 @@
       if (networkGame || !battle) return;
       if (!playedMatch) {
         playedMatch = { seed: mapSeed, seedSource, startedAt: Date.now(), tracker: Sim.metricsTracker(), trackedAt: 0 };
-        Analytics.capture('match started', { mode: 'single player', seed: mapSeed, seed_source: seedSource, side: Sim.sideName(mySide) });
+        Analytics.capture('match started', { mode: watching ? 'computer vs computer' : 'single player', seed: mapSeed, seed_source: seedSource, side: Sim.sideName(mySide) });
       }
       if (battle.time - playedMatch.trackedAt >= 1) { playedMatch.trackedAt = battle.time; Sim.trackMetrics(playedMatch.tracker, battle); }
     } catch (err) { /* statistics never break the game */ }
@@ -4070,8 +4080,8 @@
       Sim.trackMetrics(match.tracker, battle);
       const winner = battle.winner === 0 || battle.winner === 1 ? battle.winner : null;
       Analytics.capture('match ended', Object.assign({
-        mode: 'single player', seed: match.seed, seed_source: match.seedSource, side: Sim.sideName(mySide),
-        end_reason: reason || Sim.endReason(battle), winner: Sim.sideName(winner), result: reason === 'abandoned' ? 'abandoned' : winner === null ? 'draw' : winner === mySide ? 'won' : 'lost',
+        mode: watching ? 'computer vs computer' : 'single player', seed: match.seed, seed_source: match.seedSource, side: Sim.sideName(mySide),
+        end_reason: reason || Sim.endReason(battle), winner: Sim.sideName(winner), result: reason === 'abandoned' ? 'abandoned' : watching ? 'watched' : winner === null ? 'draw' : winner === mySide ? 'won' : 'lost',
         real_minutes: Math.round((Date.now() - match.startedAt) / 6000) / 10,
       }, Sim.matchSummary(battle, match.tracker)));
       return match.tracker.heat;
@@ -4745,7 +4755,8 @@
   // The small card under the banner: answer a speed request, or claim the win when the other side has left.
   function refreshPrompt() {
     const el = $('netPrompt');
-    if (!networkGame || networkEnded || !matchState) { hidePrompt(); return; }
+    if (!networkGame) { refreshWatchPrompt(); return; }     // computer vs computer on this page (ui/watch.js)
+    if (networkEnded || !matchState) { hidePrompt(); return; }
     // The win can be claimed only when every person on the other side has been gone long enough.
     const theirPeople = (lobbyRoom && lobbyRoom.seats || []).filter(seat => seat.side !== mySide && seat.kind === 'person');
     // By the clock as well as the server's word, so a missed claimable message cannot hide the button (playtest, 12-14).
@@ -4781,6 +4792,7 @@
   $('netPrompt').addEventListener('click', e => {
     const choice = e.target.closest('[data-np]'); if (!choice) return;
     const what = choice.dataset.np;
+    if (!networkGame) { watchChoice(what); canvas.focus(); return; }
     if (what === 'yes' || what === 'no') { Net.answerSpeed(what === 'yes'); if (matchState && matchState.proposal && what === 'yes') matchState.proposal.accepted.push(mySeat); }
     else if (what === 'claim') Net.claimWin();
     else if (what === 'later') claimLater = true;
@@ -4909,6 +4921,70 @@
     const fallback = () => { $('lbLink').select(); try { if (document.execCommand('copy')) { copied(); return; } } catch (err) { /* fall through */ } toast('Copy the link from the box.', 'blue'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(copied, fallback); else fallback();
   });
+  // FILE ui/watch.js : computer vs computer. The computer plays both sides of a battle on this page and the player
+  // only watches. Each side's computer still plays under its own fog and gives its orders through Sim.command, exactly
+  // as against a player (ai = the side not watched, watchAi = the side watched). The spectator picks what the screen
+  // shows: the whole map with the fog lifted, or one side's view through its fog (the side's forces, points and log).
+  // Pause and speed work as in single player; nothing can be ordered or bought.
+
+  // Start watching the map behind the new-battle card, with the nations picked there.
+  function watchComputersBattle() {
+    watchNations = null; mySeat = mySide = pickedSide();
+    const nations = [nationOf(0), nationOf(1)];
+    watchComputers = true; watchWholeMap = true; watchNations = nations;
+    Analytics.capture('computer battle opened', { seed: mapSeed, seed_source: seedSource });
+    $('newgame').hidden = true;
+    try { history.replaceState(null, '', mapLink(mapSeed)); } catch (err) { /* a page opened from a file may refuse */ }
+    newGame(mapSeed);
+    introSeen = true; started = true; $('intro').hidden = true; setPaused(false); canvas.focus();
+    toast('The computer plays both sides. Pick what to show at the top: the whole map, or either side\'s view through its fog.', 'blue');
+  }
+
+  // Back to an ordinary battle (the new-battle card was opened): true if this page was watching the computers.
+  function leaveWatching() {
+    if (!watchComputers) return false;
+    watchComputers = false; watchAi = null; watchNations = null; watching = false;
+    mySeat = mySide = pickedSide();
+    return true;
+  }
+
+  // Show the battle as `side` sees it, or (wholeMap) with the fog lifted. The battle goes on untouched: only the page's
+  // copy of it is made afresh, since a view is laid over the copy bit by bit for one side.
+  function watchView(side, wholeMap) {
+    if (!watchComputers || !battle) return;
+    if (side === mySide && wholeMap === watchWholeMap) return;
+    mySide = mySeat = side; watchWholeMap = wholeMap;
+    sim = Sim.create(mapSeed, battleSetup()); viewMemory = { seeAll: wholeMap }; viewAt = -1;
+    refreshShown(true);
+    eventCursor = sim.events.length; reportsSeen = sim.reports.length;     // what happened before is in the log already
+    selected.clear(); inspected = null; if (armed) arm(null);
+    vision = null; visionAt = -1; spottedIds.clear(); ruinsSeen.clear(); townPaths.clear(); trackSeen.clear();
+    ghosts.clear(); spottedBefore = new Map(); alerts.clear(); rosterEls.clear();
+    if ($('roster')) { $('roster').innerHTML = ''; delete $('roster').dataset.order; }
+    buildTerrain();
+    refreshPanel(); refreshBar(); refreshNations(); refreshRoster(); refreshWatchPrompt();
+  }
+
+  // The card at the top of the map: what is shown, and the choices.
+  function refreshWatchPrompt() {
+    const el = $('netPrompt'); if (!el || networkGame) return;
+    if (!watchComputers || !$('end').hidden) { hidePrompt(); return; }
+    const choice = (what, label, on, tip) => '<button type="button" data-np="' + what + '" aria-pressed="' + on + '" data-tip="' + tip + '">' + label + '</button>';
+    const html = '<span><b>Computer vs computer</b> · show</span>' +
+      choice('all', 'Whole map', watchWholeMap, 'Lift the fog: every unit of both sides. The forces list and points are the ' + sideWord(mySide) + '\'s.') +
+      choice('west', 'West\'s view', !watchWholeMap && mySide === 0, 'See only what the west (' + escapeText(nationName(nationOf(0))) + ') sees, through its fog, with its forces, points and log.') +
+      choice('east', 'East\'s view', !watchWholeMap && mySide === 1, 'See only what the east (' + escapeText(nationName(nationOf(1))) + ') sees, through its fog, with its forces, points and log.');
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    el.className = 'watch'; el.hidden = false;
+  }
+  function watchChoice(what) {
+    if (what === 'all') watchView(mySide, true);
+    else if (what === 'west') watchView(0, false);
+    else if (what === 'east') watchView(1, false);
+    Analytics.capture('computer battle view', { view: what });
+  }
+
+  $('ngWatch').addEventListener('click', watchComputersBattle);
   // FILE ui/smooth.js : easing the men between a network game's views. The server sends a view about ten times a
   // second (fewer at faster speeds), each with where every unit and man stands then; drawn as they come, the men
   // would jump from one to the next. Instead each view's new places are reached gradually over about the time until
@@ -5273,7 +5349,7 @@
       pendingTime += elapsed * SPEEDS[speedIndex];
       let steps = 0;
       // Only here, and in sendOrder, is the real battle touched: the computer's turn, then a tick of the rules.
-      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
+      while (pendingTime >= DT && steps < 16) { AI.update(ai, DT); if (watchAi) AI.update(watchAi, DT); Sim.step(battle, DT); pendingTime -= DT; steps++; }
       if (steps === 16) pendingTime = 0;
       refreshShown();
       if (steps) { runQueues(); analyticsTick(); }
@@ -5300,6 +5376,13 @@
       : sim.winner !== enemySide() ? 'Both armies are destroyed. Nobody is left standing'
       : ours + ' destroyed. The enemy has ' + men(Sim.strength(sim, enemySide())) + ' troops left standing') +
       ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
+    if (watching && !networkGame) {       // computer vs computer: nobody here won or lost
+      const winner = sim.winner === 0 || sim.winner === 1 ? sim.winner : null;
+      $('endTitle').textContent = winner !== null ? nationName(nationOf(winner)) + ' wins (the ' + sideWord(winner) + ')' : 'Mutual ruin';
+      $('endBody').textContent = (winner !== null ? 'The ' + sideWord(1 - winner) + '\'s army is destroyed. The ' + sideWord(winner) + ' has ' + men(Sim.strength(battle, winner)) + ' troops left standing'
+        : 'Both armies are destroyed. Nobody is left standing') + ' after ' + Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s.';
+      $('endSame').textContent = 'Watch again'; refreshPrompt();
+    } else $('endSame').textContent = 'Same map again';
     $('endStats').innerHTML = statsHtml(true); $('stats').hidden = true;
     $('endSame').hidden = networkGame;       // a network battle cannot be fought again from here
     $('end').hidden = false; refreshBar(); refreshBanner();

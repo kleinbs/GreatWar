@@ -4,7 +4,7 @@
     // The enemy's side of the bar counts only what you can see through the fog right now, never their true total.
     const blueCount = Sim.strength(sim, mySide), gameOver = sim.winner !== null;
     const redCount = gameOver ? Sim.strength(sim, enemySide()) : sim.armies.reduce((sum, army) => sum + (army.alive && army.side !== mySide && spottedIds.has(army.id) ? army.dots.length : 0), 0);
-    const showRed = gameOver || showEnemyNumbers;
+    const showRed = gameOver || showEnemyNumbers || watching;
     $('blueMen').textContent = men(blueCount); $('redMen').textContent = !showRed ? '?' : gameOver ? men(redCount) : redCount ? men(redCount) + ' in sight' : 'none in sight';
     $('redMen').title = gameOver ? '' : showRed ? 'Enemy troops you can see right now. The rest are hidden in the fog.' : 'Tick "Enemy numbers" to count the enemy troops you can see.';
     $('balance').style.setProperty('--blue', (showRed && redCount ? blueCount / (blueCount + redCount) * 100 : 50) + '%');
@@ -29,7 +29,7 @@
     $('storeBtn').classList.toggle('ready', canBuy);
     refreshStore();
     $('pause').textContent = networkGame ? networkPauseLabel() : paused ? 'Resume' : 'Pause';
-    $('pause').disabled = watching; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
+    $('pause').disabled = watching && networkGame; $('storeBtn').hidden = watching; $('planBtn').hidden = watching;
     $('pause').setAttribute('aria-pressed', paused);
     document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed', Number(el.dataset.speed) === speedIndex));
   }
