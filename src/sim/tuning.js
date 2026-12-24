@@ -173,6 +173,8 @@
     COST_FIGHTER: 180,
     ARMY_LIMIT: 8,             // most armies a side can have in the field (Brian 12-06: start with 4, build up to 8)
     PLANE_MAX: 4,              // most aircraft a side can have, in the air or at the airfield
+    AI_ANSWER_GUNS: 2,         // the computer answers enemy aircraft it has seen with a pair of fighters once it has this many batteries (guess)
+    AI_PATROL_GUNS: 3,         // and keeps a standing pair of fighters from this many batteries, even if the enemy never flies (guess)
     ROAD_PLAN: 2.4,            // marches are planned as if roads were this much faster, so armies keep to the roads
 
     // Fog of war: how far each kind of unit can see.
@@ -295,7 +297,9 @@
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
 
     // The railway and the towns. All first guesses.
-    DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
+    RAIL_CHANCE: 0.7,          // (Brian 12-24) share of battles with a railway (a guess)
+    DEPOTS: 3,                 // most rail depots along the line (Brian 12-24: 3 is the max). Whoever holds more of them than the enemy runs the railway
+    DEPOTS_MIN: 1,             // fewest depots on a map that has a railway; each count from here to DEPOTS is as likely (a guess)
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
     RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
     DEPOT_WRECK_REACH: 230,    // an army leaving with any part of its line this close to a depot it holds wrecks it (was measured from its centre)

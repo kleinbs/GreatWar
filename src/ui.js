@@ -1067,6 +1067,7 @@
   // FILE ui/rail-towns.js : drawing the railway, trains, depots and towns.
   /* ---------- the railway, its trains and the towns ---------- */
   function drawRail() {
+    if (!Sim.hasRail(sim)) return;                       // (Brian 12-24) not every map has a railway
     const points = sim.rail.pts, onePixel = 1 / cam.scale;
     ctx.lineCap = 'butt';
     ctx.beginPath(); points.forEach((point, i) => i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
@@ -2316,7 +2317,7 @@
     const myTowns = sim.towns.filter(town => Sim.holderOf(town) === mySide && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === mySide && town.city);
     const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === mySide ? Sim.townPoints(town) : 0), 0);
     const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
-    $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
+    $('supply').textContent += (!sim.depots.length ? '' : ' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     // (12-19) Summits held, on the Isonzo.
     if (sim.peaks && sim.peaks.length) { const peaksHeld = sim.peaks.filter(peak => Sim.holderOf(peak) === mySide).length; $('supply').textContent += ' · summits ' + peaksHeld + ' of ' + sim.peaks.length + (peaksHeld ? ' (+' + peaksHeld * C.SUMMIT_POINTS + ' points a convoy, guns spotted below them)' : ''); }
     $('supply').classList.toggle('warn', shortOf > 0);
