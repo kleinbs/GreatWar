@@ -303,7 +303,9 @@ const Sim = (() => {
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
 
     // The railway and the towns. All first guesses.
-    DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
+    RAIL_CHANCE: 0.7,          // (Brian 12-24) share of battles with a railway (a guess)
+    DEPOTS: 3,                 // most rail depots along the line (Brian 12-24: 3 is the max). Whoever holds more of them than the enemy runs the railway
+    DEPOTS_MIN: 1,             // fewest depots on a map that has a railway; each count from here to DEPOTS is as likely (a guess)
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
     RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
     DEPOT_WRECK_REACH: 230,    // an army leaving with any part of its line this close to a depot it holds wrecks it (was measured from its centre)
@@ -713,7 +715,7 @@ const Sim = (() => {
     sim.track = { st: C.NAV, nx: sim.nav.nx, ny: sim.nav.ny, w: new Float32Array(sim.nav.nx * sim.nav.ny), dx: new Float32Array(sim.nav.nx * sim.nav.ny), dy: new Float32Array(sim.nav.nx * sim.nav.ny), cells: [],
       px: new Float32Array(sim.nav.nx * sim.nav.ny), py: new Float32Array(sim.nav.nx * sim.nav.ny), next: new Int32Array(sim.nav.nx * sim.nav.ny).fill(-1) };
     sim.cityRoll = seededRandom(((seed || 1) * 2246822519 + 31) >>> 0)();   // its own roll, so maps without a city are unchanged
-    makeRail(sim);
+    makeRail(sim, seed);                  // (Brian 12-24) not every battle has a railway, and it has one to three depots
     makeWater(sim, seed);                 // rivers and streams (some battles have none), and bridges where the roads cross
     sim.makingMap = true; makeLanes(sim); makeCityRoads(sim); sim.makingMap = false;
     if (sim.water.rivers) { placeLaneBridges(sim); sim.netDirty = true; }
@@ -811,15 +813,22 @@ const Sim = (() => {
     italian: ['Caporetto', 'Tolmino', 'Plava', 'Canale', 'Plezzo', 'Sagrado', 'Gradisca', 'Cormons', 'Doberdò', 'Monfalcone', 'Salcano', 'Selo', 'Ternova', 'Aidussina'],
   };
   const FRONT_CITY_NAMES = { western: ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'], eastern: ['Przemyśl', 'Lemberg', 'Brest-Litovsk', 'Łódź'], italian: ['Gorizia', 'Udine', 'Cividale'] };
-  function makeRail(sim) {
+  // (Brian 12-24) "Every map doesn't have to have a railroad, and there doesn't always have to be 3 depots. 3 is just
+  // the max." RAIL_CHANCE of battles have a railway, with DEPOTS_MIN to DEPOTS depots along it. Both are rolled apart
+  // from the map's own random numbers (as the city is), so a map that still has a railway with three depots is the
+  // map it always was. A map with no railway still has its towns in the middle, where the line would have crossed
+  // the roads, only with no station, no depots and no trains.
+  function makeRail(sim, seed) {
     const centerX = C.W * (0.46 + sim.rand() * 0.08), swing = 60 + sim.rand() * 90, phase = sim.rand() * 6.28, points = [];
-    sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
+    const railRoll = seededRandom(((seed || 1) * 2654435761 + 97) >>> 0), present = railRoll() < C.RAIL_CHANCE;
+    const depotCount = present ? C.DEPOTS_MIN + Math.floor(railRoll() * (C.DEPOTS - C.DEPOTS_MIN + 1)) : 0;
+    sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null], none: !present };
     sim.depots = [];
-    for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
+    if (present) for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
     sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
     sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
     const names = (FRONT_TOWN_NAMES[sim.land.front] || TOWN_NAMES).slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
-    const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
+    const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction && present, crossing: !!junction }); };
     for (const road of sim.roads) {
       // Where this road crosses the track.
       let y = C.H / 2; for (let k = 0; k < 8; k++) y = roadY(road, railX(sim, y));
@@ -837,11 +846,13 @@ const Sim = (() => {
     if (sim.cityRoll < sim.land.cityChance) makeCity(sim);
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
     const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
-    for (let k = 0; k < C.DEPOTS; k++) {
-      let y = C.H * (k + 0.5) / C.DEPOTS + (sim.rand() - 0.5) * 160;
-      const town = sim.towns.find(candidate => candidate.junction && Math.abs(candidate.y - y) < C.H / C.DEPOTS / 2 && !sim.depots.some(depot => depot.town === candidate.id));
+    // One depot sits near the middle of the line, two split it north and south, three take a third each.
+    const LONE_NAMES = { 1: ['Central'], 2: ['North', 'South'], 3: ['North', 'Central', 'South'] };
+    for (let k = 0; k < depotCount; k++) {
+      let y = C.H * (k + 0.5) / depotCount + (sim.rand() - 0.5) * 160;
+      const town = sim.towns.find(candidate => candidate.junction && Math.abs(candidate.y - y) < C.H / depotCount / 2 && !sim.depots.some(depot => depot.town === candidate.id));
       if (town) y = town.y + 46;
-      sim.depots.push({ id: k, name: (town ? town.name : DEPOT_NAMES[C.DEPOTS === 3 ? k : k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
+      sim.depots.push({ id: k, name: (town ? town.name : (LONE_NAMES[depotCount] || DEPOT_NAMES)[k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
     }
   }
   // (Brian 12-10) "Randomly make large cities on some maps." Where the railway crosses a road nearest the middle of
@@ -851,7 +862,7 @@ const Sim = (() => {
   const CITY_NAMES = ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'];
   function makeCity(sim) {
     const middleOf = town => Math.abs(town.y - C.H / 2);
-    const site = sim.towns.filter(town => town.junction && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
+    const site = sim.towns.filter(town => town.crossing && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
     if (!site) return;
     sim.towns = sim.towns.filter(town => town === site || dist(town.x, town.y, site.x, site.y) > C.CITY_RADIUS + 320);
     const cityNames = FRONT_CITY_NAMES[sim.land.front] || CITY_NAMES;
@@ -886,6 +897,8 @@ const Sim = (() => {
   const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : place.isPeak ? C.SUMMIT_HOLD : C.TOWN_HOLD;
   const townSight = place => place.city ? C.VIS_CITY : C.VIS_TOWN;
   const townPoints = place => place.city ? C.CITY_POINTS : C.TOWN_POINTS;
+  // Whether this battle has a railway at all (sim.rail is always there, so the map can still be laid out round its course).
+  const hasRail = sim => !!(sim.rail && !sim.rail.none);
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
   // and shells, so losing one costs a third, not everything. A depot pays only while it is whole: not wrecked by
@@ -981,6 +994,8 @@ const Sim = (() => {
   // troops in the ruins take cover there. The layout is worked out once per map, when it is made.
   // Each town's plan is worked out once: a main street along its road, a few side streets, houses
   // fronting them, thinning out towards the edges; at a junction a street and a station along the track.
+  // How far a point is from the railway's track (as good as endless on a map with no railway).
+  const trackGap = (sim, x, y) => hasRail(sim) ? Math.abs(x - railX(sim, y)) : Infinity;
   function townLayout(sim, town) {
     if (sim.townPlans[town.id]) return sim.townPlans[town.id];
     let seed = (town.id + 1) * 7919 + Math.round(town.x) * 31 + Math.round(town.y);
@@ -995,7 +1010,7 @@ const Sim = (() => {
     // (12-10) Side roads too: lanes laid with the map (to depots, out of a city) run through some towns.
     const lanePoints = []; for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.hypot(point.x - town.x, point.y - town.y) < (town.city ? C.CITY_RADIUS * 1.6 : 320)) lanePoints.push(point);
     const nearRoad = (x, y, gap) => sim.roads.some(road => Math.abs(y - roadY(road, x)) < gap) || lanePoints.some(point => Math.hypot(point.x - x, point.y - y) < gap + 4);
-    const clear = (x, y) => dryAround(x, y) && !nearRoad(x, y, 9) && Math.abs(x - railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < houseGap) && !reserved.some(spot => Math.hypot(spot.x - x, spot.y - y) < spot.r);
+    const clear = (x, y) => dryAround(x, y) && !nearRoad(x, y, 9) && trackGap(sim, x, y) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < houseGap) && !reserved.some(spot => Math.hypot(spot.x - x, spot.y - y) < spot.r);
     // Houses down both sides of a street from (x, y) along angle a for len; `keep` thins them out.
     const row = (x, y, angle, length, keep, drawn) => {
       const dirX = Math.cos(angle), dirY = Math.sin(angle);
@@ -1033,7 +1048,7 @@ const Sim = (() => {
     }
     // A church a little back from the main street.
     let churchPoint = at((nextRandom() - 0.5) * 50); const churchSide = nextRandom() < 0.5 ? 1 : -1;
-    if (Math.abs(churchPoint.x - railX(sim, churchPoint.y)) < 45) churchPoint = at(churchPoint.x - town.x + (nextRandom() < 0.5 ? 60 : -60));     // not on the track
+    if (trackGap(sim, churchPoint.x, churchPoint.y) < 45) churchPoint = at(churchPoint.x - town.x + (nextRandom() < 0.5 ? 60 : -60));     // not on the track
     const churchX = churchPoint.x - Math.sin(mainAngle) * churchSide * 34, churchY = churchPoint.y + Math.cos(mainAngle) * churchSide * 34;
     for (let i = houses.length - 1; i >= 0; i--) if (Math.hypot(houses[i].x - churchX, houses[i].y - churchY) < 20) houses.splice(i, 1);
     houses.push({ x: churchX, y: churchY, w: 24, d: 11, a: mainAngle, c: '#6a6a66' }, { x: churchX + Math.cos(mainAngle) * 14, y: churchY + Math.sin(mainAngle) * 14, w: 9, d: 9, a: mainAngle, c: '#4f4f4c' });
@@ -1074,7 +1089,7 @@ const Sim = (() => {
       const along = Math.cos(turn), across = Math.sin(turn);
       for (const [p, q] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0, -0.5], [0, 0.5], [-0.5, 0], [0.5, 0]]) {
         const pu = u + p * width * along - q * depth * across, pv = v + p * width * across + q * depth * along, spot = toWorld(pu, pv);
-        if (waterAt(sim, spot.x, spot.y) || nearRoad(spot.x, spot.y, 10) || Math.abs(pv - boulevardLane * LANE) < 8 || Math.abs(pu - boulevardCross) < 8 || Math.abs(spot.x - railX(sim, spot.y)) < 16 || reach(pu, pv) > 0.95) return false;
+        if (waterAt(sim, spot.x, spot.y) || nearRoad(spot.x, spot.y, 10) || Math.abs(pv - boulevardLane * LANE) < 8 || Math.abs(pu - boulevardCross) < 8 || trackGap(sim, spot.x, spot.y) < 16 || reach(pu, pv) > 0.95) return false;
         if (reserved.some(other => Math.hypot(other.x - spot.x, other.y - spot.y) < other.r)) return false;
       }
       return true;
@@ -1122,16 +1137,18 @@ const Sim = (() => {
     spot = site((nextRandom() - 0.5) * radius * 0.6, (nextRandom() - 0.5) * radius * 0.6, 44, 26, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[0, 0, 42, 24, '#7d6a58'], [0, 0, 42, 4, '#5f5043']], 'Market hall', 46);
     spot = site((nextRandom() - 0.5) * radius * 1.0, (nextRandom() - 0.5) * radius * 1.0, 40, 14, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[3, 0, 30, 13, SLATE], [-17, 0, 10, 10, STONE]], 'Church', 40);
     // The station, long and grey, beside the track, with its canopy over the platforms; works and their yards out by the railway.
-    const railAngle = Math.atan2(40, railX(sim, town.y + 20) - railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
-    const stationY = town.y + stationSide * (SQUARE + 60), stationX = railX(sim, stationY) - 26;
-    houses.push({ x: stationX, y: stationY, w: 80, d: 16, a: railAngle, c: '#5d5348' }, { x: stationX - 12, y: stationY, w: 26, d: 20, a: railAngle, c: SLATE });
-    reserved.push({ x: stationX, y: stationY, r: 46 }); landmarks.push({ x: stationX, y: stationY, name: 'Station' });
-    const worksCount = 3 + Math.floor(nextRandom() * 3);
-    for (let k = 0; k < worksCount; k++) {
-      const y = town.y + (k % 2 ? 1 : -1) * radius * (0.5 + nextRandom() * 0.4), side = nextRandom() < 0.5 ? 1 : -1;
-      const x = railX(sim, y) + side * (40 + nextRandom() * 40), width = 34 + nextRandom() * 18, depth = 20 + nextRandom() * 10;
-      if (!clear(x, y)) continue;
-      houses.push({ x, y, w: width, d: depth, a: railAngle + (nextRandom() - 0.5) * 0.1, c: '#5f5a55' }); reserved.push({ x, y, r: Math.max(width, depth) / 2 + 6 });
+    if (hasRail(sim)) {
+      const railAngle = Math.atan2(40, railX(sim, town.y + 20) - railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
+      const stationY = town.y + stationSide * (SQUARE + 60), stationX = railX(sim, stationY) - 26;
+      houses.push({ x: stationX, y: stationY, w: 80, d: 16, a: railAngle, c: '#5d5348' }, { x: stationX - 12, y: stationY, w: 26, d: 20, a: railAngle, c: SLATE });
+      reserved.push({ x: stationX, y: stationY, r: 46 }); landmarks.push({ x: stationX, y: stationY, name: 'Station' });
+      const worksCount = 3 + Math.floor(nextRandom() * 3);
+      for (let k = 0; k < worksCount; k++) {
+        const y = town.y + (k % 2 ? 1 : -1) * radius * (0.5 + nextRandom() * 0.4), side = nextRandom() < 0.5 ? 1 : -1;
+        const x = railX(sim, y) + side * (40 + nextRandom() * 40), width = 34 + nextRandom() * 18, depth = 20 + nextRandom() * 10;
+        if (!clear(x, y)) continue;
+        houses.push({ x, y, w: width, d: depth, a: railAngle + (nextRandom() - 0.5) * 0.1, c: '#5f5a55' }); reserved.push({ x, y, r: Math.max(width, depth) / 2 + 6 });
+      }
     }
     // Lay a street from one end of the city to the other along a line, broken where it leaves the city or meets water,
     // with a terrace of buildings down each side: unbroken at the centre, gappy towards the edge.
@@ -1350,7 +1367,7 @@ const Sim = (() => {
     const candidates = [];
     const clearOf = (x, y) => {
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.CLIFF_CLEAR) return false;
-      if (sim.rail && Math.abs(x - railX(sim, y)) < C.CLIFF_CLEAR) return false;
+      if (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.CLIFF_CLEAR) return false;
       for (const pass of sim.passes) if (Math.abs(y - pass.y) < pass.width * 0.9 && Math.abs(x - pass.x) < C.RIDGE_WIDTH * 2) return false;
       for (const place of (sim.towns || []).concat(sim.depots || [])) if (dist(x, y, place.x, place.y) < (place.city ? C.CITY_RADIUS + 60 : 160)) return false;
       return true;
@@ -1544,7 +1561,7 @@ const Sim = (() => {
       if (onRock(sim, x, y)) return true;                      // nor on the bare rock of a mountain (sim/mountains.js)
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.FOREST_CLEAR) return true;
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.FOREST_CLEAR && Math.abs(y - point.y) < C.FOREST_CLEAR) return true;
-      if (sim.rail && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
+      if (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.FOREST_CLEAR) return true;
       for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + (place.city ? C.CITY_RADIUS + 40 : 130)) return true;
       for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.FOREST_CLEAR + 40) return true;
       return false;
@@ -1617,7 +1634,7 @@ const Sim = (() => {
       if (waterAt(sim, x, y) && !inStream(sim, x, y)) return true;   // a river is a river; a stream may run through a marsh
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.MARSH_CLEAR) return true;   // roads cross on causeways
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.MARSH_CLEAR && Math.abs(y - point.y) < C.MARSH_CLEAR) return true;
-      if (sim.rail && Math.abs(x - railX(sim, y)) < C.MARSH_CLEAR) return true;
+      if (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.MARSH_CLEAR) return true;
       for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.MARSH_CLEAR + (place.city ? C.CITY_RADIUS + 40 : 130)) return true;
       for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.MARSH_CLEAR + 40) return true;
       return false;
@@ -1671,7 +1688,7 @@ const Sim = (() => {
       let value = clamp((heightAt(sim, x, y) - snowLine) / C.SNOW_FADE + 0.5 + patch, 0, 1);
       if (!value) continue;
       if (waterAt(sim, x, y) === WATER_RIVER) continue;              // the rivers run dark through it (streams and cliffs take snow)
-      if (onRoad(sim, x, y) || (sim.rail && Math.abs(x - railX(sim, y)) < C.SNOW_CLEAR)) value *= C.SNOW_TRODDEN;
+      if (onRoad(sim, x, y) || (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.SNOW_CLEAR)) value *= C.SNOW_TRODDEN;
       else for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < (place.city ? C.CITY_RADIUS : 110)) { value *= C.SNOW_TRODDEN; break; }
       if (value > 0.08) { depth[j * cols + i] = value; covered++; }
     }
@@ -1807,7 +1824,7 @@ const Sim = (() => {
       // (12-19) Dearer now that hills squeeze rivers and roads into the same valleys: a river crossing costs a few squares, running along one costs far more.
       for (const point of [to, mirrorPoint(to)]) for (const road of sim.roads) { const gap = Math.abs(point.y - roadY(road, point.x)); if (gap < 90) cost += (90 - gap) * C.RIVER_ROAD_COST; }
       // (the river's other half is this one turned round, so keep that half off the railway too)
-      if (sim.rail) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
+      if (hasRail(sim)) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
       for (const depot of sim.depots || []) { const mirrored = mirrorPoint(to), d = dist(mirrored.x, mirrored.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
       return cost;
     };
@@ -1934,7 +1951,7 @@ const Sim = (() => {
   }
   function placeBridges(sim) {
     sim.roads.forEach((road, r) => { const points = []; for (let x = 0; x <= C.W; x += 8) points.push({ x, y: roadY(road, x) }); bridgesAlong(sim, points, 'road', { road: r }); });
-    if (sim.rail) { const points = []; for (let y = 0; y <= C.H; y += 8) points.push({ x: railX(sim, y), y }); bridgesAlong(sim, points, 'rail', { rail: true }); }
+    if (hasRail(sim)) { const points = []; for (let y = 0; y <= C.H; y += 8) points.push({ x: railX(sim, y), y }); bridgesAlong(sim, points, 'rail', { rail: true }); }
   }
   // The side roads are laid after the water, so they get their bridges afterwards; then every bridge gets its name.
   function placeLaneBridges(sim) {
@@ -5117,6 +5134,7 @@ const Sim = (() => {
   }
   // Every so often each side gets an armoured train, from the end of the line nearer its own depots (or its armies).
   function sendArmouredTrains(sim) {
+    if (!hasRail(sim)) return;                          // (Brian 12-24) no railway on this map
     for (const side of [0, 1]) {
       if (sim.time < sim.armouredNext[side] || sim.trains.some(train => train.kind === 'armoured' && train.side === side && train.alive)) continue;
       sim.armouredNext[side] = sim.time + C.ARMOURED_EVERY + sim.rand() * C.ARMOURED_EVERY_RAND;
@@ -7134,7 +7152,7 @@ const Sim = (() => {
 
   return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, trenchEndSnap, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
-    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, trenchStage, nextStageIn, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, peakSpots, trainCars, trainById, trainDist, stamina,
+    buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, trenchStage, nextStageIn, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, hasRail, railBonus, holdRadius, townPoints, holderOf, peakSpots, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, orderJoin, cantJoin, releaseEngineers, engineerCompanies, hasSappers, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
