@@ -116,7 +116,7 @@
       // (12-19) Dearer now that hills squeeze rivers and roads into the same valleys: a river crossing costs a few squares, running along one costs far more.
       for (const point of [to, mirrorPoint(to)]) for (const road of sim.roads) { const gap = Math.abs(point.y - roadY(road, point.x)); if (gap < 90) cost += (90 - gap) * C.RIVER_ROAD_COST; }
       // (the river's other half is this one turned round, so keep that half off the railway too)
-      if (sim.rail) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
+      if (hasRail(sim)) for (const point of [to, mirrorPoint(to)]) { const d = Math.abs(point.x - railX(sim, point.y)); if (d < 160) cost += (160 - d) / 25; }
       for (const depot of sim.depots || []) { const mirrored = mirrorPoint(to), d = dist(mirrored.x, mirrored.y, depot.x, depot.y); if (d < 150) cost += (150 - d) / 15; }
       return cost;
     };
@@ -243,7 +243,7 @@
   }
   function placeBridges(sim) {
     sim.roads.forEach((road, r) => { const points = []; for (let x = 0; x <= C.W; x += 8) points.push({ x, y: roadY(road, x) }); bridgesAlong(sim, points, 'road', { road: r }); });
-    if (sim.rail) { const points = []; for (let y = 0; y <= C.H; y += 8) points.push({ x: railX(sim, y), y }); bridgesAlong(sim, points, 'rail', { rail: true }); }
+    if (hasRail(sim)) { const points = []; for (let y = 0; y <= C.H; y += 8) points.push({ x: railX(sim, y), y }); bridgesAlong(sim, points, 'rail', { rail: true }); }
   }
   // The side roads are laid after the water, so they get their bridges afterwards; then every bridge gets its name.
   function placeLaneBridges(sim) {

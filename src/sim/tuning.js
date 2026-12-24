@@ -295,7 +295,9 @@
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
 
     // The railway and the towns. All first guesses.
-    DEPOTS: 3,                 // rail depots along the line. Whoever holds more of them than the enemy runs the railway
+    RAIL_CHANCE: 0.7,          // (Brian 12-24) share of battles with a railway (a guess)
+    DEPOTS: 3,                 // most rail depots along the line (Brian 12-24: 3 is the max). Whoever holds more of them than the enemy runs the railway
+    DEPOTS_MIN: 1,             // fewest depots on a map that has a railway; each count from here to DEPOTS is as likely (a guess)
     DEPOT_HOLD: 150,           // an army this close to a depot, with no enemy as close, holds it
     RAIL_PER_DEPOT: 1 / 3,     // (Brian 12-07) every depot that pays adds this share to its holder's reinforcements and shells (all 3: double)
     DEPOT_WRECK_REACH: 230,    // an army leaving with any part of its line this close to a depot it holds wrecks it (was measured from its centre)

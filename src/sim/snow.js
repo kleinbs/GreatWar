@@ -25,7 +25,7 @@
       let value = clamp((heightAt(sim, x, y) - snowLine) / C.SNOW_FADE + 0.5 + patch, 0, 1);
       if (!value) continue;
       if (waterAt(sim, x, y) === WATER_RIVER) continue;              // the rivers run dark through it (streams and cliffs take snow)
-      if (onRoad(sim, x, y) || (sim.rail && Math.abs(x - railX(sim, y)) < C.SNOW_CLEAR)) value *= C.SNOW_TRODDEN;
+      if (onRoad(sim, x, y) || (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.SNOW_CLEAR)) value *= C.SNOW_TRODDEN;
       else for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < (place.city ? C.CITY_RADIUS : 110)) { value *= C.SNOW_TRODDEN; break; }
       if (value > 0.08) { depth[j * cols + i] = value; covered++; }
     }

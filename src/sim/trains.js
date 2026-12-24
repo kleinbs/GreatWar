@@ -58,6 +58,7 @@
   }
   // Every so often each side gets an armoured train, from the end of the line nearer its own depots (or its armies).
   function sendArmouredTrains(sim) {
+    if (!hasRail(sim)) return;                          // (Brian 12-24) no railway on this map
     for (const side of [0, 1]) {
       if (sim.time < sim.armouredNext[side] || sim.trains.some(train => train.kind === 'armoured' && train.side === side && train.alive)) continue;
       sim.armouredNext[side] = sim.time + C.ARMOURED_EVERY + sim.rand() * C.ARMOURED_EVERY_RAND;

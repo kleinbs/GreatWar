@@ -4,6 +4,8 @@
   // troops in the ruins take cover there. The layout is worked out once per map, when it is made.
   // Each town's plan is worked out once: a main street along its road, a few side streets, houses
   // fronting them, thinning out towards the edges; at a junction a street and a station along the track.
+  // How far a point is from the railway's track (as good as endless on a map with no railway).
+  const trackGap = (sim, x, y) => hasRail(sim) ? Math.abs(x - railX(sim, y)) : Infinity;
   function townLayout(sim, town) {
     if (sim.townPlans[town.id]) return sim.townPlans[town.id];
     let seed = (town.id + 1) * 7919 + Math.round(town.x) * 31 + Math.round(town.y);
@@ -18,7 +20,7 @@
     // (12-10) Side roads too: lanes laid with the map (to depots, out of a city) run through some towns.
     const lanePoints = []; for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.hypot(point.x - town.x, point.y - town.y) < (town.city ? C.CITY_RADIUS * 1.6 : 320)) lanePoints.push(point);
     const nearRoad = (x, y, gap) => sim.roads.some(road => Math.abs(y - roadY(road, x)) < gap) || lanePoints.some(point => Math.hypot(point.x - x, point.y - y) < gap + 4);
-    const clear = (x, y) => dryAround(x, y) && !nearRoad(x, y, 9) && Math.abs(x - railX(sim, y)) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < houseGap) && !reserved.some(spot => Math.hypot(spot.x - x, spot.y - y) < spot.r);
+    const clear = (x, y) => dryAround(x, y) && !nearRoad(x, y, 9) && trackGap(sim, x, y) > 13 && !houses.some(house => Math.hypot(house.x - x, house.y - y) < houseGap) && !reserved.some(spot => Math.hypot(spot.x - x, spot.y - y) < spot.r);
     // Houses down both sides of a street from (x, y) along angle a for len; `keep` thins them out.
     const row = (x, y, angle, length, keep, drawn) => {
       const dirX = Math.cos(angle), dirY = Math.sin(angle);
@@ -56,7 +58,7 @@
     }
     // A church a little back from the main street.
     let churchPoint = at((nextRandom() - 0.5) * 50); const churchSide = nextRandom() < 0.5 ? 1 : -1;
-    if (Math.abs(churchPoint.x - railX(sim, churchPoint.y)) < 45) churchPoint = at(churchPoint.x - town.x + (nextRandom() < 0.5 ? 60 : -60));     // not on the track
+    if (trackGap(sim, churchPoint.x, churchPoint.y) < 45) churchPoint = at(churchPoint.x - town.x + (nextRandom() < 0.5 ? 60 : -60));     // not on the track
     const churchX = churchPoint.x - Math.sin(mainAngle) * churchSide * 34, churchY = churchPoint.y + Math.cos(mainAngle) * churchSide * 34;
     for (let i = houses.length - 1; i >= 0; i--) if (Math.hypot(houses[i].x - churchX, houses[i].y - churchY) < 20) houses.splice(i, 1);
     houses.push({ x: churchX, y: churchY, w: 24, d: 11, a: mainAngle, c: '#6a6a66' }, { x: churchX + Math.cos(mainAngle) * 14, y: churchY + Math.sin(mainAngle) * 14, w: 9, d: 9, a: mainAngle, c: '#4f4f4c' });
@@ -97,7 +99,7 @@
       const along = Math.cos(turn), across = Math.sin(turn);
       for (const [p, q] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0, -0.5], [0, 0.5], [-0.5, 0], [0.5, 0]]) {
         const pu = u + p * width * along - q * depth * across, pv = v + p * width * across + q * depth * along, spot = toWorld(pu, pv);
-        if (waterAt(sim, spot.x, spot.y) || nearRoad(spot.x, spot.y, 10) || Math.abs(pv - boulevardLane * LANE) < 8 || Math.abs(pu - boulevardCross) < 8 || Math.abs(spot.x - railX(sim, spot.y)) < 16 || reach(pu, pv) > 0.95) return false;
+        if (waterAt(sim, spot.x, spot.y) || nearRoad(spot.x, spot.y, 10) || Math.abs(pv - boulevardLane * LANE) < 8 || Math.abs(pu - boulevardCross) < 8 || trackGap(sim, spot.x, spot.y) < 16 || reach(pu, pv) > 0.95) return false;
         if (reserved.some(other => Math.hypot(other.x - spot.x, other.y - spot.y) < other.r)) return false;
       }
       return true;
@@ -145,16 +147,18 @@
     spot = site((nextRandom() - 0.5) * radius * 0.6, (nextRandom() - 0.5) * radius * 0.6, 44, 26, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[0, 0, 42, 24, '#7d6a58'], [0, 0, 42, 4, '#5f5043']], 'Market hall', 46);
     spot = site((nextRandom() - 0.5) * radius * 1.0, (nextRandom() - 0.5) * radius * 1.0, 40, 14, 0, radius * 0.4); if (spot) place(spot.u, spot.v, 0, [[3, 0, 30, 13, SLATE], [-17, 0, 10, 10, STONE]], 'Church', 40);
     // The station, long and grey, beside the track, with its canopy over the platforms; works and their yards out by the railway.
-    const railAngle = Math.atan2(40, railX(sim, town.y + 20) - railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
-    const stationY = town.y + stationSide * (SQUARE + 60), stationX = railX(sim, stationY) - 26;
-    houses.push({ x: stationX, y: stationY, w: 80, d: 16, a: railAngle, c: '#5d5348' }, { x: stationX - 12, y: stationY, w: 26, d: 20, a: railAngle, c: SLATE });
-    reserved.push({ x: stationX, y: stationY, r: 46 }); landmarks.push({ x: stationX, y: stationY, name: 'Station' });
-    const worksCount = 3 + Math.floor(nextRandom() * 3);
-    for (let k = 0; k < worksCount; k++) {
-      const y = town.y + (k % 2 ? 1 : -1) * radius * (0.5 + nextRandom() * 0.4), side = nextRandom() < 0.5 ? 1 : -1;
-      const x = railX(sim, y) + side * (40 + nextRandom() * 40), width = 34 + nextRandom() * 18, depth = 20 + nextRandom() * 10;
-      if (!clear(x, y)) continue;
-      houses.push({ x, y, w: width, d: depth, a: railAngle + (nextRandom() - 0.5) * 0.1, c: '#5f5a55' }); reserved.push({ x, y, r: Math.max(width, depth) / 2 + 6 });
+    if (hasRail(sim)) {
+      const railAngle = Math.atan2(40, railX(sim, town.y + 20) - railX(sim, town.y - 20)), stationSide = nextRandom() < 0.5 ? 1 : -1;
+      const stationY = town.y + stationSide * (SQUARE + 60), stationX = railX(sim, stationY) - 26;
+      houses.push({ x: stationX, y: stationY, w: 80, d: 16, a: railAngle, c: '#5d5348' }, { x: stationX - 12, y: stationY, w: 26, d: 20, a: railAngle, c: SLATE });
+      reserved.push({ x: stationX, y: stationY, r: 46 }); landmarks.push({ x: stationX, y: stationY, name: 'Station' });
+      const worksCount = 3 + Math.floor(nextRandom() * 3);
+      for (let k = 0; k < worksCount; k++) {
+        const y = town.y + (k % 2 ? 1 : -1) * radius * (0.5 + nextRandom() * 0.4), side = nextRandom() < 0.5 ? 1 : -1;
+        const x = railX(sim, y) + side * (40 + nextRandom() * 40), width = 34 + nextRandom() * 18, depth = 20 + nextRandom() * 10;
+        if (!clear(x, y)) continue;
+        houses.push({ x, y, w: width, d: depth, a: railAngle + (nextRandom() - 0.5) * 0.1, c: '#5f5a55' }); reserved.push({ x, y, r: Math.max(width, depth) / 2 + 6 });
+      }
     }
     // Lay a street from one end of the city to the other along a line, broken where it leaves the city or meets water,
     // with a terrace of buildings down each side: unbroken at the centre, gappy towards the edge.
