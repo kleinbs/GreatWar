@@ -44,11 +44,20 @@
   // turned the trench side-on to the enemy line in front. Now only enemies this side can see count, a column counts as
   // TRENCH_COLUMN_FAR times as far off as it is, and beaten armies on the run do not count. Null if none is within
   // TRENCH_FRONT_REACH of the line.
-  function trenchFront(sim, army) {
+  // (Brian 12-24, "this trench at the bottom doesn't make much sense") An army that was a column a moment ago still
+  // has its column's shape, strung out back along the road it marched; its trench is dug at the head, so distances are
+  // taken from there. Measured from the tail, an enemy far behind the head could win, and the new trench faced it,
+  // side-on to the enemy line in front.
+  function nearestOfBody(enemy, x, y) {
+    let bestSq = Infinity, closest = enemy;
+    for (const point of enemy.body) { const distSq = (point.x - x) * (point.x - x) + (point.y - y) * (point.y - y); if (distSq < bestSq) { bestSq = distSq; closest = point; } }
+    return { d: Math.sqrt(bestSq), pt: closest };
+  }
+  function trenchFront(sim, army, fromHead) {
     let best = null, bestScore = Infinity;
     for (const enemy of sim.armies) {
       if (!enemy.alive || enemy.side === army.side || enemy.rout || !enemy.dots.length || !enemy.body.length || !sees(sim, army.side, enemy)) continue;
-      const closest = army.body.length ? bodyDist(army, enemy) : { d: dist(army.x, army.y, enemy.x, enemy.y), pt: enemy };
+      const closest = army.body.length && !fromHead ? bodyDist(army, enemy) : nearestOfBody(enemy, army.x, army.y);
       if (closest.d >= C.TRENCH_FRONT_REACH) continue;
       const isLine = enemy.mode === 'line', score = closest.d * (isLine ? 1 : C.TRENCH_COLUMN_FAR);
       if (score < bestScore) { bestScore = score; best = isLine ? closestOnLine(enemy, army.x, army.y) : closest.pt; }
@@ -64,10 +73,11 @@
     army.order = null;
     let enemy = army.near;
     if (!enemy) enemy = nearestEnemyAnywhere(sim, army);
-    if (army.mode === 'column') deploy(sim, army, enemy);
+    const wasColumn = army.mode === 'column';
+    if (wasColumn) deploy(sim, army, enemy);
     // A trench fronts the enemy the army is in touch with, taken from the nearest point of the enemy's
     // formation. With no enemy near it fronts the enemy's side of the map.
-    const front = trenchFront(sim, army), facesEnemy = !!front;
+    const front = trenchFront(sim, army, wasColumn), facesEnemy = !!front;
     if (facesEnemy) army.facing = Math.atan2(front.y - army.y, front.x - army.x);
     else army.facing = army.side === 0 ? 0 : Math.PI;
     army.order = null; army.withdraw = false; army.digging = true; army.dig = 0; army.trench = 1;

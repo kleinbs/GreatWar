@@ -133,7 +133,7 @@ Each army is drawn as many small dots, and every dot is 10 men. You read an army
 
 ### Contact, lines and trenches
 
-When columns meet the enemy, both sides shake out into firing lines and start shooting. Dashed arrows show who is firing on whom. Press `E` to dig in. A new trench fronts the enemy line the army can see, not an enemy column marching past or an enemy it cannot see (behind a hill, say); with no enemy near, it fronts the enemy's side of the map. A dug-in army cannot move, but it is very hard to shift from the front. Hit from the flank or rear it takes far heavier losses.
+When columns meet the enemy, both sides shake out into firing lines and start shooting. Dashed arrows show who is firing on whom. Press `E` to dig in. A new trench fronts the enemy line the army can see, not an enemy column marching past or an enemy it cannot see (behind a hill, say); with no enemy near, it fronts the enemy's side of the map. An army that has just marched up judges which enemy is nearest from the head of its column, where it digs, not from the tail still strung out along the road behind it. A dug-in army cannot move, but it is very hard to shift from the front. Hit from the flank or rear it takes far heavier losses.
 
 ![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
 
@@ -419,6 +419,7 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/test.js`: headless matches.
 - `src/charge.js`, `src/cross.js`, `src/review-checks.js`, `src/checks5/`: headless checks for charges, for lines never crossing, for earlier bug fixes, and for offensives and convoys.
 - `src/checks20/artillery-supply.js`: how slow shell convoys are off the roads and on worn tracks, and how often the computer lays roads to its batteries.
+- `src/checks20/column-tail-front.js [dir] [seeds]`: a column stops 420 short of an enemy line with its tail strung out 500 back beside a second enemy line; when it digs in, the trench must front the line in front of its head.
 - `src/checks20/side-hit.js [ai.js] [seeds]`: a computer army dug in opposite a player line is fired on from beside its end, from behind its flank or from straight behind; counts its losses, how long it was hit from the side or rear, and whether it swung its trench, fell back or retreated.
 - `src/checks6/`: engineers and roads. `flank.js` cuts off a flanking army, builds an engineer road to it and breaks the road again; `eng.js` runs computer-against-computer matches and logs every engineer job; `bal.js src aivai|turtle <seed> <seconds>` plays one match for balance counts.
 - `src/checks10/`: rivers, streams and bridges. `rivers.js` checks the map mix, bridges on every road, marching over a bridge, stopping at a river with the bridges down, supply cut by a blown bridge, engineers blowing, repairing and floating a pontoon, wading pace and lines stopping at the bank; `bridges.js src aivai|idle <seconds> <seeds...>` plays river matches and counts who holds the bridges. Add `?seed=123` to the game's address, or type the seed on the new-battle screen, to play a given map.
