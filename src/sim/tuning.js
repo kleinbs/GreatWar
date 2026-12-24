@@ -157,6 +157,15 @@
     TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
     TRACK_FULL: 20,            // ... and this many make it a well-worn track
     TRACK_SPEED: 1.2,          // anything moving along a worn track goes this much faster (roads 1.6)
+    // (Brian 12-24) Wagons are slow off the roads. Their pace, as a share of CONVOY_SPEED (a road is ROAD_SPEED, 1.6):
+    CONVOY_OPEN_PACE: 0.5,     // over open ground with no track (guess)
+    CONVOY_TRACK_PACE: 1.1,    // along a well-worn dirt track: faster than open ground, slower than a road (guess)
+    CONVOY_SLOW_WAIT: 2,       // every second a convoy loses off the road (against the same trip all by road) holds the next one back this long: out and back (guess)
+    CONVOY_GAP_MAX: 120,       // ... but convoys still leave at least this often, in seconds (guess)
+    CONVOY_OPEN_STRAFE: 2,     // a convoy crawling over open ground loses shells to strafing this many times as fast (guess)
+    STRAFE_OPEN_HUNT: 3,       // ... and aircraft go after one within this many orbit radii of where they were sent (others STRAFE_HUNT) (guess)
+    AI_GUN_ROAD_AFTER: 90,     // the computer has its engineers lay a road to a battery that has stood deployed this long, in seconds (guess)
+    AI_GUN_ROAD_FAR: 160,      // ... when the nearest open road is farther from it than this (guess)
 
     // The store. Prices in points (a point for every 10 enemy troops killed). First guesses.
     COST_ARMY: 600,            // a replacement army of 3,000 troops

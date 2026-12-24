@@ -588,7 +588,7 @@ const AI = (() => {
 
   // FILE ai/engineers.js : the computer's engineering companies: what job each takes on next, under the same fog and rules as the player.
   // Each free company takes the most useful job it can reach without walking into known enemies, in this order:
-  // wreck a depot about to be lost, repair a wrecked depot it holds, road to an army that is cut off, repair a break on its side of the line, wire or bunkers for a trench in
+  // wreck a depot about to be lost, repair a wrecked depot it holds, road to an army that is cut off, road to a battery that has stood off the roads a while, repair a break on its side of the line, wire or bunkers for a trench in
   // the firing line, a reserve trench behind the line, and last, break an enemy side road it can see.
   function handleEngineers(ai, engineers, mine, foes) {
     const sim = ai.sim, side = ai.side, back = side === 0 ? -1 : 1;
@@ -623,6 +623,13 @@ const AI = (() => {
       const path = Sim.layLane(sim, best.x, best.y, endX, endY);
       if (path.some(point => !safe(point.x, point.y, 260))) return null;
       return { x: best.x, y: best.y, x2: endX, y2: endY };
+    };
+    // How far a spot is from the nearest point of our open road network.
+    const nearestOpenRoad = (x, y) => {
+      const net = sim.net, perRoad = sim.netSupply && sim.netSupply[side]; if (!perRoad) return 0;
+      let best = Infinity;
+      for (let i = 0; i < net.xs.length; i += 1) if (!net.broken[i] && perRoad.some(reach => reach.quality[i] >= 1)) best = Math.min(best, Sim.dist(net.xs[i], net.ys[i], x, y));
+      return best;
     };
     const strengthNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
     // (Brian 12-24) Companies in an army's trench come out once its works are finished (bunkers), to take on other work.
@@ -681,6 +688,14 @@ const AI = (() => {
       for (const army of mine) if (!done && !army.parent && !army.engineer && !army.rout && army.supplyShare != null && army.supplyShare < 0.5 && sim.time - (army.ai.roadAsked || -999) > 150) {
         const way = roadTo(army.x, army.y, 140);
         if (way) { done = give(company, 'road', way.x, way.y, way.x2, way.y2); if (done) army.ai.roadAsked = sim.time; }
+      }
+      // 4b. (Brian 12-24) A battery of ours that has stood deployed for a while well off the roads: a road up to it, so its shells
+      // stop crawling over open ground. Only from a road we can reach, ending just short of the battery, and not twice in a while.
+      for (const gun of sim.guns) if (!done && gun.alive && gun.side === side && gun.state === 'deployed' && !gun.order && gun.laid > C.AI_GUN_ROAD_AFTER
+        && sim.time - (gun.ai.roadAsked || -999) > 240 && nearestOpenRoad(gun.x, gun.y) > C.AI_GUN_ROAD_FAR) {
+        const way = roadTo(gun.x, gun.y, 40);
+        gun.ai.roadAsked = sim.time;
+        if (way) done = give(company, 'road', way.x, way.y, way.x2, way.y2);
       }
       // 5. A break on our side of the line: repair it. (Playtest 12) Only one the enemy made: a break we made ourselves
       // was meant to stay broken, and repairing it sent the company back and forth between breaking and repairing it.
