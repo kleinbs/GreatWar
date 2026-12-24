@@ -471,6 +471,7 @@ node src/checks6/flank.js
 | `1`-`9` | Select a group (twice to find it) |
 | `Space`, `-`, `+` | Pause, slower, faster |
 | Wheel / `WASD` | Zoom / pan |
+| Magic Mouse or trackpad: swipe / pinch or `Cmd` + swipe | Pan / zoom |
 | `F` | Fit the map |
 | `L` | Sound on / off |
 | `Esc` | Cancel / deselect |
