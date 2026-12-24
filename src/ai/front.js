@@ -110,7 +110,7 @@
   function reserves(ai, mine, front, foes) {
     const sim = ai.sim;
     return mine.filter(army => !army.parent && !army.engineer && !army.charge && !army.rout && army.leaving <= 0 && !army.withdraw && !army.firing
-      && !army.ai.raid && !army.ai.plug && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army) && !holdsBridge(ai, army) && army.ai.bridge == null && !holdsPass(ai, army) && army.ai.pass == null
+      && !army.ai.raid && !army.ai.plug && !army.ai.shift && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army) && !holdsBridge(ai, army) && army.ai.bridge == null && !holdsPass(ai, army) && army.ai.pass == null
       && !(army.entrenched && [...sim.towns, ...sim.depots].some(place => Sim.dist(place.x, place.y, army.x, army.y) < Sim.holdRadius(place)))
       && army.dots.length >= 60 && (!front.includes(army) || !neededInLine(ai, army, front, foes)));
   }

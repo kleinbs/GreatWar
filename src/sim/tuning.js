@@ -472,6 +472,16 @@
     AI_PLUG_TIME: 150,         // seconds a reserve may take to reach a gap before it thinks again
     AI_FLANK_ODDS: 0.8,        // going round the open end of a trench, this share of the defenders' numbers is enough
     AI_FLANK_CHARGE: 1.0,      // ... and once beside or behind it, a charge needs this many men per defender
+    // (Brian 12-24) A computer trench hit from the flank or rear swings round to face it, or falls back. Guesses.
+    AI_SIDE_HIT_AFTER: 4,      // seconds of fire from the side or behind before it reacts
+    AI_SIDE_HIT_WAIT: 45,      // and then not again for this long (a swung trench takes a few seconds to re-dig)
+    AI_SIDE_HIT_MEN: 0.2,      // enemies on the flank with fewer men than this share of the army's own are not worth moving for
+    AI_SWING_TURN: 80,         // degrees: the furthest it swings its trench in one go (a reshape may not turn its back)
+    AI_SWING_GAIN: 0.35,       // a swing is only worth it if this share of the danger, or less, is still on the flank afterwards
+    AI_SWING_BACK: 80,         // one of the lines tried is set back this far from the old one
+    AI_FALLBACK_CLEAR: 120,    // falling back, it digs in at least rifle range plus this from every enemy it can see
+    AI_FALLBACK_PATH: 150,     // ... by a way that never comes closer than this to one
+    AI_FALLBACK_TIME: 120,     // seconds it gives itself to get there before it thinks again
     ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
     PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
     PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close
