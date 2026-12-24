@@ -45,6 +45,7 @@
   "ai/intel-offensive.js",
   "ai/engineers.js",
   "ai/front.js",
+  "ai/flank-guard.js",
   "ai/update.js"
  ],
  "ui": [
