@@ -35,6 +35,8 @@
     TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
     LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
     STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_FRONT_REACH: 700,   // a new trench fronts an enemy formation it can see within this of its line (else the enemy's side of the map)
+    TRENCH_COLUMN_FAR: 2.5,    // and an enemy column counts as this many times as far off as it is, so the trench fronts the enemy line
     TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
     TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch

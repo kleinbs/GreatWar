@@ -133,7 +133,7 @@ Each army is drawn as many small dots, and every dot is 10 men. You read an army
 
 ### Contact, lines and trenches
 
-When columns meet the enemy, both sides shake out into firing lines and start shooting. Dashed arrows show who is firing on whom. Press `E` to dig in. A dug-in army cannot move, but it is very hard to shift from the front. Hit from the flank or rear it takes far heavier losses.
+When columns meet the enemy, both sides shake out into firing lines and start shooting. Dashed arrows show who is firing on whom. Press `E` to dig in. A new trench fronts the enemy line the army can see, not an enemy column marching past or an enemy it cannot see (behind a hill, say); with no enemy near, it fronts the enemy's side of the map. A dug-in army cannot move, but it is very hard to shift from the front. Hit from the flank or rear it takes far heavier losses.
 
 ![Armies deploying into lines and digging in on first contact](docs/screenshots/2-first-contact.jpg)
 

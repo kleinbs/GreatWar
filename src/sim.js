@@ -43,6 +43,8 @@ const Sim = (() => {
     TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
     LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
     STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_FRONT_REACH: 700,   // a new trench fronts an enemy formation it can see within this of its line (else the enemy's side of the map)
+    TRENCH_COLUMN_FAR: 2.5,    // and an enemy column counts as this many times as far off as it is, so the trench fronts the enemy line
     TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
     TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
@@ -3125,6 +3127,23 @@ const Sim = (() => {
   // Keep marching but do not dig in on arrival (a further stop was added after this one).
   function dropDigIn(sim, army) { if (!army.order) return false; army.order.entrench = false; return true; }
 
+  // (Brian 12-23) The point a new trench fronts. It used to be the nearest point of whichever enemy formation came closest
+  // to any part of the line, so an enemy column passing beside or behind it (often out of sight: the one cutting its road)
+  // turned the trench side-on to the enemy line in front. Now only enemies this side can see count, a column counts as
+  // TRENCH_COLUMN_FAR times as far off as it is, and beaten armies on the run do not count. Null if none is within
+  // TRENCH_FRONT_REACH of the line.
+  function trenchFront(sim, army) {
+    let best = null, bestScore = Infinity;
+    for (const enemy of sim.armies) {
+      if (!enemy.alive || enemy.side === army.side || enemy.rout || !enemy.dots.length || !enemy.body.length || !sees(sim, army.side, enemy)) continue;
+      const closest = army.body.length ? bodyDist(army, enemy) : { d: dist(army.x, army.y, enemy.x, enemy.y), pt: enemy };
+      if (closest.d >= C.TRENCH_FRONT_REACH) continue;
+      const isLine = enemy.mode === 'line', score = closest.d * (isLine ? 1 : C.TRENCH_COLUMN_FAR);
+      if (score < bestScore) { bestScore = score; best = isLine ? closestOnLine(enemy, army.x, army.y) : closest.pt; }
+    }
+    return best;
+  }
+
   // Toggles: dig in, or climb out of the trenches.
   function entrench(sim, army, exact) {
     if (!army.alive || army.leaving > 0 || army.charge || army.rout) return false;
@@ -3136,8 +3155,8 @@ const Sim = (() => {
     if (army.mode === 'column') deploy(sim, army, enemy);
     // A trench fronts the enemy the army is in touch with, taken from the nearest point of the enemy's
     // formation. With no enemy near it fronts the enemy's side of the map.
-    const facesEnemy = !!(army.near && army.nearDist < 700);
-    if (facesEnemy) { const point = army.near.mode === 'line' ? closestOnLine(army.near, army.x, army.y) : (army.nearPt || army.near); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
+    const front = trenchFront(sim, army), facesEnemy = !!front;
+    if (facesEnemy) army.facing = Math.atan2(front.y - army.y, front.x - army.x);
     else army.facing = army.side === 0 ? 0 : Math.PI;
     army.order = null; army.withdraw = false; army.digging = true; army.dig = 0; army.trench = 1;
     army.trenchAge = 0; army.wire = 0; army.reinforced = false; army.bunker = false;   // a new trench starts bare (an old one taken below keeps its works)
