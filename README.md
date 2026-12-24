@@ -279,7 +279,7 @@ A battery on a hill reaches further at targets below it, up to 30% more from a f
 
 ### Aircraft
 
-Scouts see far and spot for the guns: shells land far closer to the mark while a scout circles over the target. Fighters hunt enemy planes. Both strafe supply columns near where they are sent, so shell convoys lose shells, marching reinforcements lose men and supply trains are shot up. Fighters strafe hard enough that a few passes destroy a shell convoy. Planes fly off the map to be repaired and launch again from the tiles at the top right, or from the Aircraft list in the roster.
+Scouts see far and spot for the guns: shells land far closer to the mark while a scout circles over the target. Fighters hunt enemy planes. Both strafe supply columns near where they are sent, so shell convoys lose shells, marching reinforcements lose men and supply trains are shot up. Fighters strafe hard enough that a few passes destroy a shell convoy. Planes fly off the map to be repaired and launch again from the tiles at the top right, or from the Aircraft list in the roster. The computer flies fighters in pairs: it sends up a pair soon after it spots your planes, and once it has three batteries it keeps a pair up anyway, strafing your supply columns while the sky is clear.
 
 ![Scout planes circling over the trenches](docs/screenshots/6-aircraft-over-the-front.jpg)
 

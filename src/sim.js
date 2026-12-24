@@ -181,6 +181,8 @@ const Sim = (() => {
     COST_FIGHTER: 180,
     ARMY_LIMIT: 8,             // most armies a side can have in the field (Brian 12-06: start with 4, build up to 8)
     PLANE_MAX: 4,              // most aircraft a side can have, in the air or at the airfield
+    AI_ANSWER_GUNS: 2,         // the computer answers enemy aircraft it has seen with a pair of fighters once it has this many batteries (guess)
+    AI_PATROL_GUNS: 3,         // and keeps a standing pair of fighters from this many batteries, even if the enemy never flies (guess)
     ROAD_PLAN: 2.4,            // marches are planned as if roads were this much faster, so armies keep to the roads
 
     // Fog of war: how far each kind of unit can see.
