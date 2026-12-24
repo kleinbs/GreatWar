@@ -300,6 +300,13 @@ const Sim = (() => {
                                // from 1100, which covered the whole valley; 600 is its own slope and the near valley)
     AI_SUMMIT_GUARD: 1500,     // the computer puts an army on a summit of its own once an enemy is this close to it
     AI_SUMMIT_REACH: 2200,     // and sends one no further than this to a summit
+    // (Brian 12-24) Bridges and bridgeheads (ai/tactics.js bridgeStep). Guesses.
+    AI_BRIDGE_REACH: 2200,     // the computer sends an army no further than this to hold a bridge or cross it
+    AI_BRIDGE_AT: 160,         // an army dug in with any of its line this close to the spot off a bridge's end holds that end
+    AI_BRIDGE_TIME: 300,       // seconds an army sent to a bridge has to get there and dig in
+    AI_BRIDGEHEAD_CLEAR: 400,  // it crosses for a bridgehead only with no enemy known this close to the far end
+    AI_BRIDGEHEAD_LOOK: 900,   // and no more enemy men known within this of the far end than
+    AI_BRIDGEHEAD_ODDS: 1.5,   // this x the men it sends
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
     PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill

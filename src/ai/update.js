@@ -60,6 +60,7 @@
     const front = frontArmies(mine);
     flankStrike(ai, mine, foes, front, !softNear.length, elapsed);
     peakStep(ai, mine, foes, front);                 // (12-19) the Isonzo's summits: guard ours, take theirs when open
+    bridgeStep(ai, mine, foes, front);               // (Brian 12-24) bridges: hold our end, then get a foothold over the river
     if (stalemate && ai.dugFor > 120 && sim.time > (ai.nextRoadRaid || 0) && holding.length >= 3 && !holding.some(army => army.ai.raid)) {
       ai.nextRoadRaid = sim.time + 60;
       const raider = holding.filter(army => army.entrenched && army.dots.length >= 100 && !Sim.detOf(sim, army) && !neededInLine(ai, army, front, foes)).sort((p, q) => p.dots.length - q.dots.length)[0];
@@ -78,6 +79,7 @@
       if (army.charge) { anyEngaged = true; continue; }
       if (notes.raid && raidStep(ai, army)) continue;
       if (notes.peakWant != null && peakGo(ai, army)) continue;
+      if (notes.bridgeWant != null && bridgeGo(ai, army)) continue;
       if (notes.shift && shiftStep(ai, army)) continue;
       if (notes.plug && plugStep(ai, army)) continue;
 
