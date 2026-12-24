@@ -15,7 +15,7 @@
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
     army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false;
-    marchEnd(army.order); army.chase = null; army.occupyShare = null;
+    marchEnd(army.order); army.chase = null; army.occupyShare = null; army.joinHost = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {

@@ -243,3 +243,104 @@
     sites.sort((first, second) => (waterBetween(sim, army.x, army.y, first.x, first.y) - waterBetween(sim, army.x, army.y, second.x, second.y)) || (dist(army.x, army.y, first.x, first.y) - dist(army.x, army.y, second.x, second.y)));
     return sites[0];
   }
+
+  /* ---------- engineers sharing an army's trench (Brian 12-24) ---------- */
+  // "Engineering companies should be able to occupy trenches with normal infantry companies", and "when engineer
+  // companies occupy a trench, they should be able to upgrade it rapidly".
+  // A company told to join an army's trench marches up behind it and steps in: its men go into the army's line (each
+  // marked dot.sapper = the company's id), the company itself waits off the field (alive false, inTrench = the army's
+  // id) and the army lists it in army.sappers. While they are in, the trench's works go up ENG_WORKS_PACE times faster.
+  // They come out again (releaseEngineers) when told to, or when the army leaves the trench, runs or charges out of
+  // it; the men still alive form up as the company again just behind the line. If the army is destroyed, so are they.
+  const anyArmy = (sim, id) => sim.armies.find(army => army.id === id) || null;
+  // Every engineering company a side has, in a trench or not (the store's limit counts both).
+  const engineerCompanies = (sim, side) => sim.armies.filter(army => army.engineer && army.side === side && (army.alive || army.inTrench != null));
+  const hasSappers = army => !!(army.sappers && army.sappers.length);
+  // Can this army take engineers into its trench?
+  const canHost = (host, side) => !!host && host.alive && host.side === side && !host.engineer && !host.parent && !host.rout && host.mode === 'line' && (host.entrenched || host.digging) && !(host.leaving > 0) && !host.charge;
+  function cantJoin(sim, company, host) {
+    if (!company || !company.alive || !company.engineer) return 'Only engineers can join an army in its trench';
+    if (company.rout) return 'Not while it is running';
+    if (!canHost(host, company.side)) return 'That army is not holding a trench';
+    return '';
+  }
+  function orderJoin(sim, company, host) {
+    if (cantJoin(sim, company, host)) return false;
+    cancelJob(sim, company, true);
+    company.joinHost = host.id; company.joinAt = -99;
+    sim.events.push({ t: sim.time, side: company.side, text: company.name + ' is going into ' + host.name + "'s trench", x: host.x, y: host.y });
+    return true;
+  }
+  // The point of the army's line nearest the company, and the spot just behind it that the company marches to.
+  function joinSpot(sim, company, host) {
+    const point = closestOnLine(host, company.x, company.y), back = C.ENG_JOIN_BEHIND;
+    return { point, x: clamp(point.x - Math.cos(host.facing) * back, 30, C.W - 30), y: clamp(point.y - Math.sin(host.facing) * back, 30, C.H - 30) };
+  }
+  function enterTrench(sim, company, host) {
+    cancelJob(sim, company, true);
+    const incoming = company.dots;
+    for (const dot of incoming) dot.sapper = company.id;
+    // Spread along the line among the army's own men, not bunched at one end of it.
+    const mixed = [], total = host.dots.length + incoming.length;
+    let next = 0;
+    for (let i = 0, k = 0; i < total; i++) {
+      if (next < incoming.length && (k >= host.dots.length || (i + 1) * incoming.length / total >= next + 1)) mixed.push(incoming[next++]); else mixed.push(host.dots[k++]);
+    }
+    host.dots = mixed;
+    host.sappers = (host.sappers || []).concat([{ id: company.id, name: company.name, men: incoming.length }]);
+    Object.assign(company, { dots: [], alive: false, inTrench: host.id, mergedInto: host.id, joinHost: null, order: null, entrenched: false, digging: false, dig: 0, leaving: 0, charge: null, firing: false, near: null, nearDist: Infinity });
+    sim.events.push({ t: sim.time, side: host.side, text: company.name + ' are in ' + host.name + "'s trench: its works go up " + C.ENG_WORKS_PACE + ' times faster', x: host.x, y: host.y });
+  }
+  // Take the engineers out of an army's trench: each company forms up again just behind the line with the men it has left.
+  function releaseEngineers(sim, host, quiet) {
+    if (!host || !hasSappers(host)) return false;
+    for (const entry of host.sappers) {
+      const company = anyArmy(sim, entry.id), men = host.dots.filter(dot => dot.sapper === entry.id);
+      host.dots = host.dots.filter(dot => dot.sapper !== entry.id);
+      if (!company) continue;
+      company.inTrench = null; company.mergedInto = null;
+      if (!men.length) { tallyLoss(sim, host.side, 'engineers'); sim.events.push({ t: sim.time, side: host.side, text: company.name + ' were all lost in ' + host.name + "'s trench", x: host.x, y: host.y }); continue; }
+      for (const dot of men) delete dot.sapper;
+      let x = clamp(host.x - Math.cos(host.facing) * 50, 30, C.W - 30), y = clamp(host.y - Math.sin(host.facing) * 50, 30, C.H - 30);
+      if (waterAt(sim, x, y)) { x = host.x; y = host.y; }
+      Object.assign(company, { alive: true, dots: men, x, y, heading: host.facing, facing: host.facing, mode: 'column', width: naturalWidth(men.length), depth: C.LINE_DEPTH, bend: null, pin: null,
+        order: null, withdraw: false, dig: 0, digging: false, entrenched: false, leaving: 0, charge: null, rout: null, near: null, nearDist: Infinity, nearPt: null, firing: false, body: [], trail: [] });
+      const trailLength = Math.ceil(men.length / C.COL_ABREAST) * C.COL_RANK + 20;
+      for (let back = trailLength; back > 0; back -= 5) company.trail.push({ x: x - Math.cos(host.facing) * back, y: y - Math.sin(host.facing) * back });
+      computeRanks(company); computeBody(company);
+      if (!quiet) sim.events.push({ t: sim.time, side: host.side, text: company.name + ' have come out of ' + host.name + "'s trench", x, y });
+    }
+    host.sappers = null;
+    return true;
+  }
+  // Each tick: companies on their way into a trench, and companies in a trench whose army is gone or has left it.
+  function updateGarrisons(sim) {
+    for (const company of sim.armies) {
+      if (!company.engineer) continue;
+      if (company.inTrench != null) {
+        const host = anyArmy(sim, company.inTrench);
+        if (!host || !host.alive) {
+          company.inTrench = null; company.mergedInto = null; tallyLoss(sim, company.side, 'engineers');
+          sim.events.push({ t: sim.time, side: company.side, text: company.name + ' were lost with ' + (host ? host.name : 'the army') + ' they were dug in with' });
+        }
+        continue;
+      }
+      if (!company.alive || company.joinHost == null) continue;
+      const host = anyArmy(sim, company.joinHost);
+      if (company.rout || company.job || !canHost(host, company.side)) { company.joinHost = null; continue; }
+      if (company.entrenched) { if (!(company.leaving > 0)) { entrench(sim, company); company.noAutoDig = true; } continue; }   // climb out of its own trench first
+      if (company.leaving > 0) continue;
+      if (company.digging) { company.digging = false; company.dig = 0; unTrench(company); }
+      const spot = joinSpot(sim, company, host);
+      if (dist(company.x, company.y, spot.point.x, spot.point.y) < C.ENG_JOIN_REACH) { enterTrench(sim, company, host); continue; }
+      if ((!company.order || dist(company.order.x, company.order.y, spot.x, spot.y) > 40) && sim.time - company.joinAt > 2) {
+        company.joinAt = sim.time;
+        orderMove(sim, company, spot.x, spot.y, false);
+        company.joinHost = host.id;              // (a march order drops joining: this one is the joining itself)
+      }
+    }
+    // An army that leaves its trench, runs, or is no longer holding it lets its engineers out.
+    for (const host of sim.armies) if (hasSappers(host) && host.alive && !canHost(host, host.side)) releaseEngineers(sim, host);
+    // How many of each company are still alive in the line (for the army's panel: the picture's dots carry no marks).
+    for (const host of sim.armies) if (hasSappers(host) && host.alive) for (const entry of host.sappers) entry.men = host.dots.reduce((count, dot) => count + (dot.sapper === entry.id ? 1 : 0), 0);
+  }

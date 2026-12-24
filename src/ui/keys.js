@@ -77,6 +77,8 @@
   $('engTrench').addEventListener('click', () => arm('trench'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
+  $('engJoin').addEventListener('click', () => arm('join'));
+  $('sappersOut').addEventListener('click', cmdReleaseEngineers);
   $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
@@ -165,6 +167,7 @@
     else if (k === 'j') arm('roadwork');
     else if (k === 'u') arm('trench');
     else if (k === 'y') arm('depot');
+    else if (k === 'k') { if (selectedEngineers().length && selectedEngineers().length === selectedArmies().length) arm('join'); else cmdReleaseEngineers(); }
     else if (k === 'f') fit();
     else if (k === 'l') toggleMute();
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }

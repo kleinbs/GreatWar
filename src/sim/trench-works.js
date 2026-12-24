@@ -3,6 +3,7 @@
   // 1 the trench itself, 2 barbed wire in front, 3 a reinforced trench (shelters better, wrecks slower), 4 bunkers against shells.
   // Shells and charges slow the work to a quarter. Wire cut by shells and charges is restrung at the same pace.
   // The works stay with the trench (sim.works keeps `trenchAge`), so whoever moves in later keeps them, all but wire strung the other way.
+  // (Brian 12-24) Engineers in a trench (their own, or an army's they have joined) do the work ENG_WORKS_PACE times faster.
   function trenchStage(trench) {
     if (trench.trenchAge == null) return trench.bunker ? 4 : trench.reinforced ? 3 : trench.wire > 0.03 ? 2 : 1;   // an enemy trench: only what can be seen of it
     return trench.trenchAge >= C.WORKS_BUNKER_AT ? 4 : trench.trenchAge >= C.WORKS_REINFORCED_AT ? 3 : trench.trenchAge >= C.WORKS_WIRE_AT ? 2 : 1;
@@ -15,8 +16,10 @@
   }
   const STAGE_NEWS = { 2: ' has strung barbed wire in front of its trench', 3: ' has reinforced its trench', 4: ' has built bunkers in its trench' };
   function improveTrench(sim, army, dt) {
-    if (!army.alive || !army.entrenched || army.parent || army.engineer || army.leaving > 0 || army.rout) return;
-    const before = trenchStage(army), pace = sim.time - (army.hitAt || -999) > C.TRENCH_REST ? 1 : C.WORKS_UNDER_FIRE;
+    if (!army.alive || !army.entrenched || army.parent || army.leaving > 0 || army.rout) return;
+    // (Brian 12-24) Engineers in the trench, their own or an army's they have joined, put the works up much faster.
+    const engineers = army.engineer || !!(army.sappers && army.sappers.length);
+    const before = trenchStage(army), pace = (sim.time - (army.hitAt || -999) > C.TRENCH_REST ? 1 : C.WORKS_UNDER_FIRE) * (engineers ? C.ENG_WORKS_PACE : 1);
     army.trenchAge = (army.trenchAge || 0) + dt * pace;
     const stage = trenchStage(army);
     if (stage >= 2 && (army.wire || 0) < 1) army.wire = Math.min(1, (army.wire || 0) + dt * pace / C.WIRE_STRING);

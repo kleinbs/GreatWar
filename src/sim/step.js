@@ -34,6 +34,7 @@
     updateGuns(sim, dt);
     updateConvoys(sim, dt);
     updateEngineers(sim, dt);
+    updateGarrisons(sim);
     updatePlanes(sim, dt);
     for (const army of living) if (army.alive) {
       if (army.suppression) { army.suppression *= Math.exp(-dt / C.SUPP_DECAY); if (army.suppression < 0.01) army.suppression = 0; }

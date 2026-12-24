@@ -254,7 +254,7 @@
     // an enemy one seen last time and now dead is sent once more as dead, so it leaves no "last seen" ghost.
     const shownNow = new Set(), deadUnit = unit => {
       const stub = { id: unit.id, side: unit.side, name: unit.name, alive: false, x: roundNumber(unit.x), y: roundNumber(unit.y) };
-      for (const key of ['mergedInto', 'parent', 'seat', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
+      for (const key of ['mergedInto', 'inTrench', 'parent', 'seat', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
       if (unit.dots) stub.dots = '';
       return stub;
     };
@@ -266,7 +266,7 @@
           else if (memory.shownEnemies.has(unit.id)) out.push(deadUnit(unit));
           continue;
         }
-        if (unit.side === side || over) { out.push(own(unit)); continue; }
+        if (unit.side === side || over) { memory.deadSince.delete(unit.id); out.push(own(unit)); continue; }   // (a company out of a trench again is alive again)
         if (!spotted.has(unit)) continue;
         const copy = copyKeys(unit, seenKeys, refs);
         if (packDots) {
@@ -281,6 +281,8 @@
       return out;
     };
     view.armies = listUnits(sim.armies, army => ownArmy(sim, army, refs), SEEN_ARMY_KEYS, true);
+    // A unit sent as dead (engineers gone into a trench) may come back: then all of it is sent again, nothing left out as unchanged.
+    for (const army of view.armies) if (!army.alive) { memory.sentFields.delete('a' + army.id); if (memory.packed) memory.packed.delete(army.id); }
     for (const army of view.armies) if (army.alive) sendPoints(memory, army);
     view.guns = listUnits(sim.guns, gun => ownUnit(gun, refs, OWN_GUN_SKIP), SEEN_GUN_KEYS, false);
     for (const gun of view.guns) { const battleGun = sim.guns.find(other => other.id === gun.id); if (battleGun && battleGun.side !== side && !over && storming(sim, battleGun)) gun.stormUntil = roundNumber(sim.time + 1); }

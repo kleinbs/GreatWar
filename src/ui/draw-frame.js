@@ -199,6 +199,19 @@
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
     drawJobPreview();
+    // (12-24) Engineers selected, hovering one of your armies in its trench: light it up, a right click (or a click with Join armed) sends them in.
+    if ((!armed || armed === 'join') && hover && !drag) {
+      const host = joinTarget(hover);
+      if (host && host.body && host.body.length > 1) {
+        const size = 1 / cam.scale;
+        ctx.strokeStyle = 'rgba(255,226,120,0.35)'; ctx.lineWidth = 16 * size; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.beginPath(); host.body.forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke(); ctx.lineCap = 'butt';
+        const label = Sim.closestOnLine(host, hover.x, hover.y), text = (armed ? 'Click' : 'Right click') + ': engineers join this trench';
+        ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(20,18,12,0.85)'; ctx.strokeText(text, label.x, label.y + 44 * size);
+        ctx.fillStyle = '#fff2b0'; ctx.fillText(text, label.x, label.y + 44 * size); ctx.textAlign = 'start';
+      }
+    }
     // Hovering an empty old trench with armies selected: light it up, a right click occupies it.
     updateOccupyCursor();
     if (!armed && hover && !drag) {

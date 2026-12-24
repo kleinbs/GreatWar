@@ -61,7 +61,8 @@
       if (share < 0.999) cutArmies++;
       const quota = Math.round(C.REINF_DOTS * (army.engineer ? C.ENG_DOTS / 300 : 1) * railBonus(sim, side) * share);
       const detached = detOf(sim, army);
-      const arriving = Math.min(quota, capOf(army) - army.dots.length - (detached ? detached.dots.length : 0));
+      const sappers = army.sappers ? army.dots.filter(dot => dot.sapper != null).length : 0;     // engineers in its trench do not take up its places
+      const arriving = Math.min(quota, capOf(army) - (army.dots.length - sappers) - (detached ? detached.dots.length : 0));
       if (arriving <= 0 || !army.supplyBest) continue;
       const path = supplyPath(sim, side, army.supplyBest);
       if (!path.length) continue;

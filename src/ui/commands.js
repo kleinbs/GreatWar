@@ -133,9 +133,10 @@
     fallback: 'Click an old trench, or any spot, for this army to fall back to and dig in when it is driven out or told to retreat · click the army itself to clear it · Esc cancels',
     draw: 'Drag along the map to draw the shape of the trench · Esc cancels',
     fire: 'Click an enemy army, an enemy battery or a spot on the map for the guns to shell · Esc cancels',
-    plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels'
+    plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels',
+    join: 'Click one of your armies in its trench: the engineers go in with it and its wire, reinforcing and bunkers go up ' + C.ENG_WORKS_PACE + ' times faster · Esc cancels'
   };
-  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
+  const ARM_TITLE = { join: 'JOIN A TRENCH', plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     const network = networkGame && $('end').hidden ? networkBanner() : null;     // a lost connection, a missing player, a pause (ui/lobby.js)
@@ -150,7 +151,7 @@
   }
   function arm(mode) {
     if (mode && mode !== 'plan' && !selectedArmies().length && !selectedGuns().length) mode = null;
-    if (mode && ENG_MODES[mode] && !selectedEngineers().length) mode = null;
+    if (mode && (ENG_MODES[mode] || mode === 'join') && !selectedEngineers().length) mode = null;
     if (armed === 'plan' && mode !== 'plan') planClear();
     if (mode === 'fire' && !selectedGuns().some(g => g.state === 'deployed' || g.state === 'setup')) mode = null;
     if (mode === armed) mode = null;                      // pressing the same button again cancels

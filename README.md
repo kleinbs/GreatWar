@@ -301,6 +301,12 @@ Bridge jobs are on the same key as roads: press `J`, then click a bridge to blow
 
 Hold `Shift` to queue jobs.
 
+**Engineers in a trench.** A company can go into one of your armies' trenches and hold it alongside the infantry: select the engineers and right click the army (or press `K`, then click it). They march up behind the line and step in; their men fight in the army's line but never go over the top. While they are in, the trench's works (barbed wire, then reinforcing, then bunkers) go up **four times faster**, so a fresh trench has its bunkers in a little over a minute instead of four and a half. Select the army and press **Engineers out** (`K`) to bring them back out; they form up just behind the line with the men they have left. They also come out by themselves when the army leaves its trench or breaks, and they are lost with it if it is wiped out. A company dug in on its own trench upgrades it four times faster too. The computer does the same: a company with nothing else to do goes into a front-line trench whose works are unfinished, and comes out when the bunkers are in.
+
+![Engineers selected and the mouse over an army's trench: the trench lights up with "Right click: engineers join this trench"](docs/screenshots/60-engineers-join.jpg)
+
+![The army's panel with the engineers in its trench: works going up four times faster, and the Engineers out button](docs/screenshots/61-engineers-in-trench.jpg)
+
 ![Engineers laying a road toward a cut-off army on the flank](docs/screenshots/9-road-to-a-flank.jpg)
 
 ![A wrecked depot, a broken road and a reserve trench being dug](docs/screenshots/11-depot-wrecked-road-broken.jpg)
@@ -418,6 +424,7 @@ This needs `python3`. The build also stamps the version from `src/VERSION` and t
 - `src/checks16/fronts-map.js . [seeds]`: what each front's maps hold (roads, towns, hills, forest and marsh), that a battle made with no front is the standard map and the Italian Front grows mountains, and that every nation stands on its own side of each front. `test.js` and `cross.js` take a front as their last argument (`node test.js aivai eastern`, `node cross.js western`).
 - `src/checks17/mountains.js . [seeds]`: the Italian Front's mountains. For each seed: a river down the valley, a pass for every road, cliffs 7 to 16% of the mountain ground and never on a road, the railway, a town or a depot, roads only over passes, and no open ground walled in by cliffs; then that a battery's route keeps to the roads off the valley floor, supply reach shrinks with height, and a ridge hides the ground behind it. `checks17/mountain-shots.js` takes the screenshots.
 - `src/checks18/blocked-orders.js . [orders]`: march-and-dig orders to a spot on a cliff or out in a river end at the cliff's foot or the bank, never with a column stuck at the edge.
+- `src/checks19/engineers-in-trench.js`: engineers sharing an army's trench. Joining, the men in the line, the store limit, works going up 4x faster, release, the army leaving its trench, the army wiped out with them, and engineers in their own trench; `node checks19/engineers-in-trench.js ai` plays two computer-against-computer matches, hands each side a company once the lines meet, and checks the computer puts it into a trench.
 - `src/fingerprint.js`: hashes the battle state for fixed seeds. Run it before and after a refactor; the output must not change.
 
 ```sh
@@ -450,6 +457,7 @@ node src/checks6/flank.js
 | `U`, then click or drag | Engineers: dig a reserve trench |
 | `C` | Machine gun crews for the selected army (120 points; they fire from its trench) |
 | `Y`, then click a depot | Engineers: wreck it, or repair it if wrecked |
+| `K`, then click one of your armies (or right click it) | Engineers: go into that army's trench (its works go up 4x faster); with that army selected, `K` brings them out |
 | `V` | General retreat (wrecks a depot the army was holding alone; so does being driven out) |
 | `Z`, then click | Set a fall-back line |
 | `Q` | Aircraft: leave the map for repairs |

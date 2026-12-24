@@ -16,6 +16,8 @@
       taken.add(key); company.ai.jobAt = sim.time; return true;
     };
     // Is the straight way from a company to a spot clear of known enemies?
+    // The way up to the back of an army's trench: clear of known enemies until the last stretch (the trench itself is in the firing line).
+    const wayBehind = (company, army) => { const x = army.x + back * 60, y = army.y; for (let k = 1; k <= 8; k++) { const px = company.x + (x - company.x) * k / 8, py = company.y + (y - company.y) * k / 8; if (Sim.dist(px, py, x, y) > 260 && !safe(px, py, 300)) return false; } return true; };
     const clearWay = (company, x, y) => { for (let k = 1; k <= 8; k++) { const px = company.x + (x - company.x) * k / 8, py = company.y + (y - company.y) * k / 8; if (!safe(px, py, 300)) return false; } return true; };
     // A road from the nearest point of our open network to a spot: the drag start and end, or null.
     const roadTo = (x, y, standOff) => {
@@ -35,9 +37,11 @@
       return { x: best.x, y: best.y, x2: endX, y2: endY };
     };
     const strengthNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
+    // (Brian 12-24) Companies in an army's trench come out once its works are finished (bunkers), to take on other work.
+    for (const army of mine) if (Sim.hasSappers(army) && army.entrenched && Sim.trenchStage(army) >= 4) sendOrder('releaseEngineers', army);
     for (const company of engineers) {
       // Caught in a fight at its work: give the job up and pull back out of rifle range, unless it is wrecking a depot.
-      if (!company.rout && !(company.job && (company.job.kind === 'wreck' || company.job.kind === 'fixBridge')) && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
+      if (!company.rout && company.joinHost == null && !(company.job && (company.job.kind === 'wreck' || company.job.kind === 'fixBridge')) && (company.firing || company.nearDist < C.FIRE + 20) && sim.time - (company.ai.pulledAt || -99) > 6) {
         company.ai.pulledAt = sim.time;
         if (company.entrenched) continue;                  // dug in: it holds its trench like any army
         sendOrder('cancelJob', company);
@@ -115,6 +119,16 @@
           if (!onRoad || onRoad.key !== 'l' + lane.id) continue;
           if (known(point.x, point.y) && safe(point.x, point.y, 420) && clearWay(company, point.x, point.y) && !Sim.breakNear(sim, point.x, point.y, C.BREAK_LEN)) { done = give(company, 'roadwork', point.x, point.y); if (done) break; }
         }
+      }
+      // 8. (Brian 12-24) A trench of ours in the firing line whose works are not finished: go into it, so they go up
+      // ENG_WORKS_PACE times faster. The nearest such trench that has no engineers in it yet, reached without walking into known enemies.
+      if (!done && !company.entrenched) {
+        const unfinished = mine.filter(army => army.entrenched && !army.parent && !army.engineer && !army.rout && !Sim.hasSappers(army) && Sim.trenchStage(army) < 4
+          && army.intel && army.intel.nearDist < 900 && !engineers.some(other => other !== company && other.joinHost === army.id))
+          .sort((p, q) => Sim.dist(company.x, company.y, p.x, p.y) - Sim.dist(company.x, company.y, q.x, q.y));
+        const host = unfinished.find(army => Sim.dist(company.x, company.y, army.x, army.y) < 1800 && wayBehind(company, army));
+        if (host && company.joinHost !== host.id && !Sim.cantJoin(sim, company, host) && sendOrder('joinTrench', company, { host: host.id })) { notes.jobAt = sim.time; done = true; }
+        else if (host && company.joinHost === host.id) done = true;
       }
       // Nothing to do: stand by a damaged battery that has pulled back to mend (engineers speed repairs up),
       // otherwise wait behind the middle of our line, out of harm's way.
