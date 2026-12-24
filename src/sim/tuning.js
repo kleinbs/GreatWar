@@ -308,6 +308,7 @@
     ARMOURED_SPEED: 35,        // along the track, a little faster than a marching column
     ARMOURED_RANGE: 280,       // its cannon's reach: short (a battery's is 1,200), just inside rifle range so troops can shoot back
     ARMOURED_MIN: 30,
+    ARMOURED_EDGE: 30,         // an armoured train stops to fight only once every car is this far onto the map
     ARMOURED_RELOAD: 4,        // seconds between shots
     ARMOURED_SCATTER: 18, ARMOURED_SCATTER_K: 0.06,   // fairly accurate at that range
     ARMOURED_STAY: 100,        // seconds of stopping to fight before it pulls back down the line

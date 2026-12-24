@@ -86,8 +86,12 @@
     for (const army of sim.armies) if (army.alive && army.side !== train.side) for (const point of army.body) if (dist(point.x, point.y, aheadX, aheadY) < 45) return true;
     return false;
   }
+  // (Brian 12-23) A train fires only from a gun wagon you can see: it does not stop to fight, or shoot, until all of
+  // it has run onto the map, and going back it stops shooting as each gun wagon leaves the map.
+  const wellOnMap = y => y > C.ARMOURED_EDGE && y < C.H - C.ARMOURED_EDGE;
   function moveArmouredTrain(sim, train, dt) {
-    const target = armouredTarget(sim, train);
+    const allOn = trainCars(sim, train).every(car => wellOnMap(car.y));
+    const target = train.state === 'leaving' || allOn ? armouredTarget(sim, train) : null;
     train.target = target;
     if (train.state !== 'leaving' && (train.stopped >= C.ARMOURED_STAY || train.hp < C.ARMOURED_HP * C.ARMOURED_FLEE)) {
       train.state = 'leaving'; train.dir = -train.dir; train.y += train.dir * CAR_GAP * (ARMOURED_CARS - 1);     // the rear car now leads
@@ -106,10 +110,13 @@
     if ((train.dir > 0 && rearY > C.H + 20) || (train.dir < 0 && rearY < -20)) train.gone = true;
     // The cannon: quick, short-ranged and fairly accurate.
     train.reload -= dt;
-    if (target && train.reload <= 0) {
-      const range = dist(train.x, train.y, target.x, target.y), scatter = C.ARMOURED_SCATTER + C.ARMOURED_SCATTER_K * range;
+    // The shot leaves from the nearer of its two gun wagons (the first and last cars) that is on the map.
+    const wagon = target && trainCars(sim, train).filter((car, k) => k !== 1 && wellOnMap(car.y))
+      .sort((first, second) => dist(first.x, first.y, target.x, target.y) - dist(second.x, second.y, target.x, target.y))[0];
+    if (wagon && train.reload <= 0) {
+      const range = dist(wagon.x, wagon.y, target.x, target.y), scatter = C.ARMOURED_SCATTER + C.ARMOURED_SCATTER_K * range;
       const x = clamp(target.x + gaussian(sim) * scatter, 0, C.W), y = clamp(target.y + gaussian(sim) * scatter, 0, C.H);
-      sim.shells.push({ side: train.side, from: 'train' + train.id, x0: train.x, y0: train.y, x, y, t0: sim.time, t1: sim.time + 0.3 + range / C.GUN_SHELL_SPEED });
+      sim.shells.push({ side: train.side, from: 'train' + train.id, x0: wagon.x, y0: wagon.y, x, y, t0: sim.time, t1: sim.time + 0.3 + range / C.GUN_SHELL_SPEED });
       train.reload = C.ARMOURED_RELOAD; train.shotAt = sim.time; train.aimAt = { x: target.x, y: target.y };
     }
   }
