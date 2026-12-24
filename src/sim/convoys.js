@@ -14,7 +14,33 @@
     // Up the roads that reach the battery, side roads included, then across country to it.
     const roadPath = supplyPath(sim, gun.side, supply.best), start = roadPath[0], end = roadPath[roadPath.length - 1];
     const path = roadPath.slice(1).concat(route(sim, end.x, end.y, gun.x, gun.y));
+    // (Brian 12-24) The slower the last stretch, the longer the wagons take to come and go, so the next convoy leaves later.
+    const trip = convoyTrip(sim, [start].concat(path, [{ x: gun.x, y: gun.y }]));
+    const gap = Math.min(C.CONVOY_GAP_MAX, C.CONVOY_EVERY + C.CONVOY_SLOW_WAIT * Math.max(0, trip.time - trip.roadTime));
+    gun.convoyAt = sim.time + gap; gun.convoyGap = gap; gun.convoyOpen = trip.open; gun.convoyTrack = trip.track;
     sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: start.x, y: start.y, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path, cell: -1, t0: sim.time });
+  }
+  // (Brian 12-24) How fast wagons go here, as a share of CONVOY_SPEED: a road is quickest, a worn dirt track next, and open ground
+  // slowest of all (hills, forest, marsh and streams slow them further, as they slow everything).
+  function trackWorn(sim, x, y) { const wear = trackWear(sim, x, y); return wear < C.TRACK_WEAR ? 0 : Math.min(1, 0.5 + 0.5 * (wear - C.TRACK_WEAR) / (C.TRACK_FULL - C.TRACK_WEAR)); }
+  function convoyPace(sim, x, y, dirX, dirY) {
+    if (onRoad(sim, x, y)) return C.ROAD_SPEED;
+    const ground = paceAt(sim, x, y, dirX, dirY, true) / trackPace(sim, x, y);
+    return ground * (C.CONVOY_OPEN_PACE + (C.CONVOY_TRACK_PACE - C.CONVOY_OPEN_PACE) * trackWorn(sim, x, y));
+  }
+  // A convoy's trip along a path: seconds it takes, seconds it would take all by road, and how far it goes over open ground and along tracks.
+  function convoyTrip(sim, points) {
+    let time = 0, roadTime = 0, open = 0, track = 0;
+    for (let k = 1; k < points.length; k++) {
+      const from = points[k - 1], to = points[k], length = dist(from.x, from.y, to.x, to.y); if (length < 1) continue;
+      const dirX = (to.x - from.x) / length, dirY = (to.y - from.y) / length, steps = Math.ceil(length / 30), piece = length / steps;
+      for (let s = 0; s < steps; s++) {
+        const x = from.x + dirX * piece * (s + 0.5), y = from.y + dirY * piece * (s + 0.5), pace = convoyPace(sim, x, y, dirX, dirY);
+        time += piece / (C.CONVOY_SPEED * pace); roadTime += piece / (C.CONVOY_SPEED * C.ROAD_SPEED);
+        if (!onRoad(sim, x, y)) { if (trackWorn(sim, x, y) > 0) track += piece; else open += piece; }
+      }
+    }
+    return { time, roadTime, open, track };
   }
   function updateConvoys(sim, dt) {
     const track = sim.track;
@@ -33,7 +59,8 @@
       if (length < 8 && convoy.path && convoy.path.length) { convoy.path.shift(); waypoint = convoy.path.length ? convoy.path[0] : gun; dx = waypoint.x - convoy.x; dy = waypoint.y - convoy.y; length = Math.hypot(dx, dy); }
       if (dist(convoy.x, convoy.y, gun.x, gun.y) < 22) { gun.ammo = Math.min(C.GUN_AMMO, gun.ammo + convoy.load); gun.lastConvoy = sim.time; sim.convoys.splice(i, 1); continue; }
       if (length < 1) { convoy.path = []; continue; }
-      const dirX = dx / length, dirY = dy / length, step = C.CONVOY_SPEED * paceAt(sim, convoy.x, convoy.y, dirX, dirY, true) * dt;
+      const dirX = dx / length, dirY = dy / length, pace = convoyPace(sim, convoy.x, convoy.y, dirX, dirY), step = C.CONVOY_SPEED * pace * dt;
+      convoy.open = !onRoad(sim, convoy.x, convoy.y) && !trackWorn(sim, convoy.x, convoy.y);   // crawling over open ground: easy prey from the air
       convoy.x += dirX * Math.min(step, length); convoy.y += dirY * Math.min(step, length); convoy.heading = Math.atan2(dirY, dirX);
       // Wear the ground: every square entered off the roads gets a little more worn.
       const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), squareHere = row * track.nx + col;

@@ -35,7 +35,7 @@
     if (plane.state !== 'air') return null;
     let best = null, bestDist = Infinity;
     for (const column of columns[1 - plane.side]) {
-      if (dist(column.x, column.y, plane.order.x, plane.order.y) > C.ORBIT * C.STRAFE_HUNT) continue;
+      if (dist(column.x, column.y, plane.order.x, plane.order.y) > C.ORBIT * (column.convoy && column.convoy.open ? C.STRAFE_OPEN_HUNT : C.STRAFE_HUNT)) continue;   // (Brian 12-24) a convoy crawling over open ground is spotted from farther
       const sight = sim.sight && sim.sight[plane.side]; if (sight && !seen(sight, column.x, column.y)) continue;
       const d = dist(plane.x, plane.y, column.x, column.y); if (d < bestDist) { bestDist = d; best = column; }
     }
@@ -54,7 +54,7 @@
     if (!hitColumn) return;
     plane.firing = true; plane.firingAt = null; plane.strafing = sim.time; plane.strafeAt = { x: hitColumn.x, y: hitColumn.y };
     if (hitColumn.convoy) {
-      const convoy = hitColumn.convoy; convoy.load -= rates.shells * dt; convoy.strafed = sim.time;
+      const convoy = hitColumn.convoy; convoy.load -= rates.shells * (convoy.open ? C.CONVOY_OPEN_STRAFE : 1) * dt; convoy.strafed = sim.time;
       if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); tallyLoss(sim, convoy.side, 'convoys'); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
     } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side, { unit: plane, kind: 'plane' }); }
     else {

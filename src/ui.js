@@ -2382,11 +2382,17 @@
     return (gun.aim ? ' · ordered to shell ' : ' · shelling ') + name;
   }
   const REPAIR_TEXT = { resting: '<b>crews repairing</b>', firing: 'repairing slowly while it fires', engineers: '<b>engineers repairing</b> (3x)', 'under fire': 'repairs start ' + C.GUN_REPAIR_QUIET + ' s after it is last hit', 'no supply': '<span class="warn">no repairs: supply cut</span>' };
+  // (Brian 12-24) How quickly its shells come up: wagons crawl over open ground, go better on a worn track, best by road.
+  function convoyPaceText(gun) {
+    if (!gun.convoyGap || gun.convoyGap < C.CONVOY_EVERY + 2) return '';
+    const share = Math.round(C.CONVOY_EVERY / gun.convoyGap * 100), how = gun.convoyOpen > 20 ? 'the last ' + Math.round(gun.convoyOpen) + ' over open ground' : 'along a dirt track';
+    return ' · <span class="warn">shells coming up slowly (' + share + '% of the road rate, ' + how + '): a road to it would help</span>';
+  }
   function gunPanel(gun, foe) {
     $('pTitle').textContent = (foe ? 'Enemy ' : '') + gun.name;
     $('pBody').innerHTML = 'Artillery · health <b>' + Math.ceil(gun.hp) + '</b> / ' + C.GUN_HP + (gun.hp < C.GUN_HP ? ' (fires ' + Math.round(C.GUN_RELOAD / Sim.gunReload(gun) * 100) + '% as fast)' : '') + (gun.hp < C.GUN_HP && gun.repair ? ' · ' + REPAIR_TEXT[gun.repair] : '') + ' · ' + gunState(gun) + gunTargetText(gun) +
       (foe ? '' : ' · shells <b>' + Math.floor(gun.ammo) + '</b> / ' + C.GUN_AMMO + (gun.supply < 1 ? ' · <span class="warn">' + (gun.supply === 0 ? 'no shells getting through: supply roads cut' : 'supply roads partly cut') + '</span>' : '') +
-        (gun.ammo < 1 ? ' · <span class="warn">out of shells</span>' : '') + (foe ? '' : (count => count ? ' · ' + count + ' shell ' + (count === 1 ? 'convoy' : 'convoys') + ' on the way' : '')(sim.convoys.filter(convoy => convoy.gun === gun.id).length)) +
+        (gun.ammo < 1 ? ' · <span class="warn">out of shells</span>' : '') + convoyPaceText(gun) + (foe ? '' : (count => count ? ' · ' + count + ' shell ' + (count === 1 ? 'convoy' : 'convoys') + ' on the way' : '')(sim.convoys.filter(convoy => convoy.gun === gun.id).length)) +
         (gun.state === 'deployed' ? ' · ranging in ' + Math.round(Math.min(1, gun.laid / C.GUN_ZERO_TIME) * 100) + '%' : '')) +
       (gun.underFire ? ' · <span class="warn">under rifle fire</span>' : sim.time - (gun.shelled || -99) < 5 ? ' · <span class="warn">under shellfire</span>' : '') +
       (foe ? '' : ' · range ' + C.GUN_MIN + ' to ' + C.GUN_RANGE + ((reach => reach > C.GUN_RANGE + 20 ? ' (up to ' + reach + ' at targets below it on this hill)' : '')(Math.round(Sim.gunRange(sim, gun, -9999, -9999)))));

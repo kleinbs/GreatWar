@@ -157,6 +157,15 @@
     TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
     TRACK_FULL: 20,            // ... and this many make it a well-worn track
     TRACK_SPEED: 1.2,          // anything moving along a worn track goes this much faster (roads 1.6)
+    // (Brian 12-24) Wagons are slow off the roads. Their pace, as a share of CONVOY_SPEED (a road is ROAD_SPEED, 1.6):
+    CONVOY_OPEN_PACE: 0.5,     // over open ground with no track (guess)
+    CONVOY_TRACK_PACE: 1.1,    // along a well-worn dirt track: faster than open ground, slower than a road (guess)
+    CONVOY_SLOW_WAIT: 2,       // every second a convoy loses off the road (against the same trip all by road) holds the next one back this long: out and back (guess)
+    CONVOY_GAP_MAX: 120,       // ... but convoys still leave at least this often, in seconds (guess)
+    CONVOY_OPEN_STRAFE: 2,     // a convoy crawling over open ground loses shells to strafing this many times as fast (guess)
+    STRAFE_OPEN_HUNT: 3,       // ... and aircraft go after one within this many orbit radii of where they were sent (others STRAFE_HUNT) (guess)
+    AI_GUN_ROAD_AFTER: 90,     // the computer has its engineers lay a road to a battery that has stood deployed this long, in seconds (guess)
+    AI_GUN_ROAD_FAR: 160,      // ... when the nearest open road is farther from it than this (guess)
 
     // The store. Prices in points (a point for every 10 enemy troops killed). First guesses.
     COST_ARMY: 600,            // a replacement army of 3,000 troops
@@ -472,6 +481,16 @@
     AI_PLUG_TIME: 150,         // seconds a reserve may take to reach a gap before it thinks again
     AI_FLANK_ODDS: 0.8,        // going round the open end of a trench, this share of the defenders' numbers is enough
     AI_FLANK_CHARGE: 1.0,      // ... and once beside or behind it, a charge needs this many men per defender
+    // (Brian 12-24) A computer trench hit from the flank or rear swings round to face it, or falls back. Guesses.
+    AI_SIDE_HIT_AFTER: 4,      // seconds of fire from the side or behind before it reacts
+    AI_SIDE_HIT_WAIT: 45,      // and then not again for this long (a swung trench takes a few seconds to re-dig)
+    AI_SIDE_HIT_MEN: 0.2,      // enemies on the flank with fewer men than this share of the army's own are not worth moving for
+    AI_SWING_TURN: 80,         // degrees: the furthest it swings its trench in one go (a reshape may not turn its back)
+    AI_SWING_GAIN: 0.35,       // a swing is only worth it if this share of the danger, or less, is still on the flank afterwards
+    AI_SWING_BACK: 80,         // one of the lines tried is set back this far from the old one
+    AI_FALLBACK_CLEAR: 120,    // falling back, it digs in at least rifle range plus this from every enemy it can see
+    AI_FALLBACK_PATH: 150,     // ... by a way that never comes closer than this to one
+    AI_FALLBACK_TIME: 120,     // seconds it gives itself to get there before it thinks again
     ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
     PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
     PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close

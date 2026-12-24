@@ -165,6 +165,15 @@ const Sim = (() => {
     TRACK_WEAR: 8,             // convoys passing a square this many times wear a dirt track into it
     TRACK_FULL: 20,            // ... and this many make it a well-worn track
     TRACK_SPEED: 1.2,          // anything moving along a worn track goes this much faster (roads 1.6)
+    // (Brian 12-24) Wagons are slow off the roads. Their pace, as a share of CONVOY_SPEED (a road is ROAD_SPEED, 1.6):
+    CONVOY_OPEN_PACE: 0.5,     // over open ground with no track (guess)
+    CONVOY_TRACK_PACE: 1.1,    // along a well-worn dirt track: faster than open ground, slower than a road (guess)
+    CONVOY_SLOW_WAIT: 2,       // every second a convoy loses off the road (against the same trip all by road) holds the next one back this long: out and back (guess)
+    CONVOY_GAP_MAX: 120,       // ... but convoys still leave at least this often, in seconds (guess)
+    CONVOY_OPEN_STRAFE: 2,     // a convoy crawling over open ground loses shells to strafing this many times as fast (guess)
+    STRAFE_OPEN_HUNT: 3,       // ... and aircraft go after one within this many orbit radii of where they were sent (others STRAFE_HUNT) (guess)
+    AI_GUN_ROAD_AFTER: 90,     // the computer has its engineers lay a road to a battery that has stood deployed this long, in seconds (guess)
+    AI_GUN_ROAD_FAR: 160,      // ... when the nearest open road is farther from it than this (guess)
 
     // The store. Prices in points (a point for every 10 enemy troops killed). First guesses.
     COST_ARMY: 600,            // a replacement army of 3,000 troops
@@ -480,6 +489,16 @@ const Sim = (() => {
     AI_PLUG_TIME: 150,         // seconds a reserve may take to reach a gap before it thinks again
     AI_FLANK_ODDS: 0.8,        // going round the open end of a trench, this share of the defenders' numbers is enough
     AI_FLANK_CHARGE: 1.0,      // ... and once beside or behind it, a charge needs this many men per defender
+    // (Brian 12-24) A computer trench hit from the flank or rear swings round to face it, or falls back. Guesses.
+    AI_SIDE_HIT_AFTER: 4,      // seconds of fire from the side or behind before it reacts
+    AI_SIDE_HIT_WAIT: 45,      // and then not again for this long (a swung trench takes a few seconds to re-dig)
+    AI_SIDE_HIT_MEN: 0.2,      // enemies on the flank with fewer men than this share of the army's own are not worth moving for
+    AI_SWING_TURN: 80,         // degrees: the furthest it swings its trench in one go (a reshape may not turn its back)
+    AI_SWING_GAIN: 0.35,       // a swing is only worth it if this share of the danger, or less, is still on the flank afterwards
+    AI_SWING_BACK: 80,         // one of the lines tried is set back this far from the old one
+    AI_FALLBACK_CLEAR: 120,    // falling back, it digs in at least rifle range plus this from every enemy it can see
+    AI_FALLBACK_PATH: 150,     // ... by a way that never comes closer than this to one
+    AI_FALLBACK_TIME: 120,     // seconds it gives itself to get there before it thinks again
     ENG_PONTOON: 150,          // seconds to float a pontoon bridge (longer than a repair, Brian)
     PONTOON_GAP: 120,          // no pontoon bridge this close to another bridge
     PONTOON_TRACK: 500,        // a new pontoon gets a track from each bank to a road this close
@@ -4845,7 +4864,33 @@ const Sim = (() => {
     // Up the roads that reach the battery, side roads included, then across country to it.
     const roadPath = supplyPath(sim, gun.side, supply.best), start = roadPath[0], end = roadPath[roadPath.length - 1];
     const path = roadPath.slice(1).concat(route(sim, end.x, end.y, gun.x, gun.y));
+    // (Brian 12-24) The slower the last stretch, the longer the wagons take to come and go, so the next convoy leaves later.
+    const trip = convoyTrip(sim, [start].concat(path, [{ x: gun.x, y: gun.y }]));
+    const gap = Math.min(C.CONVOY_GAP_MAX, C.CONVOY_EVERY + C.CONVOY_SLOW_WAIT * Math.max(0, trip.time - trip.roadTime));
+    gun.convoyAt = sim.time + gap; gun.convoyGap = gap; gun.convoyOpen = trip.open; gun.convoyTrack = trip.track;
     sim.convoys.push({ id: sim.nextId++, side: gun.side, gun: gun.id, gunName: gun.name, x: start.x, y: start.y, heading: gun.side === 0 ? 0 : Math.PI, load, to: { x: gun.x, y: gun.y }, path, cell: -1, t0: sim.time });
+  }
+  // (Brian 12-24) How fast wagons go here, as a share of CONVOY_SPEED: a road is quickest, a worn dirt track next, and open ground
+  // slowest of all (hills, forest, marsh and streams slow them further, as they slow everything).
+  function trackWorn(sim, x, y) { const wear = trackWear(sim, x, y); return wear < C.TRACK_WEAR ? 0 : Math.min(1, 0.5 + 0.5 * (wear - C.TRACK_WEAR) / (C.TRACK_FULL - C.TRACK_WEAR)); }
+  function convoyPace(sim, x, y, dirX, dirY) {
+    if (onRoad(sim, x, y)) return C.ROAD_SPEED;
+    const ground = paceAt(sim, x, y, dirX, dirY, true) / trackPace(sim, x, y);
+    return ground * (C.CONVOY_OPEN_PACE + (C.CONVOY_TRACK_PACE - C.CONVOY_OPEN_PACE) * trackWorn(sim, x, y));
+  }
+  // A convoy's trip along a path: seconds it takes, seconds it would take all by road, and how far it goes over open ground and along tracks.
+  function convoyTrip(sim, points) {
+    let time = 0, roadTime = 0, open = 0, track = 0;
+    for (let k = 1; k < points.length; k++) {
+      const from = points[k - 1], to = points[k], length = dist(from.x, from.y, to.x, to.y); if (length < 1) continue;
+      const dirX = (to.x - from.x) / length, dirY = (to.y - from.y) / length, steps = Math.ceil(length / 30), piece = length / steps;
+      for (let s = 0; s < steps; s++) {
+        const x = from.x + dirX * piece * (s + 0.5), y = from.y + dirY * piece * (s + 0.5), pace = convoyPace(sim, x, y, dirX, dirY);
+        time += piece / (C.CONVOY_SPEED * pace); roadTime += piece / (C.CONVOY_SPEED * C.ROAD_SPEED);
+        if (!onRoad(sim, x, y)) { if (trackWorn(sim, x, y) > 0) track += piece; else open += piece; }
+      }
+    }
+    return { time, roadTime, open, track };
   }
   function updateConvoys(sim, dt) {
     const track = sim.track;
@@ -4864,7 +4909,8 @@ const Sim = (() => {
       if (length < 8 && convoy.path && convoy.path.length) { convoy.path.shift(); waypoint = convoy.path.length ? convoy.path[0] : gun; dx = waypoint.x - convoy.x; dy = waypoint.y - convoy.y; length = Math.hypot(dx, dy); }
       if (dist(convoy.x, convoy.y, gun.x, gun.y) < 22) { gun.ammo = Math.min(C.GUN_AMMO, gun.ammo + convoy.load); gun.lastConvoy = sim.time; sim.convoys.splice(i, 1); continue; }
       if (length < 1) { convoy.path = []; continue; }
-      const dirX = dx / length, dirY = dy / length, step = C.CONVOY_SPEED * paceAt(sim, convoy.x, convoy.y, dirX, dirY, true) * dt;
+      const dirX = dx / length, dirY = dy / length, pace = convoyPace(sim, convoy.x, convoy.y, dirX, dirY), step = C.CONVOY_SPEED * pace * dt;
+      convoy.open = !onRoad(sim, convoy.x, convoy.y) && !trackWorn(sim, convoy.x, convoy.y);   // crawling over open ground: easy prey from the air
       convoy.x += dirX * Math.min(step, length); convoy.y += dirY * Math.min(step, length); convoy.heading = Math.atan2(dirY, dirX);
       // Wear the ground: every square entered off the roads gets a little more worn.
       const col = Math.floor(convoy.x / track.st), row = Math.floor(convoy.y / track.st), squareHere = row * track.nx + col;
@@ -5990,7 +6036,7 @@ const Sim = (() => {
     if (plane.state !== 'air') return null;
     let best = null, bestDist = Infinity;
     for (const column of columns[1 - plane.side]) {
-      if (dist(column.x, column.y, plane.order.x, plane.order.y) > C.ORBIT * C.STRAFE_HUNT) continue;
+      if (dist(column.x, column.y, plane.order.x, plane.order.y) > C.ORBIT * (column.convoy && column.convoy.open ? C.STRAFE_OPEN_HUNT : C.STRAFE_HUNT)) continue;   // (Brian 12-24) a convoy crawling over open ground is spotted from farther
       const sight = sim.sight && sim.sight[plane.side]; if (sight && !seen(sight, column.x, column.y)) continue;
       const d = dist(plane.x, plane.y, column.x, column.y); if (d < bestDist) { bestDist = d; best = column; }
     }
@@ -6009,7 +6055,7 @@ const Sim = (() => {
     if (!hitColumn) return;
     plane.firing = true; plane.firingAt = null; plane.strafing = sim.time; plane.strafeAt = { x: hitColumn.x, y: hitColumn.y };
     if (hitColumn.convoy) {
-      const convoy = hitColumn.convoy; convoy.load -= rates.shells * dt; convoy.strafed = sim.time;
+      const convoy = hitColumn.convoy; convoy.load -= rates.shells * (convoy.open ? C.CONVOY_OPEN_STRAFE : 1) * dt; convoy.strafed = sim.time;
       if (convoy.load < 1 && sim.convoys.includes(convoy)) { sim.convoys.splice(sim.convoys.indexOf(convoy), 1); tallyLoss(sim, convoy.side, 'convoys'); sim.events.push({ t: sim.time, side: convoy.side, text: 'shell convoy for ' + convoy.gunName + ' has been shot up from the air and lost', x: convoy.x, y: convoy.y }); }
     } else if (hitColumn.train) { if (hitColumn.train.alive) hurtTrain(sim, hitColumn.train, rates.train * dt, plane.side, { unit: plane, kind: 'plane' }); }
     else {

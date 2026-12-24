@@ -53,6 +53,8 @@
     // and fog as the player's. Its own trenches under concentrated fire get bunkers and counter-battery fire.
     offensive(ai, holding, foes, stalemate);
     defend(ai, mine);
+    // (Brian 12-24) A trench hit from the flank or rear swings round to face it, or falls back to a safer spot.
+    flankGuard(ai, mine, foes, elapsed);
     // (Brian 12-17) Keep the line closed: reserves go to any gap or open flank with the enemy about, valuable ground or not.
     plugGaps(ai, mine, foes);
     const front = frontArmies(mine);
@@ -76,6 +78,7 @@
       if (army.charge) { anyEngaged = true; continue; }
       if (notes.raid && raidStep(ai, army)) continue;
       if (notes.peakWant != null && peakGo(ai, army)) continue;
+      if (notes.shift && shiftStep(ai, army)) continue;
       if (notes.plug && plugStep(ai, army)) continue;
 
       if (army.entrenched) {
