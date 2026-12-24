@@ -23,7 +23,7 @@
       if (waterAt(sim, x, y) && !inStream(sim, x, y)) return true;   // a river is a river; a stream may run through a marsh
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.MARSH_CLEAR) return true;   // roads cross on causeways
       for (const lane of sim.lanes || []) for (const point of lane.pts) if (Math.abs(x - point.x) < C.MARSH_CLEAR && Math.abs(y - point.y) < C.MARSH_CLEAR) return true;
-      if (sim.rail && Math.abs(x - railX(sim, y)) < C.MARSH_CLEAR) return true;
+      if (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.MARSH_CLEAR) return true;
       for (const place of sim.towns || []) if (dist(x, y, place.x, place.y) < C.MARSH_CLEAR + (place.city ? C.CITY_RADIUS + 40 : 130)) return true;
       for (const place of sim.depots || []) if (dist(x, y, place.x, place.y) < C.MARSH_CLEAR + 40) return true;
       return false;

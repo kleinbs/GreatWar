@@ -93,7 +93,7 @@
     const candidates = [];
     const clearOf = (x, y) => {
       for (const road of sim.roads) if (Math.abs(y - roadY(road, x)) < C.CLIFF_CLEAR) return false;
-      if (sim.rail && Math.abs(x - railX(sim, y)) < C.CLIFF_CLEAR) return false;
+      if (hasRail(sim) && Math.abs(x - railX(sim, y)) < C.CLIFF_CLEAR) return false;
       for (const pass of sim.passes) if (Math.abs(y - pass.y) < pass.width * 0.9 && Math.abs(x - pass.x) < C.RIDGE_WIDTH * 2) return false;
       for (const place of (sim.towns || []).concat(sim.depots || [])) if (dist(x, y, place.x, place.y) < (place.city ? C.CITY_RADIUS + 60 : 160)) return false;
       return true;

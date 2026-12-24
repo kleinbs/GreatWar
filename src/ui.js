@@ -1067,6 +1067,7 @@
   // FILE ui/rail-towns.js : drawing the railway, trains, depots and towns.
   /* ---------- the railway, its trains and the towns ---------- */
   function drawRail() {
+    if (!Sim.hasRail(sim)) return;                       // (Brian 12-24) not every map has a railway
     const points = sim.rail.pts, onePixel = 1 / cam.scale;
     ctx.lineCap = 'butt';
     ctx.beginPath(); points.forEach((point, i) => i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
@@ -2316,7 +2317,7 @@
     const myTowns = sim.towns.filter(town => Sim.holderOf(town) === mySide && !town.city).length, myCity = sim.towns.find(town => Sim.holderOf(town) === mySide && town.city);
     const townPay = sim.towns.reduce((total, town) => total + (Sim.holderOf(town) === mySide ? Sim.townPoints(town) : 0), 0);
     const held = sim.depots.filter(depot => Sim.holderOf(depot) === mySide).length, paying = sim.rail.held[mySide] ? sim.rail.held[mySide].depots : 0;
-    $('supply').textContent += (' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
+    $('supply').textContent += (!sim.depots.length ? '' : ' · rail depots ' + held + ' of ' + sim.depots.length + (held ? (paying === held ? '' : ', ' + paying + ' paying') + (paying ? ': supplies +' + Math.round(paying * C.RAIL_PER_DEPOT * 100) + '%' : '') : '')) + (townPay ? ' · ' + [myCity ? 'the city' : '', myTowns ? myTowns + (myTowns === 1 ? ' town' : ' towns') : ''].filter(Boolean).join(' and ') + ' (+' + townPay + ' points a convoy)' : '');
     // (12-19) Summits held, on the Isonzo.
     if (sim.peaks && sim.peaks.length) { const peaksHeld = sim.peaks.filter(peak => Sim.holderOf(peak) === mySide).length; $('supply').textContent += ' · summits ' + peaksHeld + ' of ' + sim.peaks.length + (peaksHeld ? ' (+' + peaksHeld * C.SUMMIT_POINTS + ' points a convoy, guns spotted below them)' : ''); }
     $('supply').classList.toggle('warn', shortOf > 0);
@@ -3268,7 +3269,32 @@
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('wheel', e => { e.preventDefault(); const p = pointerPos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  // Scrolling. A notched mouse wheel zooms. A touch surface (a Magic Mouse, a trackpad) sends smooth scrolls in
+  // any direction: those pan the map, and a trackpad pinch (which the browser sends as Ctrl + scroll) or
+  // Ctrl / Cmd + swipe zooms. A wheel notch moves 120 'wheelDelta' units a step; a touch scroll reports
+  // wheelDelta as exactly -3 x its pixel delta (Chrome, Safari, Edge). Once a scroll is seen as a touch,
+  // the rest of that gesture (its coasting tail included) is treated the same.
+  let touchScrollUntil = 0;
+  function isTouchScroll(e) {
+    const now = performance.now();
+    let touch;
+    if (e.deltaX !== 0) touch = true;                                          // sideways: only a touch surface does that
+    else if (e.deltaMode !== 0) touch = false;                                 // whole lines or pages: a wheel (Firefox)
+    else if (e.wheelDeltaY) touch = e.wheelDeltaY === -3 * e.deltaY && Math.abs(e.wheelDeltaY) % 120 !== 0;
+    else touch = !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 50;       // no wheelDelta: small or fractional steps
+    if (touch) touchScrollUntil = now + 250;
+    return touch || now < touchScrollUntil;
+  }
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const p = pointerPos(e);
+    const lineScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewHeight : 1;
+    const dx = e.deltaX * lineScale, dy = e.deltaY * lineScale;
+    if (e.ctrlKey || e.metaKey) { zoomAt(p.x, p.y, Math.exp(-dy * 0.01)); return; }     // pinch, or Ctrl / Cmd + swipe
+    if (isTouchScroll(e)) { cam.x += dx / cam.scale; cam.y += dy / cam.scale; clampCam(); return; }
+    // A wheel notch zooms by the same step whatever the browser reports as pixels (100 on Windows, 4 on a Mac).
+    zoomAt(p.x, p.y, e.wheelDeltaY && e.deltaMode === 0 ? Math.exp(e.wheelDeltaY * 0.00125) : Math.exp(-dy * 0.0015));
+  }, { passive: false });
 
   // FILE ui/mobile.js : controls for phones and touch screens: the Units drawer, the Queue button (a sticky Shift)
   // and the More menu that holds the header buttons a phone has no room for.

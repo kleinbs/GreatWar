@@ -1,6 +1,7 @@
   // FILE ui/rail-towns.js : drawing the railway, trains, depots and towns.
   /* ---------- the railway, its trains and the towns ---------- */
   function drawRail() {
+    if (!Sim.hasRail(sim)) return;                       // (Brian 12-24) not every map has a railway
     const points = sim.rail.pts, onePixel = 1 / cam.scale;
     ctx.lineCap = 'butt';
     ctx.beginPath(); points.forEach((point, i) => i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));

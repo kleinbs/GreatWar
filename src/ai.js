@@ -258,6 +258,65 @@ const AI = (() => {
     if (!army.order || Sim.dist(army.order.x, army.order.y, peak.x, peak.y) > 120) sendOrder('orderMove', army, { x: peak.x, y: peak.y, digIn: true });
     return true;
   }
+  // (Brian 12-24, watching the computers on the Isonzo: "no one is even contesting the crossing... the computer should at
+  // least be trying to get a foothold on the other side of the river") pickBridge only looks at bridges for an army
+  // marching in column, and by the time the armies are dug in along the valley none is, so a crossing nobody stood on
+  // was left alone for the rest of the battle. Like the summits, every 15 s each standing bridge it knows of is looked at:
+  //  - neither end held by us, and no enemy known to be sitting at our end: the nearest free army goes and digs in there;
+  //  - our end held and no enemy known within AI_BRIDGEHEAD_CLEAR of the far end, nor more of them about it than
+  //    AI_BRIDGEHEAD_ODDS x the army's men: a second army goes over and digs in on the far bank, a bridgehead.
+  // A far end the enemy is dug in at is left to the planned offensives, which favour a trench on a bridge as a target.
+  // Our end of a bridge is part of the front, so holding it ties no army down; across the river, at most a quarter of
+  // the armies are out in bridgeheads (or on their way over) at once. Fog as ever: it goes by what it knows.
+  function bridgeStep(ai, mine, foes, front) {
+    const sim = ai.sim, crossings = Sim.crossings(sim); if (!crossings.length || sim.time < (ai.nextBridgeStep || 0)) return;
+    ai.nextBridgeStep = sim.time + 15;
+    const middle = mine.reduce((sum, army) => ({ x: sum.x + army.x / mine.length, y: sum.y + army.y / mine.length }), { x: 0, y: 0 });
+    const menNear = (list, x, y, reach) => list.reduce((men, unit) => men + (Sim.dist(unit.x, unit.y, x, y) < reach ? unit.dots.length : 0), 0);
+    const atSpot = (army, spot) => (army.entrenched || army.digging || army.ai.bridgeWant != null) && army.body.some(point => Sim.dist(point.x, point.y, spot.x, spot.y) < C.AI_BRIDGE_AT);
+    for (const bridge of crossings) {
+      if (!bridge.known[ai.side]) continue;                                       // one it believes blown is for its engineers
+      if (mine.some(friend => friend.ai.bridgeWant && friend.ai.bridgeWant.id === bridge.id)) continue;   // one already on its way
+      // The two ends, ours (the one nearer the middle of our armies) first.
+      const spots = bridgeEnds(bridge).sort((first, second) => Sim.dist(first.x, first.y, middle.x, middle.y) - Sim.dist(second.x, second.y, middle.x, middle.y));
+      const [near, far] = spots;
+      const heldNear = mine.some(friend => atSpot(friend, near)), heldFar = mine.some(friend => atSpot(friend, far));
+      let spot = null;
+      if (!heldNear && !heldFar) { if (foeDist(foes, near.x, near.y) > C.AI_BRIDGEHEAD_CLEAR / 2) spot = near; }
+      else if (heldNear && !heldFar && foeDist(foes, far.x, far.y) > C.AI_BRIDGEHEAD_CLEAR && bridgeheads(ai, mine, middle) < Math.ceil(mine.length / 4)) spot = far;
+      if (!spot) continue;
+      const free = mine.filter(army => !army.engineer && !army.parent && !army.charge && !army.rout && !army.firing && !army.digging && army.leaving <= 0 && army.dots.length >= 100
+        && army.ai.peakWant == null && army.ai.bridgeWant == null && !army.ai.raid && !army.ai.plug && !army.ai.shift && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army)
+        && !holdsBridge(ai, army) && !holdsPass(ai, army) && !holdsPeak(ai, army) && !atSpot(army, near) && !(army.entrenched && neededInLine(ai, army, front, foes))
+        && Sim.dist(army.x, army.y, spot.x, spot.y) < C.AI_BRIDGE_REACH)
+        .filter(army => spot === near || menNear(foes, far.x, far.y, C.AI_BRIDGEHEAD_LOOK) < army.dots.length * C.AI_BRIDGEHEAD_ODDS)
+        .sort((first, second) => Sim.dist(first.x, first.y, spot.x, spot.y) - Sim.dist(second.x, second.y, spot.x, spot.y));
+      const army = free[0]; if (!army) continue;
+      army.ai.bridgeWant = { id: bridge.id, x: spot.x, y: spot.y, over: spot === far }; army.ai.bridgeUntil = sim.time + C.AI_BRIDGE_TIME; army.ai.target = null; army.ai.plan = null;
+      if (army.entrenched) sendOrder('entrench', army);                          // climb out first
+    }
+  }
+  // How many of our armies are over a river in a bridgehead, or on their way over to one.
+  function bridgeheads(ai, mine, middle) {
+    return mine.filter(army => (army.ai.bridgeWant && army.ai.bridgeWant.over) || ((army.entrenched || army.digging) && Sim.crossings(ai.sim).some(bridge => {
+      const far = bridgeEnds(bridge).sort((first, second) => Sim.dist(second.x, second.y, middle.x, middle.y) - Sim.dist(first.x, first.y, middle.x, middle.y))[0];
+      return army.body.some(point => Sim.dist(point.x, point.y, far.x, far.y) < C.AI_BRIDGE_AT);
+    }))).length;
+  }
+  // The two places to dig in to hold a bridge: just off each end of it.
+  function bridgeEnds(bridge) {
+    return bridge.ends.map((end, k) => { const sign = k === 0 ? -1 : 1; return { x: end.x + Math.cos(bridge.angle) * sign * 70, y: end.y + Math.sin(bridge.angle) * sign * 70 }; });
+  }
+  // An army sent to a bridge: march there (over it, for a bridgehead) and dig in. Done once it is dug in there, it meets
+  // the enemy on the way, the bridge goes, or it has taken too long. Returns true while it is busy with that.
+  function bridgeGo(ai, army) {
+    const sim = ai.sim, notes = army.ai, want = notes.bridgeWant, bridge = Sim.crossings(sim).find(other => other.id === want.id);
+    if (!bridge || !bridge.known[ai.side] || sim.time > notes.bridgeUntil || army.charge || army.rout || (army.mode === 'line' && army.firing && !army.entrenched)) { notes.bridgeWant = null; return false; }
+    if (army.entrenched || army.digging) { if (army.body.some(point => Sim.dist(point.x, point.y, want.x, want.y) < C.AI_BRIDGE_AT)) { notes.bridgeWant = null; return false; } return true; }
+    if (army.leaving > 0) return true;
+    if (!army.order || Sim.dist(army.order.x, army.order.y, want.x, want.y) > 60) sendOrder('orderMove', army, { x: want.x, y: want.y, digIn: true });
+    return true;
+  }
   // Is this army holding a summit (dug in on it)?
   function holdsPeak(ai, army) {
     const sim = ai.sim;
@@ -265,14 +324,16 @@ const AI = (() => {
   }
   // Where to dig in to hold a bridge: off the end of it on the bank the army is on.
   function bridgeSpot(ai, army, bridge) {
-    const sim = ai.sim, ends = bridge.ends.map((end, k) => { const sign = k === 0 ? -1 : 1; return { x: end.x + Math.cos(bridge.angle) * sign * 70, y: end.y + Math.sin(bridge.angle) * sign * 70 }; });
+    const sim = ai.sim, ends = bridgeEnds(bridge);
     ends.sort((first, second) => (Sim.waterBetween(sim, army.x, army.y, first.x, first.y) - Sim.waterBetween(sim, army.x, army.y, second.x, second.y)) || (Sim.dist(army.x, army.y, first.x, first.y) - Sim.dist(army.x, army.y, second.x, second.y)));
     return ends[0];
   }
   // Is this army holding one of our bridges (dug in beside it)?
   function holdsBridge(ai, army) {
     const sim = ai.sim;
-    return (army.entrenched || army.digging) && Sim.crossings(sim).some(bridge => bridge.owner === ai.side && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 60);
+    // (12-24) Or dug in at either end of one, ours or not: a bridgehead, or our end of a bridge the enemy holds, is held too.
+    return (army.entrenched || army.digging) && Sim.crossings(sim).some(bridge => (bridge.owner === ai.side && Sim.dist(army.x, army.y, bridge.x, bridge.y) < C.BRIDGE_HOLD + 60)
+      || (bridge.known[ai.side] && bridgeEnds(bridge).some(spot => army.body.some(point => Sim.dist(point.x, point.y, spot.x, spot.y) < C.AI_BRIDGE_AT))));
   }
   // FILE ai/support.js : battery positions and targets, shopping, aircraft and batteries.
   // A spot for a battery: behind our army that is closest to the enemy, far enough back to be out of
@@ -340,7 +401,7 @@ const AI = (() => {
   }
   // The computer's shopping. A scout first, since it cannot see past its own lines without one. Then guns,
   // because guns are what break a trench line, and an army lost is replaced as soon as it can be afforded.
-  // Fighters only to answer enemy aircraft it has seen (once it has two batteries), two at a time, and fewer the more it has lost.
+  // Fighters in pairs: at once to answer enemy aircraft it has seen (from two batteries), and a standing pair from three batteries.
   function shop(ai, mine, foes) {
     const sim = ai.sim, side = ai.side, canBuy = item => !Sim.cantBuy(sim, side, item, ai.seat), points = Sim.pointsFor(sim, side, ai.seat);
     const planes = sim.planes.filter(plane => plane.alive && plane.side === side);
@@ -352,6 +413,13 @@ const AI = (() => {
       ai[key] = owned;
     }
     const armies = mine.filter(army => !army.parent).length, guns = sim.guns.filter(gun => gun.alive && gun.side === side).length;
+    // Fighters go up in pairs, never one on its own, and fewer the more it has lost.
+    const pairWanted = armies >= 4 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && planes.length + 2 <= C.PLANE_MAX;
+    const buyPair = () => { if (points >= 2 * C.COST_FIGHTER) { sendOrder('buy', null, { item: 'fighter' }); sendOrder('buy', null, { item: 'fighter' }); } };   // else saving for the pair
+    // Enemy aircraft seen in the last 90 s: answer with a pair once the line is whole and has two batteries, ahead of machine gun crews.
+    const theirs = sim.planes.filter(plane => plane.alive && plane.side !== side && plane.state !== 'landed' && Sim.sees(sim, side, plane));
+    if (theirs.length) ai.airSeen = sim.time;
+    if (guns >= C.AI_ANSWER_GUNS && pairWanted && sim.time - (ai.airSeen || -999) < 90) { buyPair(); return; }
     // Machine gun crews for armies dug in facing the enemy, once the line is whole and has a couple of batteries: most threatened first.
     // Only with the line whole, so never out of the points it saves for a replacement army.
     if (armies >= 4 && guns >= 2 && points >= C.COST_MG) {
@@ -372,14 +440,8 @@ const AI = (() => {
     if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { sendOrder('buy', null, { item: 'scout' }); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;
-    // Enemy aircraft seen in the last 90 s: answer with a pair of fighters once the line is whole and has two batteries.
-    // (Until 0.27.1 this waited for all eight batteries, so in practice it never happened.)
-    const theirs = sim.planes.filter(plane => plane.alive && plane.side !== side && plane.state !== 'landed' && Sim.sees(sim, side, plane));
-    if (theirs.length) ai.airSeen = sim.time;
-    if (guns >= 2 && sim.time - (ai.airSeen || -999) < 90 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && planes.length + 2 <= C.PLANE_MAX) {
-      if (points >= 2 * C.COST_FIGHTER) { sendOrder('buy', null, { item: 'fighter' }); sendOrder('buy', null, { item: 'fighter' }); }
-      return;                                                            // saving for the pair
-    }
+    // A standing pair of fighters once it has a few batteries, even if the enemy never flies: with the sky clear they strafe supply columns.
+    if (guns >= C.AI_PATROL_GUNS && pairWanted) { buyPair(); return; }
     // Past four armies: once it has three batteries it alternates, another army then another battery, up to the limits.
     if (guns >= 3 && armies < C.ARMY_LIMIT && (guns >= C.GUN_MAX || guns - 3 >= (armies - 4) * 2)) {
       if (canBuy('army')) { sendOrder('buy', null, { item: 'army' }); return; }
@@ -1201,6 +1263,7 @@ const AI = (() => {
     const front = frontArmies(mine);
     flankStrike(ai, mine, foes, front, !softNear.length, elapsed);
     peakStep(ai, mine, foes, front);                 // (12-19) the Isonzo's summits: guard ours, take theirs when open
+    bridgeStep(ai, mine, foes, front);               // (Brian 12-24) bridges: hold our end, then get a foothold over the river
     if (stalemate && ai.dugFor > 120 && sim.time > (ai.nextRoadRaid || 0) && holding.length >= 3 && !holding.some(army => army.ai.raid)) {
       ai.nextRoadRaid = sim.time + 60;
       const raider = holding.filter(army => army.entrenched && army.dots.length >= 100 && !Sim.detOf(sim, army) && !neededInLine(ai, army, front, foes)).sort((p, q) => p.dots.length - q.dots.length)[0];
@@ -1219,6 +1282,7 @@ const AI = (() => {
       if (army.charge) { anyEngaged = true; continue; }
       if (notes.raid && raidStep(ai, army)) continue;
       if (notes.peakWant != null && peakGo(ai, army)) continue;
+      if (notes.bridgeWant != null && bridgeGo(ai, army)) continue;
       if (notes.shift && shiftStep(ai, army)) continue;
       if (notes.plug && plugStep(ai, army)) continue;
 

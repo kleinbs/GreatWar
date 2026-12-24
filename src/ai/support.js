@@ -64,7 +64,7 @@
   }
   // The computer's shopping. A scout first, since it cannot see past its own lines without one. Then guns,
   // because guns are what break a trench line, and an army lost is replaced as soon as it can be afforded.
-  // Fighters only to answer enemy aircraft it has seen (once it has two batteries), two at a time, and fewer the more it has lost.
+  // Fighters in pairs: at once to answer enemy aircraft it has seen (from two batteries), and a standing pair from three batteries.
   function shop(ai, mine, foes) {
     const sim = ai.sim, side = ai.side, canBuy = item => !Sim.cantBuy(sim, side, item, ai.seat), points = Sim.pointsFor(sim, side, ai.seat);
     const planes = sim.planes.filter(plane => plane.alive && plane.side === side);
@@ -76,6 +76,13 @@
       ai[key] = owned;
     }
     const armies = mine.filter(army => !army.parent).length, guns = sim.guns.filter(gun => gun.alive && gun.side === side).length;
+    // Fighters go up in pairs, never one on its own, and fewer the more it has lost.
+    const pairWanted = armies >= 4 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && planes.length + 2 <= C.PLANE_MAX;
+    const buyPair = () => { if (points >= 2 * C.COST_FIGHTER) { sendOrder('buy', null, { item: 'fighter' }); sendOrder('buy', null, { item: 'fighter' }); } };   // else saving for the pair
+    // Enemy aircraft seen in the last 90 s: answer with a pair once the line is whole and has two batteries, ahead of machine gun crews.
+    const theirs = sim.planes.filter(plane => plane.alive && plane.side !== side && plane.state !== 'landed' && Sim.sees(sim, side, plane));
+    if (theirs.length) ai.airSeen = sim.time;
+    if (guns >= C.AI_ANSWER_GUNS && pairWanted && sim.time - (ai.airSeen || -999) < 90) { buyPair(); return; }
     // Machine gun crews for armies dug in facing the enemy, once the line is whole and has a couple of batteries: most threatened first.
     // Only with the line whole, so never out of the points it saves for a replacement army.
     if (armies >= 4 && guns >= 2 && points >= C.COST_MG) {
@@ -96,14 +103,8 @@
     if (!count('scout') && sim.time > (ai.scoutWait || 0) && (ai.scoutLost || 0) < 4 && canBuy('scout')) { sendOrder('buy', null, { item: 'scout' }); return; }
     // Down an army: two batteries to hold the line with, then save for the replacement.
     if (armies < 4 && guns >= 2) return;
-    // Enemy aircraft seen in the last 90 s: answer with a pair of fighters once the line is whole and has two batteries.
-    // (Until 0.27.1 this waited for all eight batteries, so in practice it never happened.)
-    const theirs = sim.planes.filter(plane => plane.alive && plane.side !== side && plane.state !== 'landed' && Sim.sees(sim, side, plane));
-    if (theirs.length) ai.airSeen = sim.time;
-    if (guns >= 2 && sim.time - (ai.airSeen || -999) < 90 && !count('fighter') && sim.time > (ai.fighterWait || 0) && (ai.fighterLost || 0) < 6 && planes.length + 2 <= C.PLANE_MAX) {
-      if (points >= 2 * C.COST_FIGHTER) { sendOrder('buy', null, { item: 'fighter' }); sendOrder('buy', null, { item: 'fighter' }); }
-      return;                                                            // saving for the pair
-    }
+    // A standing pair of fighters once it has a few batteries, even if the enemy never flies: with the sky clear they strafe supply columns.
+    if (guns >= C.AI_PATROL_GUNS && pairWanted) { buyPair(); return; }
     // Past four armies: once it has three batteries it alternates, another army then another battery, up to the limits.
     if (guns >= 3 && armies < C.ARMY_LIMIT && (guns >= C.GUN_MAX || guns - 3 >= (armies - 4) * 2)) {
       if (canBuy('army')) { sendOrder('buy', null, { item: 'army' }); return; }

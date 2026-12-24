@@ -11,15 +11,22 @@
     italian: ['Caporetto', 'Tolmino', 'Plava', 'Canale', 'Plezzo', 'Sagrado', 'Gradisca', 'Cormons', 'Doberdò', 'Monfalcone', 'Salcano', 'Selo', 'Ternova', 'Aidussina'],
   };
   const FRONT_CITY_NAMES = { western: ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'], eastern: ['Przemyśl', 'Lemberg', 'Brest-Litovsk', 'Łódź'], italian: ['Gorizia', 'Udine', 'Cividale'] };
-  function makeRail(sim) {
+  // (Brian 12-24) "Every map doesn't have to have a railroad, and there doesn't always have to be 3 depots. 3 is just
+  // the max." RAIL_CHANCE of battles have a railway, with DEPOTS_MIN to DEPOTS depots along it. Both are rolled apart
+  // from the map's own random numbers (as the city is), so a map that still has a railway with three depots is the
+  // map it always was. A map with no railway still has its towns in the middle, where the line would have crossed
+  // the roads, only with no station, no depots and no trains.
+  function makeRail(sim, seed) {
     const centerX = C.W * (0.46 + sim.rand() * 0.08), swing = 60 + sim.rand() * 90, phase = sim.rand() * 6.28, points = [];
-    sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null] };
+    const railRoll = seededRandom(((seed || 1) * 2654435761 + 97) >>> 0), present = railRoll() < C.RAIL_CHANCE;
+    const depotCount = present ? C.DEPOTS_MIN + Math.floor(railRoll() * (C.DEPOTS - C.DEPOTS_MIN + 1)) : 0;
+    sim.rail = { cx: centerX, amp: swing, ph: phase, pts: points, held: [null, null], none: !present };
     sim.depots = [];
-    for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
+    if (present) for (let y = 0; y <= C.H; y += 25) points.push({ x: railX(sim, y), y });
     sim.trains = []; sim.towns = []; sim.trainWrecks = []; sim.nextTrain = 1; sim.trainsLost = [0, 0];
     sim.armouredNext = [0, 1].map(() => C.ARMOURED_FIRST + sim.rand() * C.ARMOURED_EVERY_RAND);
     const names = (FRONT_TOWN_NAMES[sim.land.front] || TOWN_NAMES).slice(), pickName = () => names.splice(Math.floor(sim.rand() * names.length), 1)[0];
-    const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction }); };
+    const addTown = (x, y, junction) => { if (!sim.towns.some(t => dist(t.x, t.y, x, y) < 380)) sim.towns.push({ id: sim.towns.length, name: pickName(), x, y, owner: -1, junction: !!junction && present, crossing: !!junction }); };
     for (const road of sim.roads) {
       // Where this road crosses the track.
       let y = C.H / 2; for (let k = 0; k < 8; k++) y = roadY(road, railX(sim, y));
@@ -37,11 +44,13 @@
     if (sim.cityRoll < sim.land.cityChance) makeCity(sim);
     // Rail depots, spread along the line: at a junction town's station where one is near, else out in the country.
     const DEPOT_NAMES = ['North', 'Central', 'South', 'Upper', 'Lower'];
-    for (let k = 0; k < C.DEPOTS; k++) {
-      let y = C.H * (k + 0.5) / C.DEPOTS + (sim.rand() - 0.5) * 160;
-      const town = sim.towns.find(candidate => candidate.junction && Math.abs(candidate.y - y) < C.H / C.DEPOTS / 2 && !sim.depots.some(depot => depot.town === candidate.id));
+    // One depot sits near the middle of the line, two split it north and south, three take a third each.
+    const LONE_NAMES = { 1: ['Central'], 2: ['North', 'South'], 3: ['North', 'Central', 'South'] };
+    for (let k = 0; k < depotCount; k++) {
+      let y = C.H * (k + 0.5) / depotCount + (sim.rand() - 0.5) * 160;
+      const town = sim.towns.find(candidate => candidate.junction && Math.abs(candidate.y - y) < C.H / depotCount / 2 && !sim.depots.some(depot => depot.town === candidate.id));
       if (town) y = town.y + 46;
-      sim.depots.push({ id: k, name: (town ? town.name : DEPOT_NAMES[C.DEPOTS === 3 ? k : k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
+      sim.depots.push({ id: k, name: (town ? town.name : (LONE_NAMES[depotCount] || DEPOT_NAMES)[k % 5]) + ' depot', x: railX(sim, y), y, owner: -1, town: town ? town.id : null });
     }
   }
   // (Brian 12-10) "Randomly make large cities on some maps." Where the railway crosses a road nearest the middle of
@@ -51,7 +60,7 @@
   const CITY_NAMES = ['Saint-Rémy-sur-Lys', 'Hautmont-la-Ville', 'Valenbourg', 'Mardeville'];
   function makeCity(sim) {
     const middleOf = town => Math.abs(town.y - C.H / 2);
-    const site = sim.towns.filter(town => town.junction && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
+    const site = sim.towns.filter(town => town.crossing && town.y > C.CITY_RADIUS * 0.8 && town.y < C.H - C.CITY_RADIUS * 0.8).sort((first, second) => middleOf(first) - middleOf(second))[0];
     if (!site) return;
     sim.towns = sim.towns.filter(town => town === site || dist(town.x, town.y, site.x, site.y) > C.CITY_RADIUS + 320);
     const cityNames = FRONT_CITY_NAMES[sim.land.front] || CITY_NAMES;
@@ -86,6 +95,8 @@
   const holdRadius = place => place.city ? C.CITY_HOLD : place.isDepot ? C.DEPOT_HOLD : place.isPeak ? C.SUMMIT_HOLD : C.TOWN_HOLD;
   const townSight = place => place.city ? C.VIS_CITY : C.VIS_TOWN;
   const townPoints = place => place.city ? C.CITY_POINTS : C.TOWN_POINTS;
+  // Whether this battle has a railway at all (sim.rail is always there, so the map can still be laid out round its course).
+  const hasRail = sim => !!(sim.rail && !sim.rail.none);
   function railX(sim, y) { const rail = sim.rail; return rail.cx + rail.amp * Math.sin(y / C.H * Math.PI * 1.5 + rail.ph); }
   // (Brian 12-07) The railway pays per depot: every depot that pays adds RAIL_PER_DEPOT to its holder's reinforcements
   // and shells, so losing one costs a third, not everything. A depot pays only while it is whole: not wrecked by
