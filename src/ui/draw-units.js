@@ -39,7 +39,7 @@
     const underFire = sim.time - (army.hitAt || -999) <= C.TRENCH_REST;
     const minutes = seconds => seconds >= 60 ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0') : Math.ceil(seconds) + ' s';
     return STAGE_NAME[stage] + (stage >= 2 && army.wire < 0.97 ? ' (wire ' + Math.round(army.wire * 100) + '%)' : '') +
-      (wait > 0 ? ', ' + NEXT_NAME[stage] + ' in ' + minutes(underFire ? wait / C.WORKS_UNDER_FIRE : wait) + (underFire ? ' <span class="warn">(slowed by fire)</span>' : '') : '');
+      (wait > 0 ? ', ' + NEXT_NAME[stage] + ' in ' + minutes((underFire ? wait / C.WORKS_UNDER_FIRE : wait) / (army.engineer || (army.sappers && army.sappers.length) ? C.ENG_WORKS_PACE : 1)) + (underFire ? ' <span class="warn">(slowed by fire)</span>' : '') : '');
   }
   function holdTag(line, manning) {
     const onePixel = 1 / cam.scale, text = 'trench ' + Math.round(manning * 100) + '% · ' + holdWord(manning);

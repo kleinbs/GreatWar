@@ -43,7 +43,7 @@
     if (chargeWait(sim, army) > 0) return false;
     army.chargedAt = sim.time;
     const going = [], staying = [];
-    army.dots.forEach((dot, i) => ((i % 2 === 0 && !dot.reinf && going.length < army.dots.length * C.CHARGE_SHARE) ? going : staying).push(dot));   // every other man, all along the line
+    army.dots.forEach((dot, i) => ((i % 2 === 0 && !dot.reinf && dot.sapper == null && going.length < army.dots.length * C.CHARGE_SHARE) ? going : staying).push(dot));   // every other man, all along the line
     army.dots = staying;
     const party = blankArmy(sim, army.side, going.length, army.name + ' assault', army.x + Math.cos(army.facing) * bendAt(army, 0), army.y + Math.sin(army.facing) * bendAt(army, 0), army.facing);
     Object.assign(party, {

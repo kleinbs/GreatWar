@@ -99,6 +99,7 @@
       refreshPanel(); return;
     }
     if (gesture.moved) return;                                    // it was a pan
+    if (armed === 'join' && (gesture.button === 0 || gesture.button === 2)) { const host = joinTarget(worldPos); if (host) { cmdJoin(host); arm(null); } else toast('Click one of your armies that is holding a trench.'); return; }
     if (armed === 'fire' && (gesture.button === 0 || gesture.button === 2)) { cmdFire(worldPos.x, worldPos.y); arm(null); return; }
     if (armed === 'dig' && (gesture.button === 0 || gesture.button === 2)) { cmdMove(worldPos.x, worldPos.y, true); arm(null); return; }
     if (armed === 'fallback' && (gesture.button === 0 || gesture.button === 2)) {
@@ -116,6 +117,8 @@
     const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y));
     if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
+      const host = gesture.button === 2 ? joinTarget(worldPos) : null;
+      if (host) { cmdJoin(host); return; }
       const oldTrench = occupyTarget(worldPos);
       if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => sendOrder('planeTo', plane, { x: worldPos.x + i * 60, y: worldPos.y + i * 40 })); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.

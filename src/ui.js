@@ -622,7 +622,7 @@
     const underFire = sim.time - (army.hitAt || -999) <= C.TRENCH_REST;
     const minutes = seconds => seconds >= 60 ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0') : Math.ceil(seconds) + ' s';
     return STAGE_NAME[stage] + (stage >= 2 && army.wire < 0.97 ? ' (wire ' + Math.round(army.wire * 100) + '%)' : '') +
-      (wait > 0 ? ', ' + NEXT_NAME[stage] + ' in ' + minutes(underFire ? wait / C.WORKS_UNDER_FIRE : wait) + (underFire ? ' <span class="warn">(slowed by fire)</span>' : '') : '');
+      (wait > 0 ? ', ' + NEXT_NAME[stage] + ' in ' + minutes((underFire ? wait / C.WORKS_UNDER_FIRE : wait) / (army.engineer || (army.sappers && army.sappers.length) ? C.ENG_WORKS_PACE : 1)) + (underFire ? ' <span class="warn">(slowed by fire)</span>' : '') : '');
   }
   function holdTag(line, manning) {
     const onePixel = 1 / cam.scale, text = 'trench ' + Math.round(manning * 100) + '% · ' + holdWord(manning);
@@ -1531,11 +1531,37 @@
     if (!job) return waiting ? 'next job starting' + more : 'no job';
     return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' ('  + job.state + ')') + more;
   }
+  // (Brian 12-24) Engineers into an army's trench. The army under a point that the selected engineers could join:
+  // only when every selected unit is an engineering company.
+  function joinTarget(point) {
+    if (!point || (armed && armed !== 'join')) return null;
+    const armies = selectedArmies(), engineers = armies.filter(army => army.engineer && !army.rout);
+    if (!engineers.length || engineers.length !== armies.length) return null;
+    const host = armyAt(point.x, point.y, mySide);
+    return host && mine(host) && !Sim.cantJoin(sim, engineers[0], host) ? host : null;
+  }
+  function cmdJoin(host) {
+    const engineers = selectedEngineers().filter(army => !army.rout);
+    let sent = 0;
+    for (const company of engineers) { queue.delete(company.id); if (sendOrder('joinTrench', company, { host: host.id })) sent++; }
+    const point = Sim.closestOnLine(host, engineers.length ? engineers[0].x : host.x, engineers.length ? engineers[0].y : host.y);
+    addMarker(sent ? 'dig' : 'no', point.x, point.y);
+    toast(sent ? (engineers.length === 1 ? engineers[0].name + ' are' : 'The engineers are') + ' going into ' + host.name + "'s trench. Its works will go up " + C.ENG_WORKS_PACE + ' times faster.' : 'They cannot join that trench now.');
+    refreshPanel();
+  }
+  function cmdReleaseEngineers() {
+    const hosts = selectedArmies().filter(army => Sim.hasSappers(army));
+    hosts.forEach(army => sendOrder('releaseEngineers', army));
+    if (hosts.length) toast('The engineers come out and form up behind the trench.');
+    refreshPanel();
+  }
   function refreshEngineerButtons(armies) {
+    $('sappersOut').hidden = !armies.some(army => Sim.hasSappers(army));
+    if (!$('sappersOut').hidden) $('sappersOut').textContent = 'Engineers out (K)';
     const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
     $('eActions').hidden = !only;
     if (!only) return;
-    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
+    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engDepot', 'depot'], ['engJoin', 'join']]) $(id).setAttribute('aria-pressed', armed === mode);
     $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
   // FILE ui/aircraft.js : drawing aircraft and their labels.
@@ -1813,6 +1839,19 @@
       else { ctx.strokeStyle = COLOURS.sel; ctx.lineWidth = 2 * size; ctx.beginPath(); ctx.arc(hover.x, hover.y, 14 * size, 0, 7); ctx.stroke(); }
     }
     drawJobPreview();
+    // (12-24) Engineers selected, hovering one of your armies in its trench: light it up, a right click (or a click with Join armed) sends them in.
+    if ((!armed || armed === 'join') && hover && !drag) {
+      const host = joinTarget(hover);
+      if (host && host.body && host.body.length > 1) {
+        const size = 1 / cam.scale;
+        ctx.strokeStyle = 'rgba(255,226,120,0.35)'; ctx.lineWidth = 16 * size; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.beginPath(); host.body.forEach((point, k) => k ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)); ctx.stroke(); ctx.lineCap = 'butt';
+        const label = Sim.closestOnLine(host, hover.x, hover.y), text = (armed ? 'Click' : 'Right click') + ': engineers join this trench';
+        ctx.font = '600 ' + 12 * size + 'px "IBM Plex Sans", system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.lineWidth = 3 * size; ctx.strokeStyle = 'rgba(20,18,12,0.85)'; ctx.strokeText(text, label.x, label.y + 44 * size);
+        ctx.fillStyle = '#fff2b0'; ctx.fillText(text, label.x, label.y + 44 * size); ctx.textAlign = 'start';
+      }
+    }
     // Hovering an empty old trench with armies selected: light it up, a right click occupies it.
     updateOccupyCursor();
     if (!armed && hover && !drag) {
@@ -2241,7 +2280,7 @@
       else {
         const detachment = Sim.detOf(sim, unit), total = unit.dots.length + (detachment ? detachment.dots.length : 0);
         amount = men(total); fraction = total / Sim.capOf(unit);
-        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.rock > 0.5 ? ' · ▲ rock' : unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '') + (unit.rubble > 0.25 && unit.mode === 'line' ? ' · in ruins' : '');
+        status = (detachment ? 'Half charging · ' : '') + (unit.engineer ? jobText(unit).replace(/^./, letter => letter.toUpperCase()) + ' · ' : '') + stateText(unit) + (unit.rock > 0.5 ? ' · ▲ rock' : unit.hillHeight > 0.25 ? ' · ▲ hill' : '') + (unit.wood > 0.3 ? ' · ♣ woods' : '') + (unit.rubble > 0.25 && unit.mode === 'line' ? ' · in ruins' : '') + (unit.sappers && unit.sappers.length ? ' · engineers in trench' : '');
         const stops = queue.get(unit.id); if (stops && stops.length) status += ' · ' + stops.length + (stops.length === 1 ? ' stop' : ' stops') + ' to go';
       }
       const warnings = warningsOf(unit), warningHtml = warnings.map(warning => '<span class="' + (warning[2] === 'bad' ? '' : 'mild') + '">' + warning[1] + '</span>').join('');
@@ -2409,7 +2448,7 @@
         (Sim.detOf(sim, army) ? ' · half the army is out on a charge (morale <b>' + Math.round(Sim.detOf(sim, army).charge.morale * 100) + '%</b>)' : '') +
         (army.rout ? ' · <span class="warn">running for ' + (army.rout.line ? 'its fall-back line' : 'its road end') + '</span>' : Sim.disordered(sim, army) ? ' · <span class="warn">disordered: fires badly' + (army.entrenched ? '' : ' and is easy to hurt') + '</span>' : '') +
         (army.entrenched && Sim.trenchHold(army) < 0.995 ? ' · <span class="warn">trench ' + holdWord(Sim.trenchHold(army)) + ': ' + Math.round(Sim.trenchHold(army) * 100) + '% strength</span>' : '') +
-        (army.entrenched && !army.engineer ? ' · ' + worksText(army) : '') + (army.machineGuns ? ' · machine guns' + (Sim.gunsInTrench(army) ? '' : ' (silent until dug in)') : '') + (army.fallback ? ' · fall-back line set' : '') +
+        (army.entrenched ? ' · ' + worksText(army) : '') + (Sim.hasSappers(army) ? ' · <b>' + army.sappers.map(entry => entry.name).join(' and ') + '</b> in the trench (' + army.sappers.reduce((count, entry) => count + (entry.men || 0), 0) * C.MEN_PER_DOT + ' men): works ' + C.ENG_WORKS_PACE + 'x faster' : '') + (army.machineGuns ? ' · machine guns' + (Sim.gunsInTrench(army) ? '' : ' (silent until dug in)') : '') + (army.fallback ? ' · fall-back line set' : '') +
         (army.entrenched && army.trench < 0.95 ? ' · <span class="warn">trench wrecked to ' + Math.round(army.trench * 100) + '%</span>' : '') +
         (army.supplyShortfall > 0 ? ' · <span class="warn">losing men to short supply</span>' : '') +
         (army.firing && army.targets && army.targets.length > 1 ? ' · firing on ' + army.targets.length + ' enemy armies' : army.firing && army.near ? ' · firing on enemy ' + army.near.name : '') +
@@ -2605,9 +2644,10 @@
     fallback: 'Click an old trench, or any spot, for this army to fall back to and dig in when it is driven out or told to retreat · click the army itself to clear it · Esc cancels',
     draw: 'Drag along the map to draw the shape of the trench · Esc cancels',
     fire: 'Click an enemy army, an enemy battery or a spot on the map for the guns to shell · Esc cancels',
-    plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels'
+    plan: 'Click an enemy trench you can see · drag along it to choose how much · Esc cancels',
+    join: 'Click one of your armies in its trench: the engineers go in with it and its wire, reinforcing and bunkers go up ' + C.ENG_WORKS_PACE + ' times faster · Esc cancels'
   };
-  const ARM_TITLE = { plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
+  const ARM_TITLE = { join: 'JOIN A TRENCH', plan: 'PLANNING AN OFFENSIVE', fallback: 'FALL-BACK LINE', dig: 'MARCH & DIG', draw: 'DRAW TRENCH', fire: 'PICK A TARGET' };
   function refreshBanner() {
     const el = $('banner'); let html = '', cls = '';
     const network = networkGame && $('end').hidden ? networkBanner() : null;     // a lost connection, a missing player, a pause (ui/lobby.js)
@@ -2622,7 +2662,7 @@
   }
   function arm(mode) {
     if (mode && mode !== 'plan' && !selectedArmies().length && !selectedGuns().length) mode = null;
-    if (mode && ENG_MODES[mode] && !selectedEngineers().length) mode = null;
+    if (mode && (ENG_MODES[mode] || mode === 'join') && !selectedEngineers().length) mode = null;
     if (armed === 'plan' && mode !== 'plan') planClear();
     if (mode === 'fire' && !selectedGuns().some(g => g.state === 'deployed' || g.state === 'setup')) mode = null;
     if (mode === armed) mode = null;                      // pressing the same button again cancels
@@ -3173,6 +3213,7 @@
       refreshPanel(); return;
     }
     if (gesture.moved) return;                                    // it was a pan
+    if (armed === 'join' && (gesture.button === 0 || gesture.button === 2)) { const host = joinTarget(worldPos); if (host) { cmdJoin(host); arm(null); } else toast('Click one of your armies that is holding a trench.'); return; }
     if (armed === 'fire' && (gesture.button === 0 || gesture.button === 2)) { cmdFire(worldPos.x, worldPos.y); arm(null); return; }
     if (armed === 'dig' && (gesture.button === 0 || gesture.button === 2)) { cmdMove(worldPos.x, worldPos.y, true); arm(null); return; }
     if (armed === 'fallback' && (gesture.button === 0 || gesture.button === 2)) {
@@ -3190,6 +3231,8 @@
     const touchOrder = gesture.touch && gesture.button === 0 && selected.size > 0 && !(planeAt(worldPos.x, worldPos.y) || armyAt(worldPos.x, worldPos.y) || gunAt(worldPos.x, worldPos.y));
     if (gesture.button === 2 || touchOrder) {
       if (gesture.shift) { cmdWaypoint(worldPos.x, worldPos.y, gesture.alt); return; }
+      const host = gesture.button === 2 ? joinTarget(worldPos) : null;
+      if (host) { cmdJoin(host); return; }
       const oldTrench = occupyTarget(worldPos);
       if (oldTrench) { moveGuns(worldPos.x, worldPos.y, false); selectedPlanes().forEach((plane, i) => sendOrder('planeTo', plane, { x: worldPos.x + i * 60, y: worldPos.y + i * 40 })); cmdOccupy(oldTrench, worldPos.x, worldPos.y); return; }
       // Right click on an enemy with deployed guns selected: shell it, don't move the guns.
@@ -3810,6 +3853,8 @@
   $('engTrench').addEventListener('click', () => arm('trench'));
   $('engDepot').addEventListener('click', () => arm('depot'));
   $('engCancel').addEventListener('click', cmdCancelJob);
+  $('engJoin').addEventListener('click', () => arm('join'));
+  $('sappersOut').addEventListener('click', cmdReleaseEngineers);
   $('storeBtn').addEventListener('click', () => { if (started && $('newgame').hidden) toggleStore(); });
   $('storeClose').addEventListener('click', () => toggleStore(false));
   $('storeItems').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyItem(b.dataset.buy); });
@@ -3898,6 +3943,7 @@
     else if (k === 'j') arm('roadwork');
     else if (k === 'u') arm('trench');
     else if (k === 'y') arm('depot');
+    else if (k === 'k') { if (selectedEngineers().length && selectedEngineers().length === selectedArmies().length) arm('join'); else cmdReleaseEngineers(); }
     else if (k === 'f') fit();
     else if (k === 'l') toggleMute();
     else if (k === 'escape') { if (!$('stats').hidden) toggleStats(false); else if (!$('keys').hidden) toggleKeys(false); else if (!$('store').hidden) toggleStore(false); else if (armed) arm(null); else { selected.clear(); inspected = null; refreshPanel(); } }

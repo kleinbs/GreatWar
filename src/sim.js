@@ -43,6 +43,8 @@ const Sim = (() => {
     TRENCH_DEPTH: 21,          // entrenched armies thin out into a longer, shallower line
     LINK_RANGE: 380,           // deployed lines this close to a friendly line slide over to stand beside it
     STANDOFF: 200,             // a trench bends forward until it is this far from the enemy in front of it
+    TRENCH_FRONT_REACH: 700,   // a new trench fronts an enemy formation it can see within this of its line (else the enemy's side of the map)
+    TRENCH_COLUMN_FAR: 2.5,    // and an enemy column counts as this many times as far off as it is, so the trench fronts the enemy line
     TRENCH_END_SNAP: 120,      // a trench end dragged or drawn this close to the open end of another of your trenches snaps onto it (guess, as for roads)
     TRENCH_JOIN_TIP: 14,       // two trenches whose tips meet this close are joined end to end, not crossing
     TRENCH_GAP: 120,           // a new trench keeps this far from a friendly one, so two never cover the same stretch
@@ -442,6 +444,10 @@ const Sim = (() => {
     ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
     ENG_SITE: 45,              // engineers work within this distance of the job
     ENG_QUEUE_MAX: 8,          // jobs a company can have waiting after its current one (my guess)
+    // (Brian 12-24) Engineers can share a trench with an army, and engineers in a trench upgrade it fast. Guesses:
+    ENG_WORKS_PACE: 4,         // trench works (wire, reinforcing, bunkers) go up this many times faster with engineers in the trench
+    ENG_JOIN_REACH: 70,        // a company steps into the army's trench once it is this close to the line
+    ENG_JOIN_BEHIND: 25,       // it marches to a spot this far behind the line
 
     // (Brian 12-08) Rivers, streams and bridges. All numbers here are guesses unless Brian gave them.
     WATER_CELL: 20,            // size of the squares the water is kept in
@@ -2451,7 +2457,8 @@ const Sim = (() => {
       if (share < 0.999) cutArmies++;
       const quota = Math.round(C.REINF_DOTS * (army.engineer ? C.ENG_DOTS / 300 : 1) * railBonus(sim, side) * share);
       const detached = detOf(sim, army);
-      const arriving = Math.min(quota, capOf(army) - army.dots.length - (detached ? detached.dots.length : 0));
+      const sappers = army.sappers ? army.dots.filter(dot => dot.sapper != null).length : 0;     // engineers in its trench do not take up its places
+      const arriving = Math.min(quota, capOf(army) - (army.dots.length - sappers) - (detached ? detached.dots.length : 0));
       if (arriving <= 0 || !army.supplyBest) continue;
       const path = supplyPath(sim, side, army.supplyBest);
       if (!path.length) continue;
@@ -3096,7 +3103,7 @@ const Sim = (() => {
     if (!army.alive || army.entrenched || army.leaving > 0) return false;
     x = clamp(x, 40, C.W - 40); y = clamp(y, 40, C.H - 40);
     army.order = { x, y, entrench: !!digIn, path: route(sim, army.x, army.y, x, y) }; army.noAutoDig = false;
-    marchEnd(army.order); army.chase = null; army.occupyShare = null;
+    marchEnd(army.order); army.chase = null; army.occupyShare = null; army.joinHost = null;
     if (army.digging) { army.digging = false; army.dig = 0; unTrench(army); }
     const enemy = army.near;
     if (enemy && army.nearDist < C.RELEASE) {
@@ -3120,6 +3127,23 @@ const Sim = (() => {
   // Keep marching but do not dig in on arrival (a further stop was added after this one).
   function dropDigIn(sim, army) { if (!army.order) return false; army.order.entrench = false; return true; }
 
+  // (Brian 12-23) The point a new trench fronts. It used to be the nearest point of whichever enemy formation came closest
+  // to any part of the line, so an enemy column passing beside or behind it (often out of sight: the one cutting its road)
+  // turned the trench side-on to the enemy line in front. Now only enemies this side can see count, a column counts as
+  // TRENCH_COLUMN_FAR times as far off as it is, and beaten armies on the run do not count. Null if none is within
+  // TRENCH_FRONT_REACH of the line.
+  function trenchFront(sim, army) {
+    let best = null, bestScore = Infinity;
+    for (const enemy of sim.armies) {
+      if (!enemy.alive || enemy.side === army.side || enemy.rout || !enemy.dots.length || !enemy.body.length || !sees(sim, army.side, enemy)) continue;
+      const closest = army.body.length ? bodyDist(army, enemy) : { d: dist(army.x, army.y, enemy.x, enemy.y), pt: enemy };
+      if (closest.d >= C.TRENCH_FRONT_REACH) continue;
+      const isLine = enemy.mode === 'line', score = closest.d * (isLine ? 1 : C.TRENCH_COLUMN_FAR);
+      if (score < bestScore) { bestScore = score; best = isLine ? closestOnLine(enemy, army.x, army.y) : closest.pt; }
+    }
+    return best;
+  }
+
   // Toggles: dig in, or climb out of the trenches.
   function entrench(sim, army, exact) {
     if (!army.alive || army.leaving > 0 || army.charge || army.rout) return false;
@@ -3131,8 +3155,8 @@ const Sim = (() => {
     if (army.mode === 'column') deploy(sim, army, enemy);
     // A trench fronts the enemy the army is in touch with, taken from the nearest point of the enemy's
     // formation. With no enemy near it fronts the enemy's side of the map.
-    const facesEnemy = !!(army.near && army.nearDist < 700);
-    if (facesEnemy) { const point = army.near.mode === 'line' ? closestOnLine(army.near, army.x, army.y) : (army.nearPt || army.near); army.facing = Math.atan2(point.y - army.y, point.x - army.x); }
+    const front = trenchFront(sim, army), facesEnemy = !!front;
+    if (facesEnemy) army.facing = Math.atan2(front.y - army.y, front.x - army.x);
     else army.facing = army.side === 0 ? 0 : Math.PI;
     army.order = null; army.withdraw = false; army.digging = true; army.dig = 0; army.trench = 1;
     army.trenchAge = 0; army.wire = 0; army.reinforced = false; army.bunker = false;   // a new trench starts bare (an old one taken below keeps its works)
@@ -3654,7 +3678,7 @@ const Sim = (() => {
     if (chargeWait(sim, army) > 0) return false;
     army.chargedAt = sim.time;
     const going = [], staying = [];
-    army.dots.forEach((dot, i) => ((i % 2 === 0 && !dot.reinf && going.length < army.dots.length * C.CHARGE_SHARE) ? going : staying).push(dot));   // every other man, all along the line
+    army.dots.forEach((dot, i) => ((i % 2 === 0 && !dot.reinf && dot.sapper == null && going.length < army.dots.length * C.CHARGE_SHARE) ? going : staying).push(dot));   // every other man, all along the line
     army.dots = staying;
     const party = blankArmy(sim, army.side, going.length, army.name + ' assault', army.x + Math.cos(army.facing) * bendAt(army, 0), army.y + Math.sin(army.facing) * bendAt(army, 0), army.facing);
     Object.assign(party, {
@@ -4011,6 +4035,7 @@ const Sim = (() => {
   // 1 the trench itself, 2 barbed wire in front, 3 a reinforced trench (shelters better, wrecks slower), 4 bunkers against shells.
   // Shells and charges slow the work to a quarter. Wire cut by shells and charges is restrung at the same pace.
   // The works stay with the trench (sim.works keeps `trenchAge`), so whoever moves in later keeps them, all but wire strung the other way.
+  // (Brian 12-24) Engineers in a trench (their own, or an army's they have joined) do the work ENG_WORKS_PACE times faster.
   function trenchStage(trench) {
     if (trench.trenchAge == null) return trench.bunker ? 4 : trench.reinforced ? 3 : trench.wire > 0.03 ? 2 : 1;   // an enemy trench: only what can be seen of it
     return trench.trenchAge >= C.WORKS_BUNKER_AT ? 4 : trench.trenchAge >= C.WORKS_REINFORCED_AT ? 3 : trench.trenchAge >= C.WORKS_WIRE_AT ? 2 : 1;
@@ -4023,8 +4048,10 @@ const Sim = (() => {
   }
   const STAGE_NEWS = { 2: ' has strung barbed wire in front of its trench', 3: ' has reinforced its trench', 4: ' has built bunkers in its trench' };
   function improveTrench(sim, army, dt) {
-    if (!army.alive || !army.entrenched || army.parent || army.engineer || army.leaving > 0 || army.rout) return;
-    const before = trenchStage(army), pace = sim.time - (army.hitAt || -999) > C.TRENCH_REST ? 1 : C.WORKS_UNDER_FIRE;
+    if (!army.alive || !army.entrenched || army.parent || army.leaving > 0 || army.rout) return;
+    // (Brian 12-24) Engineers in the trench, their own or an army's they have joined, put the works up much faster.
+    const engineers = army.engineer || !!(army.sappers && army.sappers.length);
+    const before = trenchStage(army), pace = (sim.time - (army.hitAt || -999) > C.TRENCH_REST ? 1 : C.WORKS_UNDER_FIRE) * (engineers ? C.ENG_WORKS_PACE : 1);
     army.trenchAge = (army.trenchAge || 0) + dt * pace;
     const stage = trenchStage(army);
     if (stage >= 2 && (army.wire || 0) < 1) army.wire = Math.min(1, (army.wire || 0) + dt * pace / C.WIRE_STRING);
@@ -5548,7 +5575,7 @@ const Sim = (() => {
   // Why an item cannot be bought now, or '' if it can.
   function cantBuy(sim, side, item, seat) {
     if (item === 'gun' && sim.guns.filter(gun => gun.alive && gun.side === side).length >= C.GUN_MAX) return 'You have ' + C.GUN_MAX + ' batteries, the most allowed';
-    if (item === 'engineers' && sim.armies.filter(army => army.alive && army.side === side && army.engineer).length >= C.ENG_LIMIT) return 'You have ' + C.ENG_LIMIT + ' engineering companies, the most allowed';
+    if (item === 'engineers' && engineerCompanies(sim, side).length >= C.ENG_LIMIT) return 'You have ' + C.ENG_LIMIT + ' engineering companies, the most allowed';
     if (item === 'army' && sim.armies.filter(army => army.alive && army.side === side && !army.parent && !army.engineer).length >= C.ARMY_LIMIT) return 'You have ' + C.ARMY_LIMIT + ' armies, the most allowed';
     if ((item === 'scout' || item === 'fighter') && sim.planes.filter(plane => plane.alive && plane.side === side).length >= C.PLANE_MAX) return 'You have ' + C.PLANE_MAX + ' aircraft, the most allowed';
     if (pointsFor(sim, side, seat) < COSTS[item]) return 'Needs ' + COSTS[item] + ' points';
@@ -5824,6 +5851,107 @@ const Sim = (() => {
     const sites = [outward(endA, -1), outward(endB, 1)];
     sites.sort((first, second) => (waterBetween(sim, army.x, army.y, first.x, first.y) - waterBetween(sim, army.x, army.y, second.x, second.y)) || (dist(army.x, army.y, first.x, first.y) - dist(army.x, army.y, second.x, second.y)));
     return sites[0];
+  }
+
+  /* ---------- engineers sharing an army's trench (Brian 12-24) ---------- */
+  // "Engineering companies should be able to occupy trenches with normal infantry companies", and "when engineer
+  // companies occupy a trench, they should be able to upgrade it rapidly".
+  // A company told to join an army's trench marches up behind it and steps in: its men go into the army's line (each
+  // marked dot.sapper = the company's id), the company itself waits off the field (alive false, inTrench = the army's
+  // id) and the army lists it in army.sappers. While they are in, the trench's works go up ENG_WORKS_PACE times faster.
+  // They come out again (releaseEngineers) when told to, or when the army leaves the trench, runs or charges out of
+  // it; the men still alive form up as the company again just behind the line. If the army is destroyed, so are they.
+  const anyArmy = (sim, id) => sim.armies.find(army => army.id === id) || null;
+  // Every engineering company a side has, in a trench or not (the store's limit counts both).
+  const engineerCompanies = (sim, side) => sim.armies.filter(army => army.engineer && army.side === side && (army.alive || army.inTrench != null));
+  const hasSappers = army => !!(army.sappers && army.sappers.length);
+  // Can this army take engineers into its trench?
+  const canHost = (host, side) => !!host && host.alive && host.side === side && !host.engineer && !host.parent && !host.rout && host.mode === 'line' && (host.entrenched || host.digging) && !(host.leaving > 0) && !host.charge;
+  function cantJoin(sim, company, host) {
+    if (!company || !company.alive || !company.engineer) return 'Only engineers can join an army in its trench';
+    if (company.rout) return 'Not while it is running';
+    if (!canHost(host, company.side)) return 'That army is not holding a trench';
+    return '';
+  }
+  function orderJoin(sim, company, host) {
+    if (cantJoin(sim, company, host)) return false;
+    cancelJob(sim, company, true);
+    company.joinHost = host.id; company.joinAt = -99;
+    sim.events.push({ t: sim.time, side: company.side, text: company.name + ' is going into ' + host.name + "'s trench", x: host.x, y: host.y });
+    return true;
+  }
+  // The point of the army's line nearest the company, and the spot just behind it that the company marches to.
+  function joinSpot(sim, company, host) {
+    const point = closestOnLine(host, company.x, company.y), back = C.ENG_JOIN_BEHIND;
+    return { point, x: clamp(point.x - Math.cos(host.facing) * back, 30, C.W - 30), y: clamp(point.y - Math.sin(host.facing) * back, 30, C.H - 30) };
+  }
+  function enterTrench(sim, company, host) {
+    cancelJob(sim, company, true);
+    const incoming = company.dots;
+    for (const dot of incoming) dot.sapper = company.id;
+    // Spread along the line among the army's own men, not bunched at one end of it.
+    const mixed = [], total = host.dots.length + incoming.length;
+    let next = 0;
+    for (let i = 0, k = 0; i < total; i++) {
+      if (next < incoming.length && (k >= host.dots.length || (i + 1) * incoming.length / total >= next + 1)) mixed.push(incoming[next++]); else mixed.push(host.dots[k++]);
+    }
+    host.dots = mixed;
+    host.sappers = (host.sappers || []).concat([{ id: company.id, name: company.name, men: incoming.length }]);
+    Object.assign(company, { dots: [], alive: false, inTrench: host.id, mergedInto: host.id, joinHost: null, order: null, entrenched: false, digging: false, dig: 0, leaving: 0, charge: null, firing: false, near: null, nearDist: Infinity });
+    sim.events.push({ t: sim.time, side: host.side, text: company.name + ' are in ' + host.name + "'s trench: its works go up " + C.ENG_WORKS_PACE + ' times faster', x: host.x, y: host.y });
+  }
+  // Take the engineers out of an army's trench: each company forms up again just behind the line with the men it has left.
+  function releaseEngineers(sim, host, quiet) {
+    if (!host || !hasSappers(host)) return false;
+    for (const entry of host.sappers) {
+      const company = anyArmy(sim, entry.id), men = host.dots.filter(dot => dot.sapper === entry.id);
+      host.dots = host.dots.filter(dot => dot.sapper !== entry.id);
+      if (!company) continue;
+      company.inTrench = null; company.mergedInto = null;
+      if (!men.length) { tallyLoss(sim, host.side, 'engineers'); sim.events.push({ t: sim.time, side: host.side, text: company.name + ' were all lost in ' + host.name + "'s trench", x: host.x, y: host.y }); continue; }
+      for (const dot of men) delete dot.sapper;
+      let x = clamp(host.x - Math.cos(host.facing) * 50, 30, C.W - 30), y = clamp(host.y - Math.sin(host.facing) * 50, 30, C.H - 30);
+      if (waterAt(sim, x, y)) { x = host.x; y = host.y; }
+      Object.assign(company, { alive: true, dots: men, x, y, heading: host.facing, facing: host.facing, mode: 'column', width: naturalWidth(men.length), depth: C.LINE_DEPTH, bend: null, pin: null,
+        order: null, withdraw: false, dig: 0, digging: false, entrenched: false, leaving: 0, charge: null, rout: null, near: null, nearDist: Infinity, nearPt: null, firing: false, body: [], trail: [] });
+      const trailLength = Math.ceil(men.length / C.COL_ABREAST) * C.COL_RANK + 20;
+      for (let back = trailLength; back > 0; back -= 5) company.trail.push({ x: x - Math.cos(host.facing) * back, y: y - Math.sin(host.facing) * back });
+      computeRanks(company); computeBody(company);
+      if (!quiet) sim.events.push({ t: sim.time, side: host.side, text: company.name + ' have come out of ' + host.name + "'s trench", x, y });
+    }
+    host.sappers = null;
+    return true;
+  }
+  // Each tick: companies on their way into a trench, and companies in a trench whose army is gone or has left it.
+  function updateGarrisons(sim) {
+    for (const company of sim.armies) {
+      if (!company.engineer) continue;
+      if (company.inTrench != null) {
+        const host = anyArmy(sim, company.inTrench);
+        if (!host || !host.alive) {
+          company.inTrench = null; company.mergedInto = null; tallyLoss(sim, company.side, 'engineers');
+          sim.events.push({ t: sim.time, side: company.side, text: company.name + ' were lost with ' + (host ? host.name : 'the army') + ' they were dug in with' });
+        }
+        continue;
+      }
+      if (!company.alive || company.joinHost == null) continue;
+      const host = anyArmy(sim, company.joinHost);
+      if (company.rout || company.job || !canHost(host, company.side)) { company.joinHost = null; continue; }
+      if (company.entrenched) { if (!(company.leaving > 0)) { entrench(sim, company); company.noAutoDig = true; } continue; }   // climb out of its own trench first
+      if (company.leaving > 0) continue;
+      if (company.digging) { company.digging = false; company.dig = 0; unTrench(company); }
+      const spot = joinSpot(sim, company, host);
+      if (dist(company.x, company.y, spot.point.x, spot.point.y) < C.ENG_JOIN_REACH) { enterTrench(sim, company, host); continue; }
+      if ((!company.order || dist(company.order.x, company.order.y, spot.x, spot.y) > 40) && sim.time - company.joinAt > 2) {
+        company.joinAt = sim.time;
+        orderMove(sim, company, spot.x, spot.y, false);
+        company.joinHost = host.id;              // (a march order drops joining: this one is the joining itself)
+      }
+    }
+    // An army that leaves its trench, runs, or is no longer holding it lets its engineers out.
+    for (const host of sim.armies) if (hasSappers(host) && host.alive && !canHost(host, host.side)) releaseEngineers(sim, host);
+    // How many of each company are still alive in the line (for the army's panel: the picture's dots carry no marks).
+    for (const host of sim.armies) if (hasSappers(host) && host.alive) for (const entry of host.sappers) entry.men = host.dots.reduce((count, dot) => count + (dot.sapper === entry.id ? 1 : 0), 0);
   }
   // FILE sim/aircraft.js : scouts and fighters: launching, orders, circling, dogfights, repair.
   /* ---------- aircraft ---------- */
@@ -6137,6 +6265,8 @@ const Sim = (() => {
     engineerJob:  { unit: 'army',  run: (sim, side, army, order) => engineerJob(sim, army, order.kind, order.x, order.y, order.x2, order.y2) },
     queueJob:     { unit: 'army',  run: (sim, side, army, order) => queueJob(sim, army, order.kind, order.x, order.y, order.x2, order.y2) },
     cancelJob:    { unit: 'army',  run: (sim, side, army, order) => cancelJob(sim, army, order.quiet, order.keepQueue) },
+    joinTrench:   { unit: 'army',  run: (sim, side, army, order) => { const host = unitById(sim, order.host); return host && host.side === side ? orderJoin(sim, army, host) : false; } },
+    releaseEngineers: { unit: 'army', run: (sim, side, army) => releaseEngineers(sim, army) },
     gunMove:      { unit: 'gun',   run: (sim, side, gun, order) => gunMove(sim, gun, order.x, order.y, order.deploy) },
     gunDeploy:    { unit: 'gun',   run: (sim, side, gun) => gunDeploy(sim, gun) },
     gunPack:      { unit: 'gun',   run: (sim, side, gun) => gunPack(sim, gun) },
@@ -6441,7 +6571,7 @@ const Sim = (() => {
     // an enemy one seen last time and now dead is sent once more as dead, so it leaves no "last seen" ghost.
     const shownNow = new Set(), deadUnit = unit => {
       const stub = { id: unit.id, side: unit.side, name: unit.name, alive: false, x: roundNumber(unit.x), y: roundNumber(unit.y) };
-      for (const key of ['mergedInto', 'parent', 'seat', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
+      for (const key of ['mergedInto', 'inTrench', 'parent', 'seat', 'engineer', 'gun', 'plane', 'kind']) if (unit[key] != null) stub[key] = unit[key];
       if (unit.dots) stub.dots = '';
       return stub;
     };
@@ -6453,7 +6583,7 @@ const Sim = (() => {
           else if (memory.shownEnemies.has(unit.id)) out.push(deadUnit(unit));
           continue;
         }
-        if (unit.side === side || over) { out.push(own(unit)); continue; }
+        if (unit.side === side || over) { memory.deadSince.delete(unit.id); out.push(own(unit)); continue; }   // (a company out of a trench again is alive again)
         if (!spotted.has(unit)) continue;
         const copy = copyKeys(unit, seenKeys, refs);
         if (packDots) {
@@ -6468,6 +6598,8 @@ const Sim = (() => {
       return out;
     };
     view.armies = listUnits(sim.armies, army => ownArmy(sim, army, refs), SEEN_ARMY_KEYS, true);
+    // A unit sent as dead (engineers gone into a trench) may come back: then all of it is sent again, nothing left out as unchanged.
+    for (const army of view.armies) if (!army.alive) { memory.sentFields.delete('a' + army.id); if (memory.packed) memory.packed.delete(army.id); }
     for (const army of view.armies) if (army.alive) sendPoints(memory, army);
     view.guns = listUnits(sim.guns, gun => ownUnit(gun, refs, OWN_GUN_SKIP), SEEN_GUN_KEYS, false);
     for (const gun of view.guns) { const battleGun = sim.guns.find(other => other.id === gun.id); if (battleGun && battleGun.side !== side && !over && storming(sim, battleGun)) gun.stormUntil = roundNumber(sim.time + 1); }
@@ -6919,6 +7051,7 @@ const Sim = (() => {
     updateGuns(sim, dt);
     updateConvoys(sim, dt);
     updateEngineers(sim, dt);
+    updateGarrisons(sim);
     updatePlanes(sim, dt);
     for (const army of living) if (army.alive) {
       if (army.suppression) { army.suppression *= Math.exp(-dt / C.SUPP_DECAY); if (army.suppression < 0.01) army.suppression = 0; }
@@ -6956,7 +7089,7 @@ const Sim = (() => {
   return { C, forestAt, forestCover, townLayout, ruinsAt, ruinCover, shellBuildings, create, step, orderMove, orderOccupy, halt, entrench, reshape, bendToEnemy, connect, charge, fallBack, detOf, bendAt, roadY, speedOf, naturalWidth, lineGeometry, strength, dist, chargeWait, previewDig, shapeTo, trenchEndSnap, heightAt, rangeOf, highGround, route, paceAt, onRoad,
     buyGun, gunMove, gunDeploy, gunPack, gunToggle, gunTarget, gunReach, gunSpread, gunReload,
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, trenchStage, nextStageIn, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, railBonus, holdRadius, townPoints, holderOf, peakSpots, trainCars, trainById, trainDist, stamina,
-    engineerJob, cancelJob, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane,
+    engineerJob, cancelJob, orderJoin, cantJoin, releaseEngineers, engineerCompanies, hasSappers, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
     waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),

@@ -98,6 +98,8 @@
     engineerJob:  { unit: 'army',  run: (sim, side, army, order) => engineerJob(sim, army, order.kind, order.x, order.y, order.x2, order.y2) },
     queueJob:     { unit: 'army',  run: (sim, side, army, order) => queueJob(sim, army, order.kind, order.x, order.y, order.x2, order.y2) },
     cancelJob:    { unit: 'army',  run: (sim, side, army, order) => cancelJob(sim, army, order.quiet, order.keepQueue) },
+    joinTrench:   { unit: 'army',  run: (sim, side, army, order) => { const host = unitById(sim, order.host); return host && host.side === side ? orderJoin(sim, army, host) : false; } },
+    releaseEngineers: { unit: 'army', run: (sim, side, army) => releaseEngineers(sim, army) },
     gunMove:      { unit: 'gun',   run: (sim, side, gun, order) => gunMove(sim, gun, order.x, order.y, order.deploy) },
     gunDeploy:    { unit: 'gun',   run: (sim, side, gun) => gunDeploy(sim, gun) },
     gunPack:      { unit: 'gun',   run: (sim, side, gun) => gunPack(sim, gun) },

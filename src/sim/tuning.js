@@ -436,6 +436,10 @@
     ENG_FIX_DEPOT: 120,        // seconds to repair a wrecked one (either side's engineers)
     ENG_SITE: 45,              // engineers work within this distance of the job
     ENG_QUEUE_MAX: 8,          // jobs a company can have waiting after its current one (my guess)
+    // (Brian 12-24) Engineers can share a trench with an army, and engineers in a trench upgrade it fast. Guesses:
+    ENG_WORKS_PACE: 4,         // trench works (wire, reinforcing, bunkers) go up this many times faster with engineers in the trench
+    ENG_JOIN_REACH: 70,        // a company steps into the army's trench once it is this close to the line
+    ENG_JOIN_BEHIND: 25,       // it marches to a spot this far behind the line
 
     // (Brian 12-08) Rivers, streams and bridges. All numbers here are guesses unless Brian gave them.
     WATER_CELL: 20,            // size of the squares the water is kept in

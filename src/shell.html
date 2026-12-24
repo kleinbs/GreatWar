@@ -420,6 +420,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <tr><th>Z</th><td>set a fall-back line</td></tr>
       <tr><th>C</th><td>machine gun crews for an army (they fire from its trench)</td></tr>
       <tr><th>N · J · U · Y</th><td>engineers: build road · break / repair road, blow / repair a bridge, or on a river float a pontoon bridge · reserve trench · wreck / repair depot</td></tr>
+      <tr><th>K</th><td>engineers: join one of your armies in its trench (works 4x faster) · with that army selected: engineers out</td></tr>
       <tr><th>R</th><td>trench: draw a new shape (an end drawn near another of your trenches joins it)</td></tr>
       <tr><th>X</th><td>guns: pick a target</td></tr>
       <tr><th>Q</th><td>aircraft: leave the map for repairs</td></tr>
@@ -538,7 +539,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
         <li><b>Job queue.</b> Hold <kbd>Shift</kbd> while you click or drag a job and it joins the company's queue instead of replacing the current job; the job mode stays on so you can keep adding. Queued jobs show as numbered rings, and the company starts each in turn as the one before ends. A queued road can start from the end of a queued road not yet built. A queued job that can no longer be done when its turn comes is skipped with a message. A march order or <b>Stop jobs</b> clears the queue.</li>
         <li><b>Build road</b> (<kbd>N</kbd>, then drag from a road to the spot): laid at about 9 a second, winding round hills. Use it to supply an army on a wide flank: once the road reaches it, the army is supplied along it, and its reinforcements and shell convoys come that way. The enemy can cut it by sitting on it, or break it with engineers.</li>
         <li><b>Break or repair a road</b> (<kbd>J</kbd>, then click), <b>reserve trench</b> (<kbd>U</kbd>, click or drag along its line: an empty trench any of your armies moves straight into), and <b>wreck or repair a depot</b> (<kbd>Y</kbd>).</li>
-        <li>The computer buys engineers once it has a couple of batteries, and uses them under the same rules and the same fog of war.</li>
+        <li><b>Join a trench</b> (<kbd>K</kbd>, then click one of your armies in its trench, or just right click it): the company marches up behind the army and goes into its trench. Its men fight in the army's line (they never go over the top), and while they are in, the trench's wire, reinforcing and bunkers go up <b>four times faster</b>. Select the army and press <b>Engineers out</b> (<kbd>K</kbd>) to bring them out; they also come out by themselves if the army leaves its trench or breaks, and are lost with it if it is wiped out.</li>
+        <li>A company dug in on its own trench upgrades it four times faster too.</li>
+        <li>The computer buys engineers once it has a couple of batteries, and uses them under the same rules and the same fog of war: with nothing else to do, a company goes into a front-line trench whose works are not finished, and comes out once it has its bunkers.</li>
       </ul>
       <h3>Trenches that improve themselves, and old trenches</h3>
       <ul>
@@ -692,6 +695,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="retreat" type="button" data-tip="General retreat. The army leaves its trench and runs for its fall-back line if it has one, or for the end of the nearest road on your edge. It takes no orders for 30 seconds, or until it gets there, and is disordered for a while after.">Retreat (V)</button>
       <button id="fallback" type="button" data-tip="Then click an old trench, or any spot. If this army is driven out or told to retreat it runs there and digs in, instead of running for the road end." aria-pressed="false">Fall-back line (Z)</button>
       <button id="mg" type="button" data-tip="120 points. Machine gun crews for this army. They go wherever the army goes but only fire from a trench it is dug into: now and then they sweep no man's land, and when the enemy comes over the top they open up on them. A trench with machine guns takes a fifth less rifle fire. Lost if the army breaks." hidden>Machine guns (C) 120</button>
+      <button id="sappersOut" type="button" data-tip="Bring the engineers in this army's trench back out. They form up just behind the line with the men they have left. They also come out by themselves if the army leaves its trench." hidden>Engineers out (K)</button>
       <button id="drawShape" type="button" data-tip="Then drag on the map to draw a new shape for this trench." aria-pressed="false" hidden>Draw (R)</button>
     </div>
     <div id="eActions" hidden>
@@ -699,6 +703,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--
       <button id="engRoadwork" type="button" data-tip="Then click a road to break it (25 s): it becomes open ground for marching, and supply that has to come over it arrives at half. Click a broken stretch to repair it, yours or the enemy's. Click a bridge to blow it (30 s) or repair a blown one (60 s, and it can go on under fire, at a quarter of the pace). Click open river to float a pontoon bridge (150 s)." aria-pressed="false">Roads &amp; bridges (J)</button>
       <button id="engTrench" type="button" data-tip="Then click, or drag along a line: the company digs an empty reserve trench (45 s). Any of your armies told to dig in there moves straight in, mostly dug already." aria-pressed="false">Reserve trench (U)</button>
       <button id="engDepot" type="button" data-tip="Then click a rail depot: wreck it (20 s) so it pays nobody, or repair a wrecked one (2 min) so it pays its holder again." aria-pressed="false">Wreck / repair depot (Y)</button>
+      <button id="engJoin" type="button" data-tip="Then click one of your armies in its trench (or right click it): the company marches up and goes into the trench with it. While they are in, its wire, reinforcing and bunkers go up four times faster. Select the army and press Engineers out to bring them out again." aria-pressed="false">Join a trench (K)</button>
       <button id="engCancel" type="button" data-tip="Stop the job and clear the queue. A road keeps the stretch already laid." hidden>Stop jobs</button>
     </div>
     <div id="gActions" hidden>

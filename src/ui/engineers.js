@@ -238,10 +238,36 @@
     if (!job) return waiting ? 'next job starting' + more : 'no job';
     return Sim.jobName(job) + (job.state === 'working' ? ' ' + Math.round(job.progress * 100) + '%' : ' ('  + job.state + ')') + more;
   }
+  // (Brian 12-24) Engineers into an army's trench. The army under a point that the selected engineers could join:
+  // only when every selected unit is an engineering company.
+  function joinTarget(point) {
+    if (!point || (armed && armed !== 'join')) return null;
+    const armies = selectedArmies(), engineers = armies.filter(army => army.engineer && !army.rout);
+    if (!engineers.length || engineers.length !== armies.length) return null;
+    const host = armyAt(point.x, point.y, mySide);
+    return host && mine(host) && !Sim.cantJoin(sim, engineers[0], host) ? host : null;
+  }
+  function cmdJoin(host) {
+    const engineers = selectedEngineers().filter(army => !army.rout);
+    let sent = 0;
+    for (const company of engineers) { queue.delete(company.id); if (sendOrder('joinTrench', company, { host: host.id })) sent++; }
+    const point = Sim.closestOnLine(host, engineers.length ? engineers[0].x : host.x, engineers.length ? engineers[0].y : host.y);
+    addMarker(sent ? 'dig' : 'no', point.x, point.y);
+    toast(sent ? (engineers.length === 1 ? engineers[0].name + ' are' : 'The engineers are') + ' going into ' + host.name + "'s trench. Its works will go up " + C.ENG_WORKS_PACE + ' times faster.' : 'They cannot join that trench now.');
+    refreshPanel();
+  }
+  function cmdReleaseEngineers() {
+    const hosts = selectedArmies().filter(army => Sim.hasSappers(army));
+    hosts.forEach(army => sendOrder('releaseEngineers', army));
+    if (hosts.length) toast('The engineers come out and form up behind the trench.');
+    refreshPanel();
+  }
   function refreshEngineerButtons(armies) {
+    $('sappersOut').hidden = !armies.some(army => Sim.hasSappers(army));
+    if (!$('sappersOut').hidden) $('sappersOut').textContent = 'Engineers out (K)';
     const engineers = armies.filter(army => army.engineer), only = engineers.length && engineers.length === armies.length;
     $('eActions').hidden = !only;
     if (!only) return;
-    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engDepot', 'depot']]) $(id).setAttribute('aria-pressed', armed === mode);
+    for (const [id, mode] of [['engRoad', 'road'], ['engRoadwork', 'roadwork'], ['engTrench', 'trench'], ['engDepot', 'depot'], ['engJoin', 'join']]) $(id).setAttribute('aria-pressed', armed === mode);
     $('engCancel').hidden = !engineers.some(army => army.job || (army.jobQueue && army.jobQueue.length));
   }
