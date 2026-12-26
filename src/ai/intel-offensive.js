@@ -62,18 +62,14 @@
     let best = null;
     for (const foe of foes) {
       if (foe.ghost || !foe.entrenched || livePlans.some(q => q.target === foe.id)) continue;
-      const assault = holding.filter(army => fitToAttack(army) && !Sim.planWhy(sim, side, foe, army, 'assault'))
+      const assault = holding.filter(army => fitToAttack(army) && !Sim.planWhy(sim, side, foe, army, 'assault') && Sim.canChargeAt(sim, army, foe))   // (12-25) none that a river keeps from charging
         .sort((p, q) => Sim.bodyDist(p, foe).d - Sim.bodyDist(q, foe).d).slice(0, 2);
       if (!assault.length) continue;
       let x = 0, y = 0; for (const army of assault) { x += army.x; y += army.y; } x /= assault.length; y /= assault.length;
       const stretch = Sim.makeStretch(foe, x, y);
       // No attack across open river: the men cannot cross it. Over a standing bridge, yes (playtest 14): a bridgehead is worth taking.
       if (Sim.waterBetween(sim, x, y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, { x, y }, stretch)) continue;
-      const guns = sim.guns.filter(gun => gun.alive && ownedBy(ai, gun) && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
-      const scout = sim.planes.find(plane => plane.alive && ownedBy(ai, plane) && plane.kind === 'scout' && plane.state !== 'returning' && !Sim.unitPlan(sim, plane));
-      // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
-      const barrage = (foe.wire || 0) > 0.3 ? 'long' : foe.trench < 0.7 && (foe.wire || 0) < 0.1 ? 'hurricane' : 'standard';
-      const spec = { target: foe.id, stretch, assault: assault.map(army => army.id), guns, scout: scout ? scout.id : null, barrage, ai: true };
+      const spec = assaultSpec(ai, foe, assault, stretch);
       const forecast = Sim.planForecast(sim, side, spec);
       if (!forecast || forecast.word === 'poor') continue;
       // The weakest stretch: thinly held, worn, no bunkers.
@@ -96,6 +92,36 @@
     }
     const result = sendOrder('planOffensive', null, { spec: best.spec });
     if (result.ok) result.plan.startDefenders = foe.dots.length;
+  }
+  // The plan for an assault on a stretch of an enemy trench: the guns in reach, a scout if one is up, and the barrage.
+  function assaultSpec(ai, foe, assault, stretch) {
+    const sim = ai.sim;
+    const guns = sim.guns.filter(gun => gun.alive && ownedBy(ai, gun) && gun.ammo >= 6 && !Sim.unitPlan(sim, gun) && Sim.dist(gun.x, gun.y, stretch.x, stretch.y) < Sim.gunRange(sim, gun, stretch.x, stretch.y) + 600).map(gun => gun.id);
+    const scout = sim.planes.find(plane => plane.alive && ownedBy(ai, plane) && plane.kind === 'scout' && plane.state !== 'returning' && !Sim.unitPlan(sim, plane));
+    // Hurricane on a worn, unwired trench; Long only against wire it has seen; Standard otherwise.
+    const barrage = (foe.wire || 0) > 0.3 ? 'long' : foe.trench < 0.7 && (foe.wire || 0) < 0.1 ? 'hurricane' : 'standard';
+    return { target: foe.id, stretch, assault: assault.map(army => army.id), guns, scout: scout ? scout.id : null, barrage, ai: true };
+  }
+  // (Brian 12-25) Storm the enemy trench at the far end of a bridge, from our end of it: a planned offensive over the
+  // bridge with the armies dug in at our end (up to two), aimed at the stretch facing the bridge. Called by bridgeStep
+  // once there are enough men at our end. Not while another plan of ours is in the way or one already targets that trench.
+  function bridgeStorm(ai, near, far, mine, foes) {
+    const sim = ai.sim, side = ai.side;
+    if (Sim.planBlock(sim, side) || sim.time < (ai.nextBridgeStorm || 0)) return false;
+    ai.nextBridgeStorm = sim.time + 30;
+    const target = foes.filter(foe => !foe.ghost && foe.entrenched).sort((first, second) => foeDist([first], far.x, far.y) - foeDist([second], far.x, far.y))[0];
+    if (!target || foeDist([target], far.x, far.y) > C.AI_BRIDGEHEAD_CLEAR || Sim.plansOf(sim, side).some(plan => plan.target === target.id)) return false;
+    const assault = mine.filter(army => army.entrenched && !army.engineer && !army.ai.raid && !Sim.detOf(sim, army) && !Sim.unitPlan(sim, army) && army.dots.length >= 150
+      && army.body.some(point => Sim.dist(point.x, point.y, near.x, near.y) < C.AI_BRIDGE_MASS) && !Sim.planWhy(sim, side, target, army, 'assault') && Sim.canChargeAt(sim, army, target))
+      .sort((first, second) => second.dots.length - first.dots.length).slice(0, 2);
+    if (!assault.length) return false;
+    const stretch = Sim.makeStretch(target, near.x, near.y);
+    if (Sim.waterBetween(sim, near.x, near.y, stretch.x, stretch.y) && !Sim.bridgeAssault(sim, near, stretch)) return false;
+    const spec = assaultSpec(ai, target, assault, stretch), forecast = Sim.planForecast(sim, side, spec);
+    if (!forecast || forecast.word === 'poor') return false;
+    const result = sendOrder('planOffensive', null, { spec });
+    if (result.ok) result.plan.startDefenders = target.dots.length;
+    return !!result.ok;
   }
   // One of its trenches is under concentrated fire: bunkers if it can pay, and two batteries turned on the enemy guns it can see.
   function defend(ai, mine) {

@@ -299,6 +299,11 @@
     AI_BRIDGEHEAD_CLEAR: 400,  // it crosses for a bridgehead only with no enemy known this close to the far end
     AI_BRIDGEHEAD_LOOK: 900,   // and no more enemy men known within this of the far end than
     AI_BRIDGEHEAD_ODDS: 1.5,   // this x the men it sends
+    AI_BRIDGE_KEEP: 1400,      // a computer army holding a bridge or a pass stays dug in while an enemy is this close to it
+    AI_BRIDGE_ENEMY: 1200,     // and it sends one to a bridge only with an enemy known this close (below KEEP, so it doesn't loop)
+    AI_BRIDGE_MASS: 450,       // (12-25) its men with their line this close to its end of a bridge count toward storming the far end
+    AI_BRIDGE_STORM_ODDS: 1.25, // it storms a held far end once it has this x the enemy men known about it (the plan's forecast still vetoes a poor one)
+    AI_BRIDGE_MASS_BACK: 150,  // short of that, one more army digs in this far behind its end of the bridge
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
     PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill

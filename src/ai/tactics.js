@@ -244,9 +244,16 @@
   //  - neither end held by us, and no enemy known to be sitting at our end: the nearest free army goes and digs in there;
   //  - our end held and no enemy known within AI_BRIDGEHEAD_CLEAR of the far end, nor more of them about it than
   //    AI_BRIDGEHEAD_ODDS x the army's men: a second army goes over and digs in on the far bank, a bridgehead.
-  // A far end the enemy is dug in at is left to the planned offensives, which favour a trench on a bridge as a target.
+  // (Brian 12-25, after the playtest of 0.29.0: on the Isonzo the far end is always held, so it never crossed) A far end
+  // the enemy is dug in at is stormed once there are enough men at our end: AI_BRIDGE_STORM_ODDS x the enemy known about
+  // the far end, counting every army of ours with its line within AI_BRIDGE_MASS of our end. Short of that, one more army
+  // comes up and digs in just behind our end to make up the numbers. The storm itself is a planned offensive over the
+  // bridge (bridgeStorm, ai/intel-offensive.js), with the same barrage, countdown and warning as any other.
+  // Only a bridge with an enemy known within AI_BRIDGE_ENEMY of it is looked at: the trench rule in ai/update.js lets a
+  // bridge holder climb out once no enemy is within AI_BRIDGE_KEEP, and sending it back each time made a loop (playtest).
   // Our end of a bridge is part of the front, so holding it ties no army down; across the river, at most a quarter of
-  // the armies are out in bridgeheads (or on their way over) at once. Fog as ever: it goes by what it knows.
+  // the armies are out in bridgeheads (or on their way over) at once, and one at a time is massing behind our end of a
+  // defended bridge. Fog as ever: it goes by what it knows.
   function bridgeStep(ai, mine, foes, front) {
     const sim = ai.sim, crossings = Sim.crossings(sim); if (!crossings.length || sim.time < (ai.nextBridgeStep || 0)) return;
     ai.nextBridgeStep = sim.time + 15;
@@ -256,6 +263,7 @@
     for (const bridge of crossings) {
       if (!bridge.known[ai.side]) continue;                                       // one it believes blown is for its engineers
       if (mine.some(friend => friend.ai.bridgeWant && friend.ai.bridgeWant.id === bridge.id)) continue;   // one already on its way
+      if (foeDist(foes, bridge.x, bridge.y) > C.AI_BRIDGE_ENEMY) continue;        // no enemy about: nothing to hold it against yet
       // The two ends, ours (the one nearer the middle of our armies) first.
       const spots = bridgeEnds(bridge).sort((first, second) => Sim.dist(first.x, first.y, middle.x, middle.y) - Sim.dist(second.x, second.y, middle.x, middle.y));
       const [near, far] = spots;
@@ -263,15 +271,24 @@
       let spot = null;
       if (!heldNear && !heldFar) { if (foeDist(foes, near.x, near.y) > C.AI_BRIDGEHEAD_CLEAR / 2) spot = near; }
       else if (heldNear && !heldFar && foeDist(foes, far.x, far.y) > C.AI_BRIDGEHEAD_CLEAR && bridgeheads(ai, mine, middle) < Math.ceil(mine.length / 4)) spot = far;
+      else if (heldNear && !heldFar && foes.some(foe => (foe.entrenched || foe.digging) && foeDist([foe], far.x, far.y) < C.AI_BRIDGEHEAD_CLEAR)) {
+        // The far end is held against us. Enough men at our end: storm it. Not enough: bring one more army up behind our end.
+        const ours = mine.filter(army => !army.engineer && army.body.some(point => Sim.dist(point.x, point.y, near.x, near.y) < C.AI_BRIDGE_MASS)).reduce((men, army) => men + army.dots.length, 0);
+        if (ours >= menNear(foes, far.x, far.y, C.AI_BRIDGEHEAD_LOOK) * C.AI_BRIDGE_STORM_ODDS) { bridgeStorm(ai, near, far, mine, foes); continue; }
+        if (mine.some(army => army.ai.bridgeWant && army.ai.bridgeWant.mass)) continue;
+        const back = Math.hypot(near.x - far.x, near.y - far.y) || 1;
+        spot = { x: near.x + (near.x - far.x) / back * C.AI_BRIDGE_MASS_BACK, y: near.y + (near.y - far.y) / back * C.AI_BRIDGE_MASS_BACK, mass: true };
+        if (Sim.waterBetween(sim, near.x, near.y, spot.x, spot.y)) continue;
+      }
       if (!spot) continue;
       const free = mine.filter(army => !army.engineer && !army.parent && !army.charge && !army.rout && !army.firing && !army.digging && army.leaving <= 0 && army.dots.length >= 100
         && army.ai.peakWant == null && army.ai.bridgeWant == null && !army.ai.raid && !army.ai.plug && !army.ai.shift && !army.ai.flank && !Sim.unitPlan(sim, army) && !Sim.detOf(sim, army)
         && !holdsBridge(ai, army) && !holdsPass(ai, army) && !holdsPeak(ai, army) && !atSpot(army, near) && !(army.entrenched && neededInLine(ai, army, front, foes))
         && Sim.dist(army.x, army.y, spot.x, spot.y) < C.AI_BRIDGE_REACH)
-        .filter(army => spot === near || menNear(foes, far.x, far.y, C.AI_BRIDGEHEAD_LOOK) < army.dots.length * C.AI_BRIDGEHEAD_ODDS)
+        .filter(army => spot !== far || menNear(foes, far.x, far.y, C.AI_BRIDGEHEAD_LOOK) < army.dots.length * C.AI_BRIDGEHEAD_ODDS)
         .sort((first, second) => Sim.dist(first.x, first.y, spot.x, spot.y) - Sim.dist(second.x, second.y, spot.x, spot.y));
       const army = free[0]; if (!army) continue;
-      army.ai.bridgeWant = { id: bridge.id, x: spot.x, y: spot.y, over: spot === far }; army.ai.bridgeUntil = sim.time + C.AI_BRIDGE_TIME; army.ai.target = null; army.ai.plan = null;
+      army.ai.bridgeWant = { id: bridge.id, x: spot.x, y: spot.y, over: spot === far, mass: !!spot.mass }; army.ai.bridgeUntil = sim.time + C.AI_BRIDGE_TIME; army.ai.target = null; army.ai.plan = null;
       if (army.entrenched) sendOrder('entrench', army);                          // climb out first
     }
   }

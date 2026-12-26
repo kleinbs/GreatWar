@@ -367,6 +367,12 @@
     const crossing = bridgeAssault(sim, from, point);
     return crossing ? { bridge: crossing.bridge.id, near: crossing.near, far: crossing.far, width: army.width } : true;
   }
+  // (12-25) Could this army charge that enemy formation now, as far as water goes? False when a river lies between and no
+  // standing bridge carries the charge over (each end within BRIDGE_ASSAULT_REACH of its own side). The computer asks
+  // before it plans an assault, so it does not plan one its men cannot make.
+  function canChargeAt(sim, army, target) {
+    return riverInTheWay(sim, army, bodyDist(army, target).pt) !== true;
+  }
   // A charge going over a bridge: first to the near end, then along the deck in a narrow file, then on at the enemy.
   // Coming back, the same way the other way round. Returns true while it is busy with the crossing.
   function crossOver(sim, army, attack, dt, speed, homeward) {
