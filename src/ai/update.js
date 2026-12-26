@@ -94,7 +94,7 @@
         else notes.quiet = (notes.quiet || 0) + elapsed;
         // Climb out once the front has been quiet for a while and we are not outmatched.
         // A hill is held on to while the enemy is anywhere near it. One far from the fighting is given up like any other trench.
-        const keepBridge = ((holdsBridge(ai, army) || holdsPass(ai, army)) && army.intel.nearDist < 1400)          // a bridge or a pass is held while the enemy is about
+        const keepBridge = ((holdsBridge(ai, army) || holdsPass(ai, army)) && army.intel.nearDist < C.AI_BRIDGE_KEEP)          // a bridge or a pass is held while the enemy is about
           || holdsPeak(ai, army)                                                          // (12-19) a summit is held for good
           || neededInLine(ai, army, front, foes);                                         // and so is a stretch of line that would leave a gap
         if (!keepBridge && notes.quiet > (army.hillHeight > 0.45 && army.intel.nearDist < 900 ? 240 : 45) && soft.length && !Sim.detOf(sim, army) && ((army.intel.nearDist > 700 && myTotal > foeTotal * 0.85) || myTotal > foeTotal * 1.25)) { sendOrder('entrench', army); notes.target = null; }

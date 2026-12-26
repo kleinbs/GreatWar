@@ -307,6 +307,11 @@ const Sim = (() => {
     AI_BRIDGEHEAD_CLEAR: 400,  // it crosses for a bridgehead only with no enemy known this close to the far end
     AI_BRIDGEHEAD_LOOK: 900,   // and no more enemy men known within this of the far end than
     AI_BRIDGEHEAD_ODDS: 1.5,   // this x the men it sends
+    AI_BRIDGE_KEEP: 1400,      // a computer army holding a bridge or a pass stays dug in while an enemy is this close to it
+    AI_BRIDGE_ENEMY: 1200,     // and it sends one to a bridge only with an enemy known this close (below KEEP, so it doesn't loop)
+    AI_BRIDGE_MASS: 450,       // (12-25) its men with their line this close to its end of a bridge count toward storming the far end
+    AI_BRIDGE_STORM_ODDS: 1.25, // it storms a held far end once it has this x the enemy men known about it (the plan's forecast still vetoes a poor one)
+    AI_BRIDGE_MASS_BACK: 150,  // short of that, one more army digs in this far behind its end of the bridge
     GUN_FOOT: 0.08,            // a battery may stand this far up the foot of a slope off the road (its route keeps to the valley floor)
     PASS_MOUTH: 280,           // the mouth of a pass, where an army digs in to hold it, is this far from the crest toward the valley
     AI_UPHILL_CHARGE: 1.0,     // the computer wants 1 + this x the height it would charge up (0 to 1) as many more men for a charge uphill
@@ -4057,6 +4062,12 @@ const Sim = (() => {
     const crossing = bridgeAssault(sim, from, point);
     return crossing ? { bridge: crossing.bridge.id, near: crossing.near, far: crossing.far, width: army.width } : true;
   }
+  // (12-25) Could this army charge that enemy formation now, as far as water goes? False when a river lies between and no
+  // standing bridge carries the charge over (each end within BRIDGE_ASSAULT_REACH of its own side). The computer asks
+  // before it plans an assault, so it does not plan one its men cannot make.
+  function canChargeAt(sim, army, target) {
+    return riverInTheWay(sim, army, bodyDist(army, target).pt) !== true;
+  }
   // A charge going over a bridge: first to the near end, then along the deck in a narrow file, then on at the enemy.
   // Coming back, the same way the other way round. Returns true while it is busy with the crossing.
   function crossOver(sim, army, attack, dt, speed, homeward) {
@@ -7174,7 +7185,7 @@ const Sim = (() => {
     buy, cantBuy, COSTS, trenchHold, trenchLength, retreat, setFallback, fortify, cantFortify, trenchStage, nextStageIn, gunsInTrench, workAt, closestOnLine, disordered, spotted, planeTo, planeHome, airfield, vision, seen, sees, bodyDist, railX, hasRail, railBonus, holdRadius, townPoints, holderOf, peakSpots, trainCars, trainById, trainDist, stamina,
     engineerJob, cancelJob, orderJoin, cantJoin, releaseEngineers, engineerCompanies, hasSappers, cantJob, queueJob, cantQueue, pendingRoadEnds, cutRoads, snapRoadEnd, planJob, jobName, jobSite, capOf, supplyAt, supplyPath, roadPointNear, breakNear, depotWhy, layLane,
     planOffensive, planPropose, planForecast, planHold, planGo, planCancel, planDrop, planBlock, trackWear, planWhy, unitPlan, makeStretch, stretchNow, BARRAGES, plansOf, planById, planMax, battleStats, pointsEarned, gunStorm, cantStorm, storming, gunRange,
-    waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, crossings, pontoonSpan, bridgeById,
+    waterAt, waterBlocked, waterBetween, inStream, bridgeNear, bridgeName, bridgeOpen, bridgeAssault, canChargeAt, crossings, pontoonSpan, bridgeById,
     command, unitById, seatOf, seatSide, firstSeat, commands, sideSeats, pointsFor, ORDER_TYPES: Object.keys(ORDERS),
     viewFor, applyView, VIEW_FORMAT,
     NATIONS, NATION_ORDER, DEFAULT_NATIONS, FRONTS, FRONT_ORDER, DEFAULT_FRONT, MONTHS, DEFAULT_MONTH, seasonOf, frontFrom, monthFrom, sideOnFront, nationsOnFront, frontNations, battleFrom,
